@@ -1681,7 +1681,7 @@ fun CapsuleCheckItemRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
+                    .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
                     .graphicsLayer {
                         alpha = lerp(1f, 0.45f, checkedProgress.value.coerceIn(0f, 1f))
                         compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -1705,7 +1705,7 @@ fun CapsuleCheckItemRow(
                             )
                         }
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 var localOptimisticLabel by remember(item.id) { mutableStateOf<String?>(null) }
                 if (localOptimisticLabel != null && item.label == localOptimisticLabel) {
@@ -1869,27 +1869,17 @@ fun CapsuleCheckItemRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     if (hasActiveReminder) {
-                        val rawBadgeText = ReminderFormatter.formatCompactBadge(
-                            context = context,
-                            hour = activeItemReminder.hour,
-                            minute = activeItemReminder.minute,
-                            repeatDaysBitmask = activeItemReminder.repeatDaysBitmask,
-                            targetDateEpochDay = activeItemReminder.targetDateEpochDay
-                        )
-                        val badgeText = if (isSkippedOnce) {
-                            stringResource(R.string.reminder_badge_skipped_prefix, rawBadgeText)
-                        } else {
-                            rawBadgeText
-                        }
+                        val maskedRepeat = activeItemReminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+                        val specificDateEpochDay = activeItemReminder.targetDateEpochDay
+                        val isSpecificDateBadge = maskedRepeat == 0 && specificDateEpochDay != null
                         val reminderTimeColor = if (isSkippedOnce) {
                             colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                         } else {
                             colorScheme.onSurfaceVariant
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
                                 .slideOutCancelClickable(
                                     enabled = !isDeleting,
                                     shape = RoundedCornerShape(6.dp),
@@ -1912,23 +1902,74 @@ fun CapsuleCheckItemRow(
                                         }
                                     }
                                 )
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                .clip(RoundedCornerShape(6.dp))
+                                .padding(horizontal = 2.dp, vertical = 1.dp)
+                                .testTag("item_reminder_badge_${item.id}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                fontWeight = FontWeight.Medium,
-                                color = reminderTimeColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (isSpecificDateBadge) {
+                                val dateLabel = ReminderFormatter.formatDateTabLabel(specificDateEpochDay)
+                                val timeLabel = ReminderFormatter.formatTime(
+                                    activeItemReminder.hour,
+                                    activeItemReminder.minute
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = dateLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Normal,
+                                        color = reminderTimeColor.copy(alpha = reminderTimeColor.alpha * 0.78f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = timeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            lineHeight = 13.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Medium,
+                                        color = reminderTimeColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                val rawBadgeText = ReminderFormatter.formatCompactBadge(
+                                    context = context,
+                                    hour = activeItemReminder.hour,
+                                    minute = activeItemReminder.minute,
+                                    repeatDaysBitmask = activeItemReminder.repeatDaysBitmask,
+                                    targetDateEpochDay = activeItemReminder.targetDateEpochDay
+                                )
+                                val badgeText = if (isSkippedOnce) {
+                                    stringResource(R.string.reminder_badge_skipped_prefix, rawBadgeText)
+                                } else {
+                                    rawBadgeText
+                                }
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Medium,
+                                    color = reminderTimeColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     val badgeWidthPx = with(density) { 64.dp.roundToPx() }
                     val badgeHeightPx = with(density) { 28.dp.roundToPx() }
                     val badgeIconGapPx = with(density) { 3.dp.toPx() }

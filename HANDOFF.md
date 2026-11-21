@@ -46,7 +46,7 @@
 │   ├── [UI-24] 項目卡片 (CapsuleCheckItemRow) ── 長按 120ms 外框順時針填滿：[UI-33] 項目長按刪除環
 │   │   ├── [UI-25] 項目狀態指示條 (啟用自動復原時與卡片外框同步轉為 primary 藍色)
 │   │   ├── [UI-26] 項目名稱
-│   │   ├── [UI-27] 項目提醒時間 (位於狀態窗左側，onSurfaceVariant 中性色)
+│   │   ├── [UI-27] 項目提醒時間 (位於狀態窗左側，onSurfaceVariant 中性色；指定日期改為置中上下兩行排列)
 │   │   ├── [UI-28] 項目狀態窗・提醒面 ⇄ (左右滑動 3D rotationY 翻轉) ⇄ [UI-29] 項目狀態窗・標籤面 (短按開 [UI-45]、長按快切)
 │   │   ├── [UI-30] 項目編輯鈕 (鉛筆) ── 點擊切換右側為 → [UI-32] 項目編輯工具列 [封存][遷移][✓][✗]
 │   │   └── [UI-31] 項目拖曳手把 (上下懸浮拖曳排序 / 左滑 > 56.dp 移至清單底部)
@@ -77,7 +77,7 @@
 | `ui/main/TotalCheckScreen.kt` | 2852 | `TotalCheckScreen`, `ChecklistPageContent` | `UI-01, 36` | 主畫面根容器、水平清單 Pager、IME 1:1 進度卡收合校準、連刪加速計時器、彈窗與 Snackbar 路由 |
 | `ui/main/TopAppHeaderBar.kt` | 158 | `TopAppHeaderBar` | `UI-03..06` | 頂部標題列、頂欄品牌標題、頂欄設定鈕（`0° ⇄ +120°` 旋轉錨點）與頂欄主題鈕 |
 | `ui/main/QuickInputBar.kt` | 637 | `QuickInputBarHost`, `QuickInputBar`, `ClipboardHelper` | `UI-35` | 底部快速輸入列（隨 IME 升降、一鍵貼上、`160ms+160ms` 提示文字淡出浮現、未聚焦手勢消費＋空 `LocalTextToolbar` 穩定長按編輯提示文字）與零警告原生剪貼簿輔助物件 |
-| `ui/main/LiquidFixedTagIconRow.kt` | 489 | `TagPoolEditorSection`, `LiquidFixedTagIconRow`, `MoreTagIconsPopup`, `smoothstep` | `UI-21, 47c` | 共用標籤池編輯區塊（緊湊／標準雙模式）、固定 6 格非滑動液態圖示選擇列＋氣泡浮窗與共用 `smoothstep` 函式 |
+| `ui/main/LiquidFixedTagIconRow.kt` | 917 | `TagPoolEditorSection`, `LiquidFixedTagIconRow`, `MoreTagIconsPopup`, `smoothstep` | `UI-21, 47c` | 共用標籤池編輯區塊（緊湊／標準雙模式）、固定 6 格非滑動液態圖示選擇列＋錨定「⋯」微彈簧展開／加速收回氣泡浮窗與共用 `smoothstep` 函式 |
 | `ui/main/CapsuleComponents.kt` | 2540 | `CapsuleProgressModule`, `CapsuleCheckItemRow`, `DashedCapsuleEmptySlot` | `UI-11..18, 24..34`, `SKILL-11, 12, 16` | 清單資訊卡（8 階蓄力震動＋單軸 `smoothstep` 展收＋重置鈕變形）、項目卡片（狀態窗 3D 翻轉、長按外圈刪除環、行內編輯工具列） |
 | `ui/main/InfoCardSettingsPanel.kt` | 1639 | `InfoCardSettingsPanelContent`, `LiquidSettingsPageIndicator`, `TagScopeSettingsCard`, `ArchivedItemsSettingsCard`, `ImportExportSettingsCard`, `ChecklistGeneralSettingsCard` | `UI-19..22c`, `SKILL-17, 18` | 資訊卡設定面板：三層液態圖示⇄圓點指示條、4 卡片無限循環 Center-focus Scaling 輪播 |
 | `ui/main/GlobalSettingsModal.kt` | 1276 | `GlobalSettingsModalOverlay`, `AppLanguageSettingsCard`, `GlobalTagsSettingsCard`, `AppBackupSettingsCard` | `UI-47c` | 全域設定面板：錨定頂欄設定鈕縮放（`top = 62.dp`）、APP 語言切換、全域實心標籤管理、全量 JSON 備份匯出入與摘要確認 |

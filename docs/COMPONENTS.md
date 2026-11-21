@@ -44,7 +44,7 @@
 | `UI-18` | **資訊卡刪除鈕** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `delete_checklist_button` | **清單資訊卡**右下 `40.dp` 圓鈕（最右，垃圾桶）；點擊開啟**清單刪除彈窗** |
 | `UI-19` | **資訊卡設定面板** | `InfoCardSettingsPanel.kt` | `InfoCardSettingsPanelContent` | `info_card_settings_panel` / `info_settings_card_pager` | 長按**清單資訊卡**展開並 1:1 向下推移**項目堆疊列表**之內嵌 4 卡片無限循環 **Center-focus Scaling** 輪播面板（輪播起始於 `Y = 48.dp` 低於關閉鈕 `44.dp`；依容器可見中心映射 `X:0.90f / Y:0.86f` 縮放、`alpha 0.84f`、`pivotY = 0.90f`＋`4.dp` 微降與 Draw 階段漸層框線；視覺焦點與 `settledPage` 解耦，側卡點擊直接聚焦且無頂部副標小字） |
 | `UI-20` | **設定面板頂部標題列** | `InfoCardSettingsPanel.kt` | `LiquidSettingsPageIndicator` | `info_settings_page_indicators` | **資訊卡設定面板**頂部三層零重組液態圖示⇄圓點指示條（`22.dp` 高，與關閉鈕垂直同軸齊平：底層 4 格極簡圖示 → 主色液態膠囊 → `clipPath` 揭示 `onPrimary` 圓點） |
-| `UI-21` | **設定面板標籤管理區** | `InfoCardSettingsPanel.kt` / `LiquidFixedTagIconRow.kt` | `TagScopeSettingsCard` / `TagPoolEditorSection` / `LiquidFixedTagIconRow` | `settings_card_checklist_tags` | 第 0 張卡片：清單專屬標籤（空心圖示）管理，含輸入列、固定 6 格非滑動液態圖示列（`LiquidFixedTagIconRow`＋第 6 格「⋯」氣泡浮窗 `MoreTagIconsPopup`）與可捲動標籤晶片池 |
+| `UI-21` | **設定面板標籤管理區** | `InfoCardSettingsPanel.kt` / `LiquidFixedTagIconRow.kt` | `TagScopeSettingsCard` / `TagPoolEditorSection` / `LiquidFixedTagIconRow` | `settings_card_checklist_tags` | 第 0 張卡片：清單專屬標籤（空心圖示）管理，含輸入列、固定 6 格非滑動液態圖示列（`LiquidFixedTagIconRow`＋第 6 格「⋯」錨定微彈簧展開／加速收回氣泡浮窗 `MoreTagIconsPopup`）與可捲動標籤晶片池 |
 | `UI-22` | **設定面板封存區** | `InfoCardSettingsPanel.kt` | `ArchivedItemsSettingsCard` | `settings_card_archived_items` | 第 1 張卡片：當前清單封存項目列表（已完成項顯示刪除線＋淡化字色，支援單項還原與永久刪除） |
 | `UI-22b` | **設定面板匯入匯出區** | `InfoCardSettingsPanel.kt` | `ImportExportSettingsCard` | `settings_card_import_export` | 第 2 張卡片：單清單剪貼簿智慧匯入（純文字追加／`totalcheck.checklist.v1` JSON 新建）與複製文字、複製 JSON、儲存 JSON 檔 |
 | `UI-22c` | **設定面板設定區** | `InfoCardSettingsPanel.kt` | `ChecklistGeneralSettingsCard` | `settings_card_general` | 第 3 張卡片：單清單 `ChecklistDisplayConfig` 自訂 4 項狀態文字、輸入提示文字、固定 4 欄語意範本（清點／待辦／採買／觀影）與恢復預設鈕 |
@@ -59,7 +59,7 @@
 | `UI-24` | **項目卡片** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `check_item_row_<id>` | 單一清點項目 `24.dp` 膠囊列；短按原地切換勾選、長按啟動**項目長按刪除環** |
 | `UI-25` | **項目狀態指示條** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | — | **項目卡片**左側垂直色條（未勾選琥珀橘／已勾選灰隱；啟用自動復原時與卡片外框同步轉為 `primary` 藍色） |
 | `UI-26` | **項目名稱** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | — | **項目卡片**中段主文字（已勾選時套用刪除線與 `0.45f` 透明度；行內編輯時切換為 `BasicTextField`） |
-| `UI-27` | **項目提醒時間** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `item_reminder_badge_<id>` | 位於狀態窗左側之單行等寬提醒時間文字（色調對齊**項目編輯鈕** `onSurfaceVariant`，支援短按編輯與長按快切／略過） |
+| `UI-27` | **項目提醒時間** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `item_reminder_badge_<id>` | 位於狀態窗左側之等寬提醒時間標記（色調對齊**項目編輯鈕** `onSurfaceVariant`，指定日期提醒採置中上下兩行：上行精簡日期略淡略小、下行時間為主視覺；週期與無日期單次維持單行；支援短按編輯與長按快切／略過） |
 | `UI-28` | **項目狀態窗・提醒面** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `item_status_pill_<id>` | `64.dp` 狀態膠囊正面（「待備 / ✓ 已備」；啟用提醒時顯示與待備同色 `onTertiaryContainer` 之實心鈴鐺；支援短按設提醒、長按循環快設 15m／略過／取消，左右滑動 3D 翻轉） |
 | `UI-29` | **項目狀態窗・標籤面** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `item_tag_face_<id>` | `64.dp` 狀態膠囊背面（中性底色 `surfaceContainerHighest`，純圖示顯示最多 2 個實心全域／空心清單標籤；短按開**項目標籤彈窗**、長按快切最近添加標籤） |
 | `UI-30` | **項目編輯鈕** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `edit_item_button_<id>` | **項目卡片**右側鉛筆按鈕（`34.dp`），點擊進入行內編輯模式 |
