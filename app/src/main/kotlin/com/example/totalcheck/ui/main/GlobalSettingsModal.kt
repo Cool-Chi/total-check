@@ -57,7 +57,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -290,13 +289,13 @@ internal fun GlobalSettingsModalOverlay(
                 )
         )
 
-        // 未縮放的目標空間量測容器：確保 TransformOrigin 錨點於整個縮放動畫期間保持絕對穩定、不飄移
+        // 未縮放的目標空間量測容器：頂部保留 62.dp（高於 56.dp 頂欄），確保開啟時仍能清楚看見設定按鈕，且 TransformOrigin 錨點穩定不飄移
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 62.dp, bottom = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -338,7 +337,7 @@ internal fun GlobalSettingsModalOverlay(
                     shadowElevation = 16.dp
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // 固定頂部標題列
+                        // 固定頂部標題列（移除左側圖示與副標，僅保留主文字與右側關閉鈕）
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -346,49 +345,15 @@ internal fun GlobalSettingsModalOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Text(
+                                text = stringResource(R.string.global_settings_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = colorScheme.primaryContainer,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Settings,
-                                            contentDescription = null,
-                                            tint = colorScheme.onPrimaryContainer,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .graphicsLayer {
-                                                    if (!isReducedMotion) {
-                                                        rotationZ = (1f - openProgress.value.coerceIn(0f, 1f)) * -90f
-                                                    }
-                                                }
-                                        )
-                                    }
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.global_settings_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.global_settings_subtitle),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                            )
 
                             Spacer(modifier = Modifier.width(8.dp))
 
@@ -561,7 +526,6 @@ internal fun GlobalSettingsModalOverlay(
 private fun GlobalSettingsSectionHeader(
     icon: ImageVector,
     title: String,
-    subtitle: String,
     badgeText: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -569,55 +533,39 @@ private fun GlobalSettingsSectionHeader(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (badgeText != null) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = colorScheme.surfaceContainerHighest
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
+        )
+        if (badgeText != null) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colorScheme.surfaceContainerHighest
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
             }
         }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -656,8 +604,7 @@ private fun AppLanguageSettingsCard(
         ) {
             GlobalSettingsSectionHeader(
                 icon = Icons.Rounded.Language,
-                title = stringResource(R.string.global_settings_language_title),
-                subtitle = stringResource(R.string.global_settings_language_subtitle)
+                title = stringResource(R.string.global_settings_language_title)
             )
 
             LiquidTabBar(
@@ -726,8 +673,7 @@ private fun GlobalTagsSettingsCard(
             GlobalSettingsSectionHeader(
                 icon = Icons.Rounded.LocalOffer,
                 title = stringResource(R.string.info_settings_card_global_title),
-                badgeText = tags.size.toString(),
-                subtitle = stringResource(R.string.info_settings_card_global_subtitle)
+                badgeText = tags.size.toString()
             )
 
             // 新增全域標籤輸入列
@@ -941,8 +887,7 @@ private fun AppBackupSettingsCard(
         ) {
             GlobalSettingsSectionHeader(
                 icon = Icons.Rounded.Backup,
-                title = stringResource(R.string.global_settings_backup_title),
-                subtitle = stringResource(R.string.global_settings_backup_subtitle)
+                title = stringResource(R.string.global_settings_backup_title)
             )
 
             // 當前裝置資料概覽條
