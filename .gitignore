@@ -45,5 +45,6 @@ captures/
 Thumbs.db
 Desktop.ini
 
-# Google AI Studio workspace artifact
+# Google AI Studio workspace artifact & bridge temporary prompts
 metadata.json
+.bridge_tmp/

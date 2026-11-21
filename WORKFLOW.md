@@ -52,12 +52,50 @@
 
 ---
 
-## 4. 專案目錄結構概覽
+## 4. Edge CDP + 雙 Remote（`origin` / `aistudio`）跨平台工作流 (`[AISTUDIO-BRIDGE]`)
+
+當需要將特定 UI／動效或原型任務交由雲端 **Google AI Studio** 實作並安全回流至本地主分支（`origin/main`）時，採用「**Playwright CDP CLI 代操 + 雙 Remote 無關歷史白名單回流**」流程，以極低 Token 消耗（不擷取螢幕截圖、不傾印完整 DOM）完成跨平台協作：
+
+### 4.1 前置環境準備
+1. **雙 Remote 掛載**：
+   - `origin`：本地主開發儲存庫（完整語意化版本與 Tag 歷史）。
+   - `aistudio`：AI Studio 專案連結之獨立 GitHub Private Repo（遠端分支 `aistudio/main`，與 `origin/main` 為無關歷史紀錄）。
+2. **啟動專用 Edge（開啟 CDP `9222` 埠）**：
+   - 以 `--remote-debugging-port=9222` 啟動 Microsoft Edge 並停留在目標 AI Studio App 分頁（`https://aistudio.google.com/apps/...`）。
+
+### 4.2 標準跨平台協作步驟
+1. **（首次或介面改版時）檢視並校準 AI Studio DOM Selectors**：
+   ```powershell
+   python scripts/aistudio_bridge.py --inspect
+   ```
+   - 僅印出頁面上可見之 `textarea`、`[contenteditable="true"]` 與 `button` 屬性及頂部常數區 Selector 命中結果。
+2. **撰寫單次任務 Prompt 並透過 CDP 送出執行**：
+   - 將單次任務指令寫入 `.bridge_tmp/prompt.md`（`.bridge_tmp/` 已列入 `.gitignore` 不入庫）。
+   - 執行代操腳本自動填入對話框、送出、輪詢等待生成完成（停止鈕消失且連續 3 秒無變化）並觸發 GitHub Sync / Push（若需驗證或填寫 Commit 訊息，腳本會自動暫停等待人工於 Edge 完成 Push 後按 Enter 繼續）：
+     ```powershell
+     python scripts/aistudio_bridge.py --prompt-file .bridge_tmp/prompt.md
+     ```
+3. **從 `aistudio/main` 執行無關歷史白名單安全回流**：
+   - 一般程式碼與文件回流（僅拉取 `app/src/`、`docs/`、`SPEC.md`、`Milestone.md` 中狀態為 `A` 或 `M` 的檔案，自動攔截 `package.json`、`index.html`、`metadata.json` 等沙盒雜訊，且絕不自動刪除 `D` 狀態檔案）：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts/sync_from_aistudio.ps1
+     ```
+   - 若該次任務明確包含 Gradle 依賴或設定變更，才額外加上 `-IncludeGradle`（開放 `app/build.gradle.kts` 與 `gradle/libs.versions.toml`；`keystore.properties`、`local.properties` 與 `.git/` 永遠硬性封鎖）：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts/sync_from_aistudio.ps1 -IncludeGradle
+     ```
+4. **本地編譯驗證與版控提交**：
+   - 回流後檢視 `git status -s` 與 `git diff --stat`，於本地執行 `.\gradlew :app:compileDebugKotlin` 或 `.\gradlew :app:installDebug` 驗收，通過後依 `/git-workflow-and-versioning` 進行原子 Commit 與 Tag。
+
+---
+
+## 5. 專案目錄結構概覽
 
 ```text
 total-check/
 ├── app/
-│   ├── build.gradle.kts               # 模組建置設定（versionCode = 12, versionName = "0.23.0"）
+│   ├── build.gradle.kts               # 模組建置設定（versionCode = 15, versionName = "0.23.3"）
+│   ├── proguard-rules.pro             # Release R8 混淆與保留規則
 │   └── src/main/
 │       ├── AndroidManifest.xml        # 純離線權限、MainActivity、2 個 Widget Receiver、2 個 Reminder Receiver
 │       ├── kotlin/com/example/totalcheck/
@@ -66,21 +104,24 @@ total-check/
 │       │   └── ui/                    # main (ViewModel, 主畫面, 面板, 自訂堆疊/頁籤 Layout, 彈窗), theme
 │       └── res/                       # layout/drawable/xml (Widget RemoteViews), values / values-zh / values-b+zh+Hant
 ├── docs/
-│   ├── COMPONENTS.md                  # 52 項 UI 元件正式命名與原始檔定位索引
+│   ├── COMPONENTS.md                  # UI 元件正式命名與原始檔定位索引
 │   ├── AUDIT_TODO.md                  # 全面性能審查、潛在問題與結構優化待修復清單
 │   ├── advanced-interaction-design/   # 通用高階互動設計原則參考
 │   └── skills/                        # 18 份可跨專案複用之 Jetpack Compose 物理動效 SKILL.md
+├── scripts/
+│   ├── aistudio_bridge.py             # Playwright CDP (9222) 接管 Edge 極簡 AI Studio 代操腳本
+│   └── sync_from_aistudio.ps1         # 雙 Remote (aistudio/main) 無關歷史白名單安全回流腳本
 ├── AGENT.md                           # AI 開發憲法與文件路由表
-├── HANDOFF.md                         # AI 交接地圖、47 支檔案符號索引與踩坑不變量
+├── HANDOFF.md                         # AI 交接地圖、檔案符號索引與踩坑不變量
 ├── SPEC.md                            # 系統規格、Room/DataStore/IPC 註冊表與 11 大動效契約
-├── Milestone.md                       # v0.0.1 ~ v0.23.0 版本演進與 M10 Part 3+ 待辦路線圖
+├── Milestone.md                       # v0.0.1 ~ v0.23.3 版本演進與 M10 待辦路線圖
 ├── README.md                          # 專案入口總覽
 └── WORKFLOW.md                        # 本文件
 ```
 
 ---
 
-## 5. 常見問題排解 (`[TROUBLESHOOTING]`)
+## 6. 常見問題排解 (`[TROUBLESHOOTING]`)
 
 | 現象 | 原因與解法 |
 | :--- | :--- |
