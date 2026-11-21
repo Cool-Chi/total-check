@@ -55,23 +55,23 @@ SEND_BUTTON_SELECTORS = [
     "ms-run-button button",
 ]
 
-# 3. 停止生成／生成中狀態候選 Selectors
+# 3. 停止生成／生成中狀態候選 Selectors（實測生成期間 `New chat` 按鈕為 disabled=True，且 `send-button` 不含 `arrow_upward_alt`）
 STOP_GENERATION_SELECTORS = [
+    "button[aria-label='New chat'][disabled]",
+    "button.send-button:not(.disabled):not(:has-text('arrow_upward_alt'))",
     "button[aria-label*='Stop' i]",
     "button.stop-button",
-    "button.send-button[aria-label*='Stop' i]",
-    "button.send-button:has-text('stop')",
     "button[aria-label*='Cancel' i]",
     "ms-run-button button.stop",
 ]
 
-# 4. 模型回覆訊息區塊候選 Selectors（用於擷取最後一段回覆）
+# 4. 模型回覆訊息區塊候選 Selectors（避免使用 `ms-cmark-node` 導致僅抓到單一 code 標籤）
 RESPONSE_TURN_SELECTORS = [
-    "ms-chat-turn",
+    ".turn-container",
+    "ms-autoscroll-container",
     "[data-turn-role='model']",
     ".model-prompt-container",
     ".chat-turn-container",
-    "ms-cmark-node",
     "article",
 ]
 
@@ -210,7 +210,7 @@ def ensure_chat_mode(page: Page, target_mode: str) -> None:
             page.wait_for_timeout(200)
             return
 
-        menu_item_loc.click(timeout=3000)
+        menu_item_loc.click(timeout=3000, force=True)
         page.wait_for_timeout(300)
         after_mode = detect_trigger_mode_label(trigger_loc)
         print(
