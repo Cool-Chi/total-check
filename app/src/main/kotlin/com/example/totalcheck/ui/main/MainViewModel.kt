@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -141,11 +142,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _optimisticCheckedStates,
         _optimisticArchivedStates
     ) { items, optimisticLabels, optimisticTags, optimisticChecked, optimisticArchived ->
-        val staleLabelKeys = if (optimisticLabels.isEmpty()) null else mutableSetOf<Long>()
-        val staleTagKeys = if (optimisticTags.isEmpty()) null else mutableSetOf<Long>()
-        val staleCheckedKeys = if (optimisticChecked.isEmpty()) null else mutableSetOf<Long>()
-        val staleArchivedKeys = if (optimisticArchived.isEmpty()) null else mutableSetOf<Long>()
-        val mapped = if (
+        if (
             optimisticLabels.isEmpty() &&
             optimisticTags.isEmpty() &&
             optimisticChecked.isEmpty() &&
@@ -154,50 +151,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             items
         } else {
             items.map { item ->
-                val overrideLabel = optimisticLabels[item.id]
-                val resolvedLabel = if (overrideLabel != null) {
-                    if (item.label == overrideLabel) {
-                        staleLabelKeys?.add(item.id)
-                        item.label
-                    } else {
-                        overrideLabel
-                    }
-                } else {
-                    item.label
-                }
-                val overrideTags = optimisticTags[item.id]
-                val resolvedTags = if (overrideTags != null) {
-                    if (item.tags == overrideTags) {
-                        staleTagKeys?.add(item.id)
-                        item.tags
-                    } else {
-                        overrideTags
-                    }
-                } else {
-                    item.tags
-                }
-                val overrideChecked = optimisticChecked[item.id]
-                val resolvedChecked = if (overrideChecked != null) {
-                    if (item.isChecked == overrideChecked) {
-                        staleCheckedKeys?.add(item.id)
-                        item.isChecked
-                    } else {
-                        overrideChecked
-                    }
-                } else {
-                    item.isChecked
-                }
-                val overrideArchived = optimisticArchived[item.id]
-                val resolvedArchived = if (overrideArchived != null) {
-                    if (item.isArchived == overrideArchived) {
-                        staleArchivedKeys?.add(item.id)
-                        item.isArchived
-                    } else {
-                        overrideArchived
-                    }
-                } else {
-                    item.isArchived
-                }
+                val resolvedLabel = optimisticLabels[item.id] ?: item.label
+                val resolvedTags = optimisticTags[item.id] ?: item.tags
+                val resolvedChecked = optimisticChecked[item.id] ?: item.isChecked
+                val resolvedArchived = optimisticArchived[item.id] ?: item.isArchived
                 if (
                     resolvedLabel != item.label ||
                     resolvedTags != item.tags ||
@@ -215,20 +172,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        if (!staleLabelKeys.isNullOrEmpty()) {
-            _optimisticItemLabels.update { it - staleLabelKeys }
-        }
-        if (!staleTagKeys.isNullOrEmpty()) {
-            _optimisticItemTags.update { it - staleTagKeys }
-        }
-        if (!staleCheckedKeys.isNullOrEmpty()) {
-            _optimisticCheckedStates.update { it - staleCheckedKeys }
-        }
-        if (!staleArchivedKeys.isNullOrEmpty()) {
-            _optimisticArchivedStates.update { it - staleArchivedKeys }
-        }
-        mapped
-    }.flowOn(Dispatchers.Default).stateIn(
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
@@ -244,15 +188,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (optimisticOrders.isEmpty()) {
             grouped
         } else {
-            val staleOrderKeys = mutableSetOf<Long>()
-            val reordered = grouped.mapValues { (checklistId, dbList) ->
+            grouped.mapValues { (checklistId, dbList) ->
                 val targetOrder = optimisticOrders[checklistId]
                 if (targetOrder == null) {
                     dbList
                 } else {
                     val dbIds = dbList.map { it.id }
                     if (dbIds == targetOrder || dbIds.toSet() != targetOrder.toSet()) {
-                        staleOrderKeys.add(checklistId)
                         dbList
                     } else {
                         val byId = dbList.associateBy { it.id }
@@ -260,17 +202,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            for (keyId in optimisticOrders.keys) {
-                if (keyId !in grouped) {
-                    staleOrderKeys.add(keyId)
-                }
-            }
-            if (staleOrderKeys.isNotEmpty()) {
-                _optimisticItemOrders.update { it - staleOrderKeys }
-            }
-            reordered
         }
-    }.flowOn(Dispatchers.Default).stateIn(
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyMap()
@@ -282,6 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .filter { it.isArchived }
                 .groupBy { it.checklistId }
         }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -374,6 +308,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val dbIds = dbList.map { it.id }
                     if (dbIds == opt || dbIds.toSet() != opt.toSet()) {
                         _optimisticChecklistOrder.compareAndSet(opt, null)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            repository.observeAllItems().collect { dbItems ->
+                val byId = dbItems.associateBy { it.id }
+                if (_optimisticItemLabels.value.isNotEmpty()) {
+                    _optimisticItemLabels.update { map ->
+                        map.filterKeys { id -> byId[id]?.let { it.label != map[id] } ?: false }
+                    }
+                }
+                if (_optimisticItemTags.value.isNotEmpty()) {
+                    _optimisticItemTags.update { map ->
+                        map.filterKeys { id -> byId[id]?.let { it.tags != map[id] } ?: false }
+                    }
+                }
+                if (_optimisticCheckedStates.value.isNotEmpty()) {
+                    _optimisticCheckedStates.update { map ->
+                        map.filterKeys { id -> byId[id]?.let { it.isChecked != map[id] } ?: false }
+                    }
+                }
+                if (_optimisticArchivedStates.value.isNotEmpty()) {
+                    _optimisticArchivedStates.update { map ->
+                        map.filterKeys { id -> byId[id]?.let { it.isArchived != map[id] } ?: false }
+                    }
+                }
+                if (_optimisticItemOrders.value.isNotEmpty()) {
+                    val activeGrouped = dbItems.filter { !it.isArchived }.groupBy { it.checklistId }
+                    _optimisticItemOrders.update { orders ->
+                        orders.filter { (cid, targetOrder) ->
+                            val dbList = activeGrouped[cid] ?: return@filter false
+                            val dbIds = dbList.map { it.id }
+                            dbIds != targetOrder && dbIds.toSet() == targetOrder.toSet()
+                        }
                     }
                 }
             }

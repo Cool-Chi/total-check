@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -1113,13 +1115,14 @@ private fun ArchivedItemsSettingsCard(
                         }
                     }
                 } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        archivedItems.forEach { archivedItem ->
+                        items(
+                            items = archivedItems,
+                            key = { it.id }
+                        ) { archivedItem ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = colorScheme.surfaceContainerLow,
@@ -1416,27 +1419,7 @@ private fun ChecklistGeneralSettingsCard(
     val watchlistAllDone = stringResource(R.string.settings_preset_watchlist_all_done)
     val watchlistPlaceholder = stringResource(R.string.settings_preset_watchlist_placeholder)
 
-    val presets = remember(
-        presetChecklistTitle,
-        presetTodoTitle,
-        presetShoppingTitle,
-        presetWatchlistTitle,
-        todoUnchecked,
-        todoChecked,
-        todoRemaining,
-        todoAllDone,
-        todoPlaceholder,
-        shoppingUnchecked,
-        shoppingChecked,
-        shoppingRemaining,
-        shoppingAllDone,
-        shoppingPlaceholder,
-        watchlistUnchecked,
-        watchlistChecked,
-        watchlistRemaining,
-        watchlistAllDone,
-        watchlistPlaceholder
-    ) {
+    val presets = remember(presetChecklistTitle, presetTodoTitle, presetShoppingTitle, presetWatchlistTitle) {
         listOf(
             DisplayPresetOption(
                 key = "checklist",

@@ -160,14 +160,15 @@ class ChecklistRepository(
 
     suspend fun deleteItemsByIds(itemIds: List<Long>) {
         if (itemIds.isEmpty()) return
-        for (itemId in itemIds) {
-            val itemSchedules = reminderDao.getItemSchedules(itemId)
-            if (itemSchedules.isNotEmpty()) {
-                ReminderScheduler.cancelReminders(appContext, itemSchedules)
-                itemSchedules.forEach { reminderDao.deleteReminderById(it.id) }
-            }
+        val itemSchedules = database.withTransaction {
+            val schedules = reminderDao.getSchedulesForItems(itemIds)
+            dao.deleteItemsByIds(itemIds)
+            schedules
         }
-        dao.deleteItemsByIds(itemIds)
+        if (itemSchedules.isNotEmpty()) {
+            ReminderScheduler.cancelReminders(appContext, itemSchedules)
+            itemSchedules.forEach { NotificationHelper.cancelNotificationForReminder(appContext, it.id) }
+        }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 

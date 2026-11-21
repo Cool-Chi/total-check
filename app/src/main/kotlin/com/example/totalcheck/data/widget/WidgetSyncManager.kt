@@ -85,10 +85,12 @@ object WidgetSyncManager {
     private const val RESET_CONFIRM_WINDOW_MS = 5_000L
     private const val RESET_CONFIRM_REVERT_DELAY_MS = 5_050L
     private const val TOGGLE_RIPPLE_DELAY_MS = 260L
+    private const val NOTIFY_DEBOUNCE_MS = 45L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val snapshotLock = Any()
     private val dbWriteMutex = Mutex()
+    private var notifyDebounceJob: Job? = null
 
     private val _snapshotFlow = MutableStateFlow<WidgetUiSnapshot?>(null)
     val snapshotFlow: StateFlow<WidgetUiSnapshot?> = _snapshotFlow.asStateFlow()
@@ -130,6 +132,12 @@ object WidgetSyncManager {
     fun onThemeChanged(context: Context, newThemeConfig: ThemeConfig) {
         val appContext = context.applicationContext
         overrideThemeConfig = newThemeConfig
+        if (getAllActiveWidgetIds(appContext).isEmpty()) {
+            synchronized(snapshotLock) {
+                _snapshotFlow.value = null
+            }
+            return
+        }
         val updatedSnapshot = synchronized(snapshotLock) {
             _snapshotFlow.value?.let { current ->
                 current.copy(themeConfig = newThemeConfig).also {
@@ -153,18 +161,34 @@ object WidgetSyncManager {
 
     fun notifyDataChanged(context: Context) {
         val appContext = context.applicationContext
-        scope.launch {
-            notifyDataChangedNow(appContext)
+        synchronized(snapshotLock) {
+            notifyDebounceJob?.cancel()
+            notifyDebounceJob = scope.launch {
+                delay(NOTIFY_DEBOUNCE_MS)
+                notifyDataChangedNow(appContext)
+            }
         }
     }
 
     suspend fun notifyDataChangedNow(context: Context) {
         val appContext = context.applicationContext
+        synchronized(snapshotLock) {
+            notifyDebounceJob?.cancel()
+            notifyDebounceJob = null
+        }
+        val activeWidgetIds = getAllActiveWidgetIds(appContext)
+        if (activeWidgetIds.isEmpty()) {
+            synchronized(snapshotLock) {
+                _snapshotFlow.value = null
+            }
+            return
+        }
         runCatching {
             val refreshed = loadSnapshotFromStorage(
                 appContext = appContext,
                 seedIfEmpty = false,
                 preserveResetState = true,
+                activeWidgetIds = activeWidgetIds,
             )
             val finalSnapshot = synchronized(snapshotLock) {
                 val previous = _snapshotFlow.value
@@ -697,6 +721,7 @@ object WidgetSyncManager {
         appContext: Context,
         seedIfEmpty: Boolean,
         preserveResetState: Boolean,
+        activeWidgetIds: IntArray = getAllActiveWidgetIds(appContext),
     ): WidgetUiSnapshot = withContext(Dispatchers.IO) {
         val db = AppDatabase.getInstance(appContext)
         val dao = db.checklistDao()
@@ -705,7 +730,6 @@ object WidgetSyncManager {
         if (seedIfEmpty && dao.getChecklistCount() == 0) {
             ChecklistRepository(appContext, dao, reminderDao).seedInitialDataIfNeeded()
         }
-        val activeWidgetIds = getAllActiveWidgetIds(appContext)
         val (checklists, prefsByWidget, allItems, loadedThemeConfig, enabledReminders, loadedDisplayConfigs) = dbWriteMutex.withLock {
             val loadedChecklists = dao.getAllChecklists()
             val loadedPrefs = prefsRepo.readAllWidgetStates(activeWidgetIds)

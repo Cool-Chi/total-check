@@ -38,6 +38,9 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE itemId = :itemId ORDER BY id ASC")
     suspend fun getItemSchedules(itemId: Long): List<ReminderEntity>
 
+    @Query("SELECT * FROM reminders WHERE itemId IN (:itemIds) ORDER BY id ASC")
+    suspend fun getSchedulesForItems(itemIds: List<Long>): List<ReminderEntity>
+
     @Query("SELECT * FROM reminders WHERE checklistId = :checklistId")
     suspend fun getRemindersByChecklist(checklistId: Long): List<ReminderEntity>
 
