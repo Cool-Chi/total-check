@@ -88,9 +88,10 @@ GITHUB_SYNC_BUTTON_SELECTORS = [
 
 # 生成穩定判定參數
 POLL_INTERVAL_SEC = 1.0
-STABLE_WINDOW_SEC = 3.0
-GENERATION_START_GRACE_SEC = 4.0
+STABLE_WINDOW_SEC = 7.0
+GENERATION_START_TIMEOUT_SEC = 30.0
 MAX_WAIT_GENERATION_SEC = 600.0
+EXIT_CODE_MANUAL_PUSH_REQUIRED = 10
 
 
 def find_aistudio_page(browser: Browser) -> Optional[Page]:
@@ -216,7 +217,9 @@ def extract_latest_response_snapshot(page: Page) -> str:
 
 
 def send_prompt_and_wait(page: Page, prompt_text: str) -> None:
-    """注入 Prompt 並送出，隨後輪詢直到停止按鈕消失且畫面內容連續 3 秒無變化。"""
+    """注入 Prompt 並送出，先確認生成啟動（消除送出首幀競態），再輪詢直到停止按鈕消失且畫面內容連續 7 秒無變化。"""
+    pre_send_snapshot = extract_latest_response_snapshot(page)
+
     input_loc, matched_input_sel = locate_first_visible(page, PROMPT_INPUT_SELECTORS)
     if input_loc is None:
         raise RuntimeError(
@@ -250,11 +253,10 @@ def send_prompt_and_wait(page: Page, prompt_text: str) -> None:
         except Exception:
             pass
 
-    print("[Bridge] Prompt 已送出，開始輪詢生成狀態...")
+    print("[Bridge] Prompt 已送出，等待生成啟動並輪詢生成狀態...")
     start_ts = time.time()
-    time.sleep(GENERATION_START_GRACE_SEC)
-
-    last_snapshot = extract_latest_response_snapshot(page)
+    generation_started = False
+    last_snapshot = pre_send_snapshot
     stable_since = time.time()
 
     while True:
@@ -266,11 +268,22 @@ def send_prompt_and_wait(page: Page, prompt_text: str) -> None:
         stop_visible = is_stop_button_visible(page)
         current_snapshot = extract_latest_response_snapshot(page)
 
-        if stop_visible or current_snapshot != last_snapshot:
-            last_snapshot = current_snapshot
-            stable_since = time.time()
+        if not generation_started:
+            if stop_visible or current_snapshot != pre_send_snapshot:
+                generation_started = True
+                last_snapshot = current_snapshot
+                stable_since = time.time()
+                print(f"[Bridge] 已偵測到生成啟動（{elapsed:.1f}s），進入完成穩定度監測...")
+            elif elapsed > GENERATION_START_TIMEOUT_SEC:
+                print(
+                    f"[Bridge] 警告：送出後超過 {GENERATION_START_TIMEOUT_SEC:.0f} 秒仍未偵測到停止按鈕或畫面變化，停止輪詢。"
+                )
+                break
         else:
-            if (time.time() - stable_since) >= STABLE_WINDOW_SEC:
+            if stop_visible or current_snapshot != last_snapshot:
+                last_snapshot = current_snapshot
+                stable_since = time.time()
+            elif (time.time() - stable_since) >= STABLE_WINDOW_SEC:
                 print(
                     f"[Bridge] 生成完畢（耗時 {elapsed:.1f}s，停止鈕已消失且連續 {STABLE_WINDOW_SEC:.0f}s 無變化）。"
                 )
@@ -289,8 +302,19 @@ def send_prompt_and_wait(page: Page, prompt_text: str) -> None:
     print("=" * 78 + "\n")
 
 
-def trigger_github_sync_or_manual_fallback(page: Page) -> None:
-    """嘗試自動定位並觸發 GitHub Sync / Push；若無法定位或出現驗證／二次確認彈窗則保留人工介入通道。"""
+def wait_for_manual_push_or_exit(no_wait_push: bool) -> int:
+    """依據是否為互動式 TTY 與 `--no-wait-push` 決定呼叫 `input(...)` 或直接回傳 Exit Code 10。"""
+    if no_wait_push or not sys.stdin.isatty():
+        print(
+            "[Bridge] 非互動模式（或已指定 --no-wait-push）：請於 Edge 手動完成 GitHub Push 後，再執行 sync_from_aistudio.ps1 同步（Exit Code: 10）。"
+        )
+        return EXIT_CODE_MANUAL_PUSH_REQUIRED
+    input("請於 Edge 手動完成 Push 後按 Enter 繼續...")
+    return 0
+
+
+def trigger_github_sync_or_manual_fallback(page: Page, no_wait_push: bool = False) -> int:
+    """嘗試自動定位並觸發 GitHub Sync / Push；若需人工確認則依終端機模式等待或回傳 Exit Code 10。"""
     sync_loc, matched_sel = locate_first_visible(page, GITHUB_SYNC_BUTTON_SELECTORS)
     if sync_loc is not None and sync_loc.is_enabled():
         print(f"[Bridge] 偵測到 GitHub Sync/Push 按鈕 ({matched_sel})，嘗試點擊觸發...")
@@ -309,16 +333,14 @@ def trigger_github_sync_or_manual_fallback(page: Page) -> None:
             )
             if confirm_loc is not None and confirm_sel != matched_sel:
                 print(f"[Bridge] 偵測到同步確認彈窗或下一步按鈕 ({confirm_sel})。")
-                input("請於 Edge 手動完成 Push 後按 Enter 繼續...")
             else:
                 print("[Bridge] 已觸發同步按鈕。若畫面上仍有 GitHub 驗證或 Commit 視窗，請確認已完成推送。")
-                input("請於 Edge 手動完成 Push 後按 Enter 繼續...")
-            return
+            return wait_for_manual_push_or_exit(no_wait_push)
         except Exception as exc:
             print(f"[Bridge] 自動點擊 GitHub 同步按鈕失敗 ({exc})，切換為人工介入模式。")
 
     print("[Bridge] 未能自動完成 GitHub Push（按鈕未顯示、位於折疊選單或需權限驗證）。")
-    input("請於 Edge 手動完成 Push 後按 Enter 繼續...")
+    return wait_for_manual_push_or_exit(no_wait_push)
 
 
 def main() -> int:
@@ -340,6 +362,11 @@ def main() -> int:
         type=str,
         default=None,
         help="讀取指定路徑之 Prompt 文字檔並送入 AI Studio 執行",
+    )
+    parser.add_argument(
+        "--no-wait-push",
+        action="store_true",
+        help="點擊同步按鈕後不呼叫 input() 阻塞等待，直接提示並回傳 Exit Code 10（非互動終端機亦自動啟用）",
     )
     args = parser.parse_args()
 
@@ -379,7 +406,10 @@ def main() -> int:
                 print(f"[錯誤] Prompt 檔案內容為空: {prompt_path}", file=sys.stderr)
                 return 5
             send_prompt_and_wait(page, prompt_text)
-            trigger_github_sync_or_manual_fallback(page)
+            return trigger_github_sync_or_manual_fallback(
+                page,
+                no_wait_push=args.no_wait_push,
+            )
 
     return 0
 

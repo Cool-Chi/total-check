@@ -6,7 +6,7 @@
     從獨立的 AI Studio GitHub Remote (預設 aistudio/main) 抓取最新樹狀快照，
     透過 `git diff --name-status --no-renames HEAD "$Remote/$Branch"` 進行無關歷史樹狀比對
     （嚴格禁止使用 `...` 三點比較或 `git merge`），並僅將白名單內狀態為 A (新增) 或 M (修改)
-    的檔案透過 `git checkout "$Remote/$Branch" -- <files>` 增量拉回本地工作區。
+    的檔案透過 `git restore --source="$Remote/$Branch" --worktree -- <files>` 增量拉回本地工作區。
 
 .PARAMETER Remote
     AI Studio 綁定之 Git Remote 名稱（預設 "aistudio"）。
@@ -16,12 +16,16 @@
 
 .PARAMETER IncludeGradle
     開關參數；傳入時才額外將 `app/build.gradle.kts` 與 `gradle/libs.versions.toml` 納入白名單。
+
+.PARAMETER Force
+    開關參數；預設於本地有未提交變更（髒工作區）時拒絕執行以保護本地修改，傳入 `-Force` 才允許覆寫工作區。
 #>
 [CmdletBinding()]
 param(
     [string]$Remote = "aistudio",
     [string]$Branch = "main",
-    [switch]$IncludeGradle
+    [switch]$IncludeGradle,
+    [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,8 +34,18 @@ $ErrorActionPreference = "Stop"
 $remoteRef = "$Remote/$Branch"
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " [1/5] 執行 git fetch $Remote $Branch ..." -ForegroundColor Cyan
+Write-Host " [1/5] 檢查本地工作區狀態並執行 git fetch $Remote $Branch ..." -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
+
+$dirtyLines = @(git status --porcelain)
+if ($dirtyLines.Count -gt 0 -and -not $Force) {
+    Write-Host "  [阻斷] 偵測到本地工作區尚有未提交的變更：" -ForegroundColor Red
+    foreach ($d in $dirtyLines) {
+        Write-Host ("    {0}" -f $d) -ForegroundColor Yellow
+    }
+    Write-Error "為防止覆蓋本地未提交修改，已中止同步。請先 commit / stash，或明確傳入 -Force 參數強制覆寫。"
+    exit 1
+}
 
 $remotes = @(git remote)
 if ($remotes -notcontains $Remote) {
@@ -67,7 +81,7 @@ function Test-IsWhitelisted {
 
     if ($norm.StartsWith("app/src/")) { return $true }
     if ($norm.StartsWith("docs/")) { return $true }
-    if ($norm -in @("SPEC.md", "Milestone.md")) { return $true }
+    if ($norm -in @("SPEC.md", "Milestone.md", "HANDOFF.md")) { return $true }
 
     if ($IncludeGradle -and ($norm -in @("app/build.gradle.kts", "gradle/libs.versions.toml"))) {
         return $true
@@ -138,15 +152,15 @@ Write-Host "============================================================" -Foreg
 if ($whitelistedPullFiles.Count -eq 0) {
     Write-Host "  無任何白名單新增 (A) 或修改 (M) 檔案需要拉取。" -ForegroundColor Green
 } else {
-    Write-Host ("  準備自 {0} 拉取 {1} 個白名單檔案..." -f $remoteRef, $whitelistedPullFiles.Count) -ForegroundColor Cyan
-    # 分批執行 git checkout "$Remote/$Branch" -- <files> 防止命令列過長
+    Write-Host ("  準備自 {0} 拉取 {1} 個白名單檔案（僅更新工作區 --worktree，不自動 stage）..." -f $remoteRef, $whitelistedPullFiles.Count) -ForegroundColor Cyan
+    # 分批執行 git restore --source="$remoteRef" --worktree -- <files> 防止命令列過長且避免污染暫存區
     $batchSize = 40
     for ($i = 0; $i -lt $whitelistedPullFiles.Count; $i += $batchSize) {
         $end = [Math]::Min($i + $batchSize - 1, $whitelistedPullFiles.Count - 1)
         $batch = $whitelistedPullFiles[$i..$end]
-        git checkout "$remoteRef" -- @batch
+        git restore --source="$remoteRef" --worktree -- @batch
         if ($LASTEXITCODE -ne 0) {
-            Write-Error "git checkout $remoteRef 失敗。"
+            Write-Error "git restore --source=$remoteRef --worktree 失敗。"
             exit $LASTEXITCODE
         }
     }
