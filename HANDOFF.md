@@ -9,13 +9,13 @@
 | 屬性 | 現行設定 / 狀態 |
 | :--- | :--- |
 | **App 名稱 / Package** | TotalCheck（繁中顯示：**隨身清點板**） / `com.example.totalcheck`（**嚴禁變更**） |
-| **現行版本** | `versionCode = 14`、`versionName = "0.23.2"`（Git Tag: `v0.23.2`） |
-| **SDK / 建置工具鏈** | `minSdk = 26`、`targetSdk = 36`、`compileSdk = 36`、JVM 17、Kotlin + Jetpack Compose (Material 3) |
+| **現行版本** | `versionCode = 15`、`versionName = "0.23.3"`（Git Tag: `v0.23.3`） |
+| **SDK / 建置工具鏈** | `minSdk = 26`、`targetSdk = 36`、`compileSdk = 36`、JVM 17、Kotlin + Jetpack Compose (Material 3)、Release R8 + ShrinkResources 啟用 |
 | **持久化架構** | Room `AppDatabase` `version = 4`（含 `MIGRATION_1_2`～`3_4`）+ Preferences DataStore (`user_preferences`) |
-| **正式 UI 元件數** | **52 項**（`UI-01`～`UI-49` 含子號，完整定義於 [docs/COMPONENTS.md](docs/COMPONENTS.md)） |
+| **正式 UI 元件數** | **51 項**（`UI-01`～`UI-49` 含子號，`UI-47` 已退役移除，完整定義於 [docs/COMPONENTS.md](docs/COMPONENTS.md)） |
 | **可複用動效技能數** | **18 項**（`#1`～`#18`，索引於 [docs/skills/README.md](docs/skills/README.md)） |
-| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **335 項鍵值** 100% 對齊（全台灣繁體中文慣用語） |
-| **待優化審查清單** | 詳見 [docs/AUDIT_TODO.md](docs/AUDIT_TODO.md)（`PERF-01..05`、`BUG-01..06`、`DUP-01..04`、`CLEAN-01..04`） |
+| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **297 項鍵值** 100% 對齊（0 未引用鍵值，全台灣繁體中文慣用語） |
+| **待優化審查清單** | 詳見 [docs/AUDIT_TODO.md](docs/AUDIT_TODO.md)（19 項 `BUG-01..06`、`PERF-01..05`、`DUP-01..04`、`CLEAN-01..04` 已全數完成） |
 
 ---
 
@@ -74,11 +74,14 @@
 | :--- | :---: | :--- | :---: | :--- |
 | `MainActivity.kt` | 117 | `MainActivity` | `UI-01` | 首幀 `ThemeConfig?` 防閃爍、`AppLanguage` Context 包裹、`enableEdgeToEdge`、`RadialThemeTransitionContainer`、Widget/通知 Intent 導頁 |
 | `ui/main/MainViewModel.kt` | 1419 | `MainViewModel`, `DeletedTagSnapshot`, `ClipboardImportOutcome`, `AppBackupImportOutcome` | 全域狀態 | 組合 Room + DataStore `StateFlow`、樂觀更新覆蓋層、Undo 快照、雙層標籤池、單清單/全量備份匯出入 |
-| `ui/main/TotalCheckScreen.kt` | 3478 | `TotalCheckScreen`, `TopAppHeaderBar`, `ChecklistPageContent`, `QuickInputBarHost`, `QuickInputBar` | `UI-01, 03..06, 35, 36` | 主畫面根容器、水平清單 Pager、IME 1:1 進度卡收合校準、連刪加速計時器、彈窗與 Snackbar 路由 |
-| `ui/main/CapsuleComponents.kt` | 2543 | `CapsuleProgressModule`, `CapsuleCheckItemRow`, `DashedCapsuleEmptySlot` | `UI-11..18, 24..34`, `SKILL-11, 12, 16` | 清單資訊卡（8 階蓄力震動＋單軸 `smoothstep` 展收＋重置鈕變形）、項目卡片（狀態窗 3D 翻轉、長按外圈刪除環、行內編輯工具列） |
-| `ui/main/InfoCardSettingsPanel.kt` | 2254 | `InfoCardSettingsPanelContent`, `LiquidSettingsPageIndicator`, `TagScopeSettingsCard`, `ArchivedItemsSettingsCard`, `ImportExportSettingsCard`, `ChecklistGeneralSettingsCard`, `LiquidFixedTagIconRow` | `UI-19..22c`, `SKILL-17, 18` | 資訊卡設定面板：三層液態圖示⇄圓點指示條、4 卡片無限循環 Center-focus Scaling 輪播、6 格標籤圖示列＋氣泡浮窗 |
-| `ui/main/GlobalSettingsModal.kt` | 1443 | `GlobalSettingsModalOverlay`, `AppLanguageSettingsCard`, `GlobalTagsSettingsCard`, `AppBackupSettingsCard` | `UI-47c` | 全域設定面板：錨定頂欄設定鈕縮放（`top = 62.dp`）、APP 語言切換、全域實心標籤管理、全量 JSON 備份匯出入與摘要確認 |
-| `ui/main/ScopedModalOverlay.kt` | 2514 | `ScopedModalHost`, `ChecklistModalContent`, `ModalPanelContainer` | `UI-37, 39..42, 45..47b`, `SKILL-05, 15` | 局部模態彈窗宿主：跨會話記憶軟鍵盤高度首幀零跳動定錨、凍結背景 IME、7 種業務彈窗內容 |
+| `ui/main/TotalCheckScreen.kt` | 2852 | `TotalCheckScreen`, `ChecklistPageContent` | `UI-01, 36` | 主畫面根容器、水平清單 Pager、IME 1:1 進度卡收合校準、連刪加速計時器、彈窗與 Snackbar 路由 |
+| `ui/main/TopAppHeaderBar.kt` | 158 | `TopAppHeaderBar` | `UI-03..06` | 頂部標題列、頂欄品牌標題、頂欄設定鈕（`0° ⇄ +120°` 旋轉錨點）與頂欄主題鈕 |
+| `ui/main/QuickInputBar.kt` | 434 | `QuickInputBarHost`, `QuickInputBar`, `ClipboardHelper` | `UI-35` | 底部快速輸入列（隨 IME 升降、一鍵貼上、長按原地編輯提示文字）與零警告原生剪貼簿輔助物件 |
+| `ui/main/LiquidFixedTagIconRow.kt` | 489 | `TagPoolEditorSection`, `LiquidFixedTagIconRow`, `MoreTagIconsPopup`, `smoothstep` | `UI-21, 47c` | 共用標籤池編輯區塊（緊湊／標準雙模式）、固定 6 格非滑動液態圖示選擇列＋氣泡浮窗與共用 `smoothstep` 函式 |
+| `ui/main/CapsuleComponents.kt` | 2540 | `CapsuleProgressModule`, `CapsuleCheckItemRow`, `DashedCapsuleEmptySlot` | `UI-11..18, 24..34`, `SKILL-11, 12, 16` | 清單資訊卡（8 階蓄力震動＋單軸 `smoothstep` 展收＋重置鈕變形）、項目卡片（狀態窗 3D 翻轉、長按外圈刪除環、行內編輯工具列） |
+| `ui/main/InfoCardSettingsPanel.kt` | 1639 | `InfoCardSettingsPanelContent`, `LiquidSettingsPageIndicator`, `TagScopeSettingsCard`, `ArchivedItemsSettingsCard`, `ImportExportSettingsCard`, `ChecklistGeneralSettingsCard` | `UI-19..22c`, `SKILL-17, 18` | 資訊卡設定面板：三層液態圖示⇄圓點指示條、4 卡片無限循環 Center-focus Scaling 輪播 |
+| `ui/main/GlobalSettingsModal.kt` | 1276 | `GlobalSettingsModalOverlay`, `AppLanguageSettingsCard`, `GlobalTagsSettingsCard`, `AppBackupSettingsCard` | `UI-47c` | 全域設定面板：錨定頂欄設定鈕縮放（`top = 62.dp`）、APP 語言切換、全域實心標籤管理、全量 JSON 備份匯出入與摘要確認 |
+| `ui/main/ScopedModalOverlay.kt` | 2291 | `ScopedModalHost`, `ChecklistModalContent`, `ModalPanelContainer` | `UI-37, 39..42, 45..47b`, `SKILL-05, 15` | 局部模態彈窗宿主：跨會話記憶軟鍵盤高度首幀零跳動定錨、凍結背景 IME、7 種業務彈窗內容 |
 | `ui/main/ExpandingChecklistTabBar.kt` | 1921 | `ExpandingChecklistTabBar`, `ExpandingChecklistTag`, `InlineEditingChecklistTag`, `DistantTabTransition` | `UI-07..10`, `SKILL-02, 09` | 頂部清單頁籤列：選中放大 `1.08f` 推擠鄰項、遠距預熱過渡、長按懸浮拖曳排序、雙擊原地改名、右側 `32.dp` `DstIn` 漸層淡化 |
 | `ui/main/StackedCardScrollLayout.kt` | 1688 | `BidirectionalStackedCardList`, `StackedCardListState`, `StackedCardSlotState` | `UI-23`, `SKILL-07, 08, 13, 14` | 自訂零重組堆疊列表：頂底 3 層立體堆疊、手風琴過捲動、進度卡高度 1:1 推移、鄰項波紋擴散、磁吸拖曳重排 |
 | `ui/main/ReminderConfigContent.kt` | 1564 | `ReminderConfigBody`, `TactileDrumWheel`, `SmartFourSlotTimeInput` | `UI-42..44` | 提醒／自動復原雙分頁設定、3D 圓柱時間滾輪（快滑門檻 `950 dp/s`）、4 格智慧數字直輸與星期週期選取 |

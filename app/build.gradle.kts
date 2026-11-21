@@ -20,8 +20,8 @@ android {
     applicationId = "com.example.totalcheck"
     minSdk = 26
     targetSdk = 36
-    versionCode = 14
-    versionName = "0.23.2"
+    versionCode = 15
+    versionName = "0.23.3"
   }
 
   val rootDebugKeystore = rootProject.file("debug.keystore")
@@ -79,6 +79,9 @@ android {
 
 kotlin {
   jvmToolchain(17)
+  compilerOptions {
+    freeCompilerArgs.add("-Xannotation-default-target=param-property")
+  }
 }
 
 dependencies {

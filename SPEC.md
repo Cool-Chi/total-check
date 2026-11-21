@@ -1,6 +1,6 @@
 # TotalCheck — 系統規格、資料綱要與互動動效契約 (`SPEC.md`)
 
-> **基準版本**：`v0.23.0`（`versionCode = 12`）
+> **基準版本**：`v0.23.3`（`versionCode = 15`）
 > **關聯索引**：[AI 開發憲法 (`AGENT.md`)](AGENT.md) ｜ [程式碼交接地圖 (`HANDOFF.md`)](HANDOFF.md) ｜ [52 項 UI 元件表 (`docs/COMPONENTS.md`)](docs/COMPONENTS.md) ｜ [18 項動效技能庫 (`docs/skills/README.md`)](docs/skills/README.md)
 
 ## 0. 章節錨點索引 (`[SPEC-INDEX]`)

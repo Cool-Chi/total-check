@@ -141,7 +141,7 @@
 
 ## 4. 程式結構與邏輯重複問題 (`[DUP]`)
 
-### [ ] `DUP-01`（P2）：全域標籤卡與清單標籤卡 ~220 行 UI 結構高度重複
+### [x] `DUP-01`（P2）：全域標籤卡與清單標籤卡 ~220 行 UI 結構高度重複 *(已於 v0.23.3 重構)*
 - **位置**：[InfoCardSettingsPanel.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/InfoCardSettingsPanel.kt#L816-L1049)（`TagScopeSettingsCard`） vs [GlobalSettingsModal.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/GlobalSettingsModal.kt#L639-L847)（`GlobalTagsSettingsCard`）
 - **現況問題**：
   - 兩者皆實作「新增標籤輸入框 + 建立按鈕 + `LiquidFixedTagIconRow` 6 格圖示列 + 空狀態提示 + `FlowRow` 標籤晶片池與刪除按鈕」。
@@ -149,7 +149,7 @@
 - **修復方案**：
   - 提煉共用之 `TagPoolEditorSection(scope: TagScope, compact: Boolean, ...)` 元件，由 `InfoCardSettingsPanel`（緊湊尺寸）與 `GlobalSettingsModal`（標準尺寸）共用同一套驗證與晶片渲染邏輯。
 
-### [ ] `DUP-02`（P2）：`AppBackupCodec` 與 `ChecklistTransferCodec` 序列化／解析輔助函式重複，以及 SAF 檔名讀取重複
+### [x] `DUP-02`（P2）：`AppBackupCodec` 與 `ChecklistTransferCodec` 序列化／解析輔助函式重複，以及 SAF 檔名讀取重複 *(已於 v0.23.3 重構)*
 - **位置**：
   - [AppBackupCodec.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/parser/AppBackupCodec.kt#L369-L389) vs [ChecklistTransferCodec.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/parser/ChecklistTransferCodec.kt#L397-L413)
   - [ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt#L2248-L2282) vs [GlobalSettingsModal.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/GlobalSettingsModal.kt#L1446-L1471)
@@ -159,47 +159,45 @@
 - **修復方案**：
   - 將 `parseTagSpecArray` 與 `normalizeScheduleKind` 在 `ChecklistTransferCodec` 設為 `internal`，供 `AppBackupCodec` 直接呼叫；將 SAF 文件讀取統一抽至 `data/parser/DocumentUriReader.kt`。
 
-### [ ] `DUP-03`（P2）：數學插值輔助函式 `smoothstep` 重複定義
+### [x] `DUP-03`（P2）：數學插值輔助函式 `smoothstep` 重複定義 *(已於 v0.23.3 重構)*
 - **位置**：[CapsuleComponents.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/CapsuleComponents.kt#L174-L178) vs [InfoCardSettingsPanel.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/InfoCardSettingsPanel.kt#L146-L150)
 - **修復方案**：
   - 將 `internal fun smoothstep(edge0: Float, edge1: Float, x: Float): Float` 統一提取為 `ui/main/` 共用套件級函式。
 
-### [ ] `DUP-04`（P2）：超大單一原始碼檔案（God Files）拆分建議
+### [x] `DUP-04`（P2）：超大單一原始碼檔案（God Files）拆分建議 *(已於 v0.23.3 重構)*
 - **位置**：
   - [TotalCheckScreen.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/TotalCheckScreen.kt)（3,478 行）
   - [CapsuleComponents.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/CapsuleComponents.kt)（2,543 行）
   - [ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt)（2,514 行）
   - [InfoCardSettingsPanel.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/InfoCardSettingsPanel.kt)（2,254 行）
 - **修復方案（結構重構時程）**：
-  - 將 `QuickInputBar` / `QuickInputBarHost`（~450 行）與 `TopAppHeaderBar`（~130 行）自 `TotalCheckScreen.kt` 拆出為獨立檔案。
-  - 將 `CapsuleProgressModule`（清單資訊卡，~900 行）與 `CapsuleCheckItemRow`（項目卡片，~1,450 行）自 `CapsuleComponents.kt` 拆分為兩支獨立檔案。
-  - 將 `LiquidFixedTagIconRow` + `MoreTagIconsPopup`（~400 行）自 `InfoCardSettingsPanel.kt` 拆出供全域與清單設定面板共用。
+  - 將 `QuickInputBar` / `QuickInputBarHost`（~450 行）與 `TopAppHeaderBar`（~130 行）自 `TotalCheckScreen.kt` 拆出為獨立檔案（`QuickInputBar.kt`、`TopAppHeaderBar.kt`）。
+  - 將 `LiquidFixedTagIconRow` + `MoreTagIconsPopup` + `TagPoolEditorSection`（~480 行）自 `InfoCardSettingsPanel.kt` 拆出至 `LiquidFixedTagIconRow.kt` 供全域與清單設定面板共用。
 
 ---
 
 ## 5. 死碼、編譯警告與未引用資源清理 (`[CLEAN]`)
 
-### [ ] `CLEAN-01`（P3）：移除已廢棄之獨立封存彈窗 `ChecklistModalContent.ArchivedItems` 與無效參數鏈
+### [x] `CLEAN-01`（P3）：移除已廢棄之獨立封存彈窗 `ChecklistModalContent.ArchivedItems` 與無效參數鏈 *(已於 v0.23.3 清理)*
 - **位置**：
   - [ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt#L170-L172)、`1420-1560`、`2327-2396`（`ArchivedItems` 彈窗分支與 `ArchivedItemCapsuleRow`）
   - [CapsuleComponents.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/CapsuleComponents.kt#L195)、`215-216`（未使用的 `onOpenArchivedItems` 與 `@Suppress("UNUSED_PARAMETER") archiveButtonFocusRequester`）
   - [TotalCheckScreen.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/TotalCheckScreen.kt#L193)、`1032`、`1137`、`1784`、`2261-2266`、`2466`（`archiveFocusRequesters` 配置與傳遞鏈）
 - **說明**：自 M9 Part 5 移除清單資訊卡下排獨立封存鈕並將封存管理整合進 `InfoCardSettingsPanel`（`UI-22`）後，`onOpenArchivedItems` 在 `CapsuleProgressModule` 內已無任何呼叫點，整條傳遞鏈與 `ScopedModalOverlay` 內的 `ArchivedItems` 彈窗（約 210 行）均為死碼。
 
-### [ ] `CLEAN-02`（P3）：清除 Kotlin 編譯器警告（棄用 `LocalClipboardManager`、恆真判斷與冗餘 `?.`）
+### [x] `CLEAN-02`（P3）：清除 Kotlin 編譯器警告（棄用 `LocalClipboardManager`、恆真判斷與冗餘 `?.`） *(已於 v0.23.3 清理)*
 - **位置**：
   - [TotalCheckScreen.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/TotalCheckScreen.kt#L2302)：`if (created != null)`（`created: TagDefinition` 為非空型別，條件恆為 `true`）。
   - [ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt#L1334)：`targetItem?.id`（於 `isAutoRestoreMode` 分支下 `targetItem` 已確認非空）。
-  - [TotalCheckScreen.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/TotalCheckScreen.kt#L177)（及 `1803`、`3050`）與 [ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt#L265)：`LocalClipboardManager` 於 Compose 1.10 已標記 Deprecated，建議封裝基於 `LocalClipboard` / Android `ClipboardManager` 的輔助函式統一讀寫剪貼簿。
+  - [TotalCheckScreen.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/TotalCheckScreen.kt#L177)（及 `1803`、`3050`）與 [ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt#L265)：`LocalClipboardManager` 於 Compose 1.10 已標記 Deprecated，封裝基於 Android `ClipboardManager` 的 `ClipboardHelper` 輔助物件統一讀寫剪貼簿，達成零編譯警告。
 
-### [ ] `CLEAN-03`（P3）：清理未引用之方法與狀態欄位（共 13 項）
+### [x] `CLEAN-03`（P3）：清理未引用之方法與狀態欄位 *(已於 v0.23.3 清理)*
 - `WidgetSyncManager.kt:37`：`WidgetInstanceState.lastToggledItemId`（於 5 處寫入，但 `DirectWidgetRenderer` 0 次讀取）。
 - `UserPreferencesRepository.kt:32, 485, 516`：`WidgetPreferences.resetConfirmUntilMillis`、`setWidgetResetConfirmUntilMillis()`、`keyResetConfirmUntil()`（重置確認倒數已改由記憶體管理，DataStore 鍵值從未寫入）。
-- `MainViewModel.kt:592, 596, 600, 619, 623, 1065, 1253`：`toggleShowUncheckedOnly()`（與 `toggleFilterUncheckedOnly()` 重複）、`updateCategoryFilter()`、`updateTagFilter()`、`updateSearchQueryFilter()`、`clearAllFilters()`、`scheduleQuickReminder15m()`、`buildFullAppBackupExport()`。
-- `ReminderDao.kt:48`：`insertReminders()`；`ItemStatusLogDao.kt:20, 25, 28`：`observeLogsForItem()`、`observeLogsForChecklist()`、`getRecentLogs()`（屬預留擴充 API，若保留應於文件標註為 `[HOOK-04]` 預留接口）。
+- `MainViewModel.kt`：移除與 `toggleFilterUncheckedOnly()` 重複的 `toggleShowUncheckedOnly()`，以及已被 `handleReminderLongPress()` 取代的 `scheduleQuickReminder15m()` / `undoQuickReminder()`；保留 `[HOOK-01..04]` 擴充接口（`ItemStatusLogDao`、`ChecklistFilterState` 等）。
 
-### [ ] `CLEAN-04`（P3）：清理或標記 36 個未引用之三語系字串資源鍵值
+### [x] `CLEAN-04`（P3）：清理 38 個未引用之三語系字串資源鍵值 *(已於 v0.23.3 清理)*
 - **位置**：`app/src/main/res/values/strings.xml`、`values-zh/strings.xml`、`values-b+zh+Hant/strings.xml`
-- **未引用鍵值清單（共 36 項）**：
+- **已清理鍵值清單（共 38 項，三語系剩餘 297 項鍵值 100% 對齊）**：
   - 設定面板改版後退役之副標與舊分頁標籤（14 項）：`info_settings_panel_title`、`info_settings_card_global_subtitle`、`info_settings_card_checklist_subtitle`、`info_settings_card_archived_subtitle`、`info_settings_card_transfer_subtitle`、`info_settings_card_general_subtitle`、`info_settings_tab_tags`、`info_settings_tab_global_tags`、`info_settings_tab_checklist_tags`、`info_settings_tab_archived`、`info_settings_tab_archived_short`、`global_settings_subtitle`、`global_settings_language_subtitle`、`global_settings_backup_subtitle`。
-  - 提醒設定面板與舊版封存／標籤彈窗退役文案（22 項）：`filter_unchecked_only`、`widget_left_filtered`、`widget_overflow_more`、`action_reminder_short`、`reminder_time_section_label`、`reminder_hour_label`、`reminder_minute_label`、`cd_increase_hour`、`cd_decrease_hour`、`cd_increase_minute`、`cd_decrease_minute`、`reminder_repeat_section_label`、`reminder_repeat_once_hint`、`reminder_only_if_unchecked_desc`、`action_send_test_notification`、`cd_open_archive_panel`、`cd_open_archive_panel_count`、`a11y_item_tags_long_press_reserved`、`item_tags_create_section_label`、`item_tags_new_name_placeholder`、`snackbar_item_tags_long_press_reserved`、`a11y_toggle_dynamic_color_long_press`。
+  - 提醒設定面板與舊版封存／標籤彈窗退役文案（24 項）：`filter_unchecked_only`、`widget_left_filtered`、`widget_overflow_more`、`action_reminder_short`、`reminder_time_section_label`、`reminder_hour_label`、`reminder_minute_label`、`cd_increase_hour`、`cd_decrease_hour`、`cd_increase_minute`、`cd_decrease_minute`、`reminder_repeat_section_label`、`reminder_repeat_once_hint`、`reminder_only_if_unchecked_desc`、`action_send_test_notification`、`cd_open_archive_panel`、`cd_open_archive_panel_count`、`dialog_archived_items_title`、`archived_items_subtitle_checklist`、`a11y_item_tags_long_press_reserved`、`item_tags_create_section_label`、`item_tags_new_name_placeholder`、`snackbar_item_tags_long_press_reserved`、`a11y_toggle_dynamic_color_long_press`。

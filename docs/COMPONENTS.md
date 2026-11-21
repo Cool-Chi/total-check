@@ -12,10 +12,10 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `UI-01` | **主畫面根容器** | `TotalCheckScreen.kt` | `TotalCheckScreen` | — | 單頁根容器（整合圓形主題轉場、清單分頁、全域設定面板與彈窗遮罩宿主） |
 | `UI-02` | **啟動骨架屏** | `SkeletonShimmer.kt` | `TotalCheckSkeletonShimmer` | `skeleton_shimmer_root` | 冷啟動等待 DataStore / Room 首幀期間之微光掃描佔位畫面（最少 `700ms`） |
-| `UI-03` | **頂部標題列** | `TotalCheckScreen.kt` | `TopAppHeaderBar` | — | 畫面最上方品牌標題與設定／主題控制列（高 `56.dp`） |
-| `UI-04` | **頂欄品牌標題** | `TotalCheckScreen.kt` | `TopAppHeaderBar` | `header_brand_title` | 左上角「隨身清點板」品牌標題文字 |
-| `UI-05` | **頂欄設定鈕** | `TotalCheckScreen.kt` | `TopAppHeaderBar` | `global_settings_button` | 頂部標題列右側齒輪按鈕（`40.dp`）；點擊旋轉 `0° ⇄ +120°` 並作為錨點展開**全域設定面板** |
-| `UI-06` | **頂欄主題鈕** | `TotalCheckScreen.kt` | `TopAppHeaderBar` | `theme_toggle_button` | 頂部標題列最右側太陽／月亮按鈕（`40.dp`，與**頁籤新增鈕**同軸）；短按切換亮暗主題、長按切換動態取色 |
+| `UI-03` | **頂部標題列** | `TopAppHeaderBar.kt` | `TopAppHeaderBar` | — | 畫面最上方品牌標題與設定／主題控制列（高 `56.dp`） |
+| `UI-04` | **頂欄品牌標題** | `TopAppHeaderBar.kt` | `TopAppHeaderBar` | `header_brand_title` | 左上角「隨身清點板」品牌標題文字 |
+| `UI-05` | **頂欄設定鈕** | `TopAppHeaderBar.kt` | `TopAppHeaderBar` | `global_settings_button` | 頂部標題列右側齒輪按鈕（`40.dp`）；點擊旋轉 `0° ⇄ +120°` 並作為錨點展開**全域設定面板** |
+| `UI-06` | **頂欄主題鈕** | `TopAppHeaderBar.kt` | `TopAppHeaderBar` | `theme_toggle_button` | 頂部標題列最右側太陽／月亮按鈕（`40.dp`，與**頁籤新增鈕**同軸）；短按切換亮暗主題、長按切換動態取色 |
 
 ---
 
@@ -44,7 +44,7 @@
 | `UI-18` | **資訊卡刪除鈕** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `delete_checklist_button` | **清單資訊卡**右下 `40.dp` 圓鈕（最右，垃圾桶）；點擊開啟**清單刪除彈窗** |
 | `UI-19` | **資訊卡設定面板** | `InfoCardSettingsPanel.kt` | `InfoCardSettingsPanelContent` | `info_card_settings_panel` / `info_settings_card_pager` | 長按**清單資訊卡**展開並 1:1 向下推移**項目堆疊列表**之內嵌 4 卡片無限循環 **Center-focus Scaling** 輪播面板（輪播起始於 `Y = 48.dp` 低於關閉鈕 `44.dp`；依容器可見中心映射 `X:0.90f / Y:0.86f` 縮放、`alpha 0.84f`、`pivotY = 0.90f`＋`4.dp` 微降與 Draw 階段漸層框線；視覺焦點與 `settledPage` 解耦，側卡點擊直接聚焦且無頂部副標小字） |
 | `UI-20` | **設定面板頂部標題列** | `InfoCardSettingsPanel.kt` | `LiquidSettingsPageIndicator` | `info_settings_page_indicators` | **資訊卡設定面板**頂部三層零重組液態圖示⇄圓點指示條（`22.dp` 高，與關閉鈕垂直同軸齊平：底層 4 格極簡圖示 → 主色液態膠囊 → `clipPath` 揭示 `onPrimary` 圓點） |
-| `UI-21` | **設定面板標籤管理區** | `InfoCardSettingsPanel.kt` | `TagScopeSettingsCard` | `settings_card_checklist_tags` | 第 0 張卡片：清單專屬標籤（空心圖示）管理，含輸入列、固定 6 格非滑動液態圖示列（`LiquidFixedTagIconRow`＋第 6 格「⋯」氣泡浮窗 `MoreTagIconsPopup`）與可捲動標籤晶片池 |
+| `UI-21` | **設定面板標籤管理區** | `InfoCardSettingsPanel.kt` / `LiquidFixedTagIconRow.kt` | `TagScopeSettingsCard` / `TagPoolEditorSection` / `LiquidFixedTagIconRow` | `settings_card_checklist_tags` | 第 0 張卡片：清單專屬標籤（空心圖示）管理，含輸入列、固定 6 格非滑動液態圖示列（`LiquidFixedTagIconRow`＋第 6 格「⋯」氣泡浮窗 `MoreTagIconsPopup`）與可捲動標籤晶片池 |
 | `UI-22` | **設定面板封存區** | `InfoCardSettingsPanel.kt` | `ArchivedItemsSettingsCard` | `settings_card_archived_items` | 第 1 張卡片：當前清單封存項目列表（已完成項顯示刪除線＋淡化字色，支援單項還原與永久刪除） |
 | `UI-22b` | **設定面板匯入匯出區** | `InfoCardSettingsPanel.kt` | `ImportExportSettingsCard` | `settings_card_import_export` | 第 2 張卡片：單清單剪貼簿智慧匯入（純文字追加／`totalcheck.checklist.v1` JSON 新建）與複製文字、複製 JSON、儲存 JSON 檔 |
 | `UI-22c` | **設定面板設定區** | `InfoCardSettingsPanel.kt` | `ChecklistGeneralSettingsCard` | `settings_card_general` | 第 3 張卡片：單清單 `ChecklistDisplayConfig` 自訂 4 項狀態文字、輸入提示文字、固定 4 欄語意範本（清點／待辦／採買／觀影）與恢復預設鈕 |
@@ -74,7 +74,7 @@
 
 | 編號 | 正式名稱 | 所在原始檔 | Composable / 元件 | `testTag` | 畫面位置與功能簡述 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `UI-35` | **底部快速輸入列** | `TotalCheckScreen.kt` | `QuickInputBarHost` / `QuickInputBar` | `quick_input_text_field` / `quick_input_paste_button` / `quick_input_placeholder_edit_field` | 畫面底部常駐新增項目列（隨 IME 升降、向下捲動自動收合；右側常駐一鍵貼上鈕，未聚焦時長按可原地編輯清單專屬提示文字） |
+| `UI-35` | **底部快速輸入列** | `QuickInputBar.kt` | `QuickInputBarHost` / `QuickInputBar` | `quick_input_text_field` / `quick_input_paste_button` / `quick_input_placeholder_edit_field` | 畫面底部常駐新增項目列（隨 IME 升降、向下捲動自動收合；右側常駐一鍵貼上鈕，未聚焦時長按可原地編輯清單專屬提示文字） |
 | `UI-36` | **底部提示條** | `TotalCheckScreen.kt` | `SnackbarHost` | — | 畫面下方浮動回饋提示（提供刪除、重置、封存、遷移、刪標籤之「復原」操作） |
 
 ---
@@ -93,7 +93,7 @@
 | `UI-44` | **時間快捷與週期列** | `ReminderConfigContent.kt` | `QuickTimeCapsuleChip` / `StaggeredWeekdayCircle` | — | **提醒排程彈窗**內的 `+15分 / +1時 / +4時 / 現在` 快捷晶片與週一～週日循環按鈕群 |
 | `UI-45` | **項目標籤彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.ItemTagPicker` | — | 短按**項目狀態窗・標籤面**開啟的合併標籤選取彈窗（最多選 2 個，以實心／空心圖示區分全域／清單） |
 | `UI-46` | **標籤篩選彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.SelectFilterTag` | — | 長按**資訊卡篩選鈕**開啟的單一標籤篩選彈窗（含「全部項目」清除選項） |
-| `UI-47` | **獨立封存彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.ArchivedItems` | — | 舊版獨立彈窗封存檢視器（日常入口已由 `UI-22` **設定面板封存區**取代，待依 `CLEAN-01` 清理） |
+| `UI-47` | **獨立封存彈窗（已退役）** | — | *(已於 `v0.23.3` 移除)* | — | 舊版獨立彈窗封存檢視器（已由 `UI-22` **設定面板封存區**完整取代並於 `CLEAN-01` 移除死碼） |
 | `UI-47b` | **項目遷移彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.MigrateItem` | — | 點擊**項目編輯工具列**遷移鈕開啟的跨清單搬移彈窗（自動剔除不相容清單標籤、保留提醒排程並支援復原） |
 | `UI-47c` | **全域設定面板** | `GlobalSettingsModal.kt` | `GlobalSettingsModalOverlay` | `global_settings_modal_overlay` / `global_settings_modal_sheet` | 點擊**頂欄設定鈕**自按鈕座標錨點縮放展開、頂部保留 `62.dp` 間距以露出**頂欄設定鈕**之單頁設定面板（標題列僅保留主文字與關閉鈕，各分組卡片無右上角副標小字）；內含 APP 語言切換、全域實心標籤管理與全量 JSON 備份／還原 |
 
