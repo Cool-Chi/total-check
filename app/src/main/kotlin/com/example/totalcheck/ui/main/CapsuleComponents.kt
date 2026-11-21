@@ -948,6 +948,11 @@ fun CapsuleProgressModule(
             } else {
                 colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
             }
+            val resetBorderColor = if (hasCheckedItems) {
+                colorScheme.outlineVariant
+            } else {
+                colorScheme.outlineVariant.copy(alpha = 0.4f)
+            }
             val closeBgColor = colorScheme.surfaceContainerHighest
             val closeBorderColor = colorScheme.outlineVariant
             val morphStrokeWidthPx = with(density) { 1.dp.toPx() }
@@ -988,22 +993,21 @@ fun CapsuleProgressModule(
                     .drawBehind {
                         val m = smoothstep(0.05f, 0.85f, transitionProgressAnim.value.coerceIn(0f, 1f))
                         val bgColor = lerpColor(resetBgColor, closeBgColor, m)
+                        val borderColor = lerpColor(resetBorderColor, closeBorderColor, m)
                         val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
                         drawRoundRect(color = bgColor, cornerRadius = corner)
-                        if (m > 0.005f) {
-                            val half = morphStrokeWidthPx * 0.5f
-                            val insetRadius = (size.height * 0.5f - half).coerceAtLeast(0f)
-                            drawRoundRect(
-                                color = closeBorderColor.copy(alpha = closeBorderColor.alpha * m),
-                                topLeft = Offset(half, half),
-                                size = Size(
-                                    width = (size.width - morphStrokeWidthPx).coerceAtLeast(0f),
-                                    height = (size.height - morphStrokeWidthPx).coerceAtLeast(0f)
-                                ),
-                                cornerRadius = CornerRadius(insetRadius, insetRadius),
-                                style = Stroke(width = morphStrokeWidthPx)
-                            )
-                        }
+                        val half = morphStrokeWidthPx * 0.5f
+                        val insetRadius = (size.height * 0.5f - half).coerceAtLeast(0f)
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = Size(
+                                width = (size.width - morphStrokeWidthPx).coerceAtLeast(0f),
+                                height = (size.height - morphStrokeWidthPx).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(insetRadius, insetRadius),
+                            style = Stroke(width = morphStrokeWidthPx)
+                        )
                     }
                     .semantics {
                         contentDescription = morphButtonLabel

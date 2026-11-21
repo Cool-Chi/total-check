@@ -37,7 +37,7 @@
 | `UI-11` | **清單資訊卡** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `capsule_progress_module` | **清單頁籤列**下方主狀態卡；長按非按鈕區經 `80ms` 緩衝＋`420ms` 8 階漸進震動與藍框微沉蓄力後，以單軸彈簧 `spring(0.86f, 270f)` 無縫展開 `1x ⇄ 2x (+16.dp)` **資訊卡設定面板** |
 | `UI-12` | **資訊卡進度摘要** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `progress_summary_text` | **清單資訊卡**左上角「尚缺 X / 共 Y 項」或「已備齊」狀態文字（支援由**設定面板設定區**自訂文案） |
 | `UI-13` | **資訊卡進度條** | `CapsuleComponents.kt` | `CapsuleProgressModule` | — | **清單資訊卡**中段具備過衝回彈（`dampingRatio = 0.65f`）效果的水平進度條 |
-| `UI-14` | **資訊卡重置鈕** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `reset_checklist_button` / `close_info_card_settings_button` | **清單資訊卡**右上角「重置」膠囊鈕（`88.dp × 40.dp`，固定於 `top = 14.dp, end = 18.dp`；`slideOutCancelClickable` 包覆繪製層外防按壓淺色外圈），與面板展開進度同步變形（`88×40dp ⇄ 30×30dp`）為關閉鈕 `✕` |
+| `UI-14` | **資訊卡重置鈕** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `reset_checklist_button` / `close_info_card_settings_button` | **清單資訊卡**右上角「重置」膠囊鈕（`88.dp × 40.dp`，固定於 `top = 14.dp, end = 18.dp`；具 `1.dp` `outlineVariant` 外框，停用態淡化為 `40%` 對齊**資訊卡刪除鈕**；`slideOutCancelClickable` 包覆繪製層外防按壓淺色外圈），與面板展開進度同步變形（`88×40dp ⇄ 30×30dp`）並平滑插值外框為關閉鈕 `✕` |
 | `UI-15` | **資訊卡篩選鈕** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `filter_unchecked_button` | **清單資訊卡**左下 `40.dp` 圓鈕；短按切換「只看未帶」，長按開啟**標籤篩選彈窗**並動態替換為所選實心／空心標籤圖示 |
 | `UI-16` | **資訊卡提醒鈕** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `checklist_reminder_button` | **清單資訊卡**右下 `40.dp` 圓鈕（左 1）；清單啟用提醒時藍色高亮，僅清單內有項目啟用提醒時維持中性底色並轉為實心鈴鐺 |
 | `UI-17` | **資訊卡編輯鈕** | `CapsuleComponents.kt` | `CapsuleProgressModule` | `rename_checklist_button` | **清單資訊卡**右下 `40.dp` 圓鈕（左 2，鉛筆）；短按開啟**清單改名彈窗**，長按預留版面配置擴充接口 `[HOOK-01]` |
@@ -74,7 +74,7 @@
 
 | 編號 | 正式名稱 | 所在原始檔 | Composable / 元件 | `testTag` | 畫面位置與功能簡述 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `UI-35` | **底部快速輸入列** | `QuickInputBar.kt` | `QuickInputBarHost` / `QuickInputBar` | `quick_input_text_field` / `quick_input_paste_button` / `quick_input_placeholder_edit_field` | 畫面底部常駐新增項目列（隨 IME 升降、向下捲動自動收合；右側常駐一鍵貼上鈕，未聚焦時長按可原地編輯清單專屬提示文字） |
+| `UI-35` | **底部快速輸入列** | `QuickInputBar.kt` | `QuickInputBarHost` / `QuickInputBar` | `quick_input_text_field` / `quick_input_paste_button` / `quick_input_placeholder_edit_field` | 畫面底部常駐新增項目列（隨 IME 升降、向下捲動自動收合；右側常駐一鍵貼上鈕；切換清單或變更提示文字時以 `160ms` 淡出＋`160ms` 浮現對齊 `320ms` 切頁動效，同文字不觸發；未聚焦態主動消費手勢並以空 `LocalTextToolbar` 雙重防線阻斷系統文字選取工具欄，穩定長按原地編輯提示文字、短按聚焦輸入） |
 | `UI-36` | **底部提示條** | `TotalCheckScreen.kt` | `SnackbarHost` | — | 畫面下方浮動回饋提示（提供刪除、重置、封存、遷移、刪標籤之「復原」操作） |
 
 ---

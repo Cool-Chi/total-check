@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -33,6 +36,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -46,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -56,7 +61,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -70,9 +78,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * 原生剪貼簿讀寫工具：取代 Compose 已標記過時的 `LocalClipboardManager`，保持同步、零警告的純文字讀寫體驗。
@@ -94,6 +104,28 @@ internal object ClipboardHelper {
 }
 
 private class QuickBarHeightHolder(var value: Float)
+
+// 提示文字順序淡出 160ms + 浮現 160ms = 320ms，精準對齊頂部清單頁籤列與 HorizontalPager 切頁時長
+private const val PLACEHOLDER_FADE_HALF_DURATION_MS = 160
+private const val PLACEHOLDER_LONG_PRESS_TIMEOUT_MS = 380L
+
+/**
+ * 未聚焦態專用的空實作 TextToolbar：
+ * 作為手勢消費閘門之外的第二道防線，確保焦點切換邊界幀中系統文字工具選單絕不會於未聚焦態誤彈出。
+ */
+private object NoOpTextToolbar : TextToolbar {
+    override val status: TextToolbarStatus = TextToolbarStatus.Hidden
+
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?
+    ) = Unit
+
+    override fun hide() = Unit
+}
 
 @Composable
 internal fun QuickInputBarHost(
@@ -160,6 +192,8 @@ private fun QuickInputBar(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val viewConfig = LocalViewConfiguration.current
+    val isReducedMotion = LocalReducedMotion.current
+    val defaultTextToolbar = LocalTextToolbar.current
     val scope = rememberCoroutineScope()
     val bodyHeightHolder = remember { QuickBarHeightHolder(0f) }
 
@@ -173,6 +207,8 @@ private fun QuickInputBar(
     val currentActiveChecklistId by rememberUpdatedState(activeChecklistId)
     val currentIsEditingPlaceholder by rememberUpdatedState(isEditingPlaceholder)
     val currentIsNormalFieldFocused by rememberUpdatedState(isNormalFieldFocused)
+    val currentOnInputFocused by rememberUpdatedState(onInputFocused)
+    val currentKeyboardController by rememberUpdatedState(keyboardController)
 
     // 切換清單時立即退出原地提示文字編輯，避免草稿誤存至其他清單
     LaunchedEffect(activeChecklistId) {
@@ -231,6 +267,61 @@ private fun QuickInputBar(
 
     val defaultPlaceholder = stringResource(R.string.quick_add_placeholder)
     val resolvedPlaceholder = customPlaceholder.trim().ifEmpty { defaultPlaceholder }
+    var displayedPlaceholder by remember { mutableStateOf(resolvedPlaceholder) }
+    val placeholderAlphaAnim = remember { Animatable(1f) }
+
+    // 切換清單或同清單更新提示文字時，僅於新舊文字不同才觸發「160ms 淡出 → 換字 → 160ms 浮現」（總長 320ms）
+    LaunchedEffect(resolvedPlaceholder, isReducedMotion) {
+        if (resolvedPlaceholder == displayedPlaceholder) {
+            if (placeholderAlphaAnim.value != 1f) {
+                if (isReducedMotion) {
+                    placeholderAlphaAnim.snapTo(1f)
+                } else {
+                    val remainingFadeInMs = (
+                        (1f - placeholderAlphaAnim.value).coerceIn(0f, 1f) *
+                            PLACEHOLDER_FADE_HALF_DURATION_MS
+                        ).roundToInt().coerceAtLeast(1)
+                    placeholderAlphaAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = remainingFadeInMs,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (isReducedMotion) {
+            displayedPlaceholder = resolvedPlaceholder
+            placeholderAlphaAnim.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val currentAlpha = placeholderAlphaAnim.value.coerceIn(0f, 1f)
+        if (currentAlpha > 0.001f) {
+            val fadeOutMs = (currentAlpha * PLACEHOLDER_FADE_HALF_DURATION_MS)
+                .roundToInt()
+                .coerceAtLeast(1)
+            placeholderAlphaAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = fadeOutMs,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        } else {
+            placeholderAlphaAnim.snapTo(0f)
+        }
+        displayedPlaceholder = resolvedPlaceholder
+        placeholderAlphaAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = PLACEHOLDER_FADE_HALF_DURATION_MS,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+
     val editPlaceholderA11yLabel = stringResource(R.string.cd_edit_quick_input_placeholder)
     val pasteExclusionWidthPx = with(density) { 52.dp.toPx() }
 
@@ -410,18 +501,23 @@ private fun QuickInputBar(
                                         ) {
                                             return@awaitEachGesture
                                         }
-                                        var triggered = false
-                                        var cancelled = false
+                                        // 未聚焦且落點不在右側貼上鈕區：於 Initial 階段即消費所有事件，
+                                        // 徹底阻斷底層 OutlinedTextField 啟動 400ms 系統長按與文字選取工具選單
+                                        down.consume()
+                                        var triggeredLongPress = false
+                                        var movedBeyondSlop = false
+                                        var gestureEnded = false
                                         val holdJob = scope.launch {
-                                            delay(420L)
+                                            delay(PLACEHOLDER_LONG_PRESS_TIMEOUT_MS)
                                             if (
-                                                !cancelled &&
+                                                !gestureEnded &&
+                                                !movedBeyondSlop &&
                                                 currentCanSubmit &&
                                                 currentActiveChecklistId != null &&
                                                 !currentIsEditingPlaceholder &&
                                                 !currentIsNormalFieldFocused
                                             ) {
-                                                triggered = true
+                                                triggeredLongPress = true
                                                 enterPlaceholderEditMode()
                                             }
                                         }
@@ -430,51 +526,72 @@ private fun QuickInputBar(
                                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                                 val change = event.changes.firstOrNull { it.id == down.id }
                                                 if (change == null) {
-                                                    cancelled = true
+                                                    gestureEnded = true
                                                     break
                                                 }
-                                                if (triggered) {
-                                                    change.consume()
-                                                    if (!change.pressed) break
+                                                change.consume()
+                                                if (triggeredLongPress) {
+                                                    if (!change.pressed) {
+                                                        gestureEnded = true
+                                                        break
+                                                    }
                                                     continue
-                                                }
-                                                if (!change.pressed) {
-                                                    cancelled = true
-                                                    break
                                                 }
                                                 val dist = hypot(
                                                     change.position.x - down.position.x,
                                                     change.position.y - down.position.y
                                                 )
                                                 if (dist > touchSlop) {
-                                                    cancelled = true
+                                                    movedBeyondSlop = true
+                                                    holdJob.cancel()
+                                                }
+                                                if (!change.pressed) {
+                                                    gestureEnded = true
+                                                    if (!movedBeyondSlop && !triggeredLongPress) {
+                                                        // 短按未超位移容差：主動聚焦一般輸入框並叫出軟鍵盤
+                                                        currentOnInputFocused()
+                                                        runCatching {
+                                                            inputFocusRequester.requestFocus()
+                                                            currentKeyboardController?.show()
+                                                        }
+                                                    }
                                                     break
                                                 }
                                             }
                                         } finally {
+                                            gestureEnded = true
                                             holdJob.cancel()
                                         }
                                     }
                                 }
                         ) {
-                            OutlinedTextField(
-                                value = value,
-                                onValueChange = onValueChange,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(inputFocusRequester)
-                                    .onFocusChanged { focusState ->
-                                        isNormalFieldFocused = focusState.isFocused
-                                        if (focusState.isFocused) onInputFocused()
-                                    }
-                                    .testTag("quick_input_text_field"),
-                                placeholder = {
-                                    Text(
-                                        text = resolvedPlaceholder,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
+                            val effectiveTextToolbar = if (isNormalFieldFocused) {
+                                defaultTextToolbar
+                            } else {
+                                NoOpTextToolbar
+                            }
+                            CompositionLocalProvider(LocalTextToolbar provides effectiveTextToolbar) {
+                                OutlinedTextField(
+                                    value = value,
+                                    onValueChange = onValueChange,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(inputFocusRequester)
+                                        .onFocusChanged { focusState ->
+                                            isNormalFieldFocused = focusState.isFocused
+                                            if (focusState.isFocused) onInputFocused()
+                                        }
+                                        .testTag("quick_input_text_field"),
+                                    placeholder = {
+                                        Text(
+                                            text = displayedPlaceholder,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.graphicsLayer {
+                                                alpha = placeholderAlphaAnim.value
+                                            }
+                                        )
+                                    },
                                 trailingIcon = {
                                     TactileIconButton(
                                         onClick = {
@@ -514,11 +631,12 @@ private fun QuickInputBar(
                                     focusedBorderColor = colorScheme.primary,
                                     unfocusedBorderColor = colorScheme.outlineVariant
                                 ),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = {
-                                    if (canSubmit) onSubmit()
-                                })
-                            )
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = {
+                                        if (canSubmit) onSubmit()
+                                    })
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         TactileIconButton(
