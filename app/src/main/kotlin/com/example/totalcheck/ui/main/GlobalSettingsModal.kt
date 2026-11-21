@@ -247,21 +247,17 @@ internal fun GlobalSettingsModalOverlay(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val (displayName, content) = withContext(Dispatchers.IO) {
-                val resolvedName = resolveBackupUriDisplayName(context, uri)
-                val text = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                }.getOrNull()
-                resolvedName to text
+            val loaded = withContext(Dispatchers.IO) {
+                com.example.totalcheck.data.parser.DocumentUriReader.readUtf8Document(context, uri)
             }
-            if (content == null) {
+            if (loaded == null) {
                 pendingBackup = null
                 isOverwriteArmed = false
                 backupErrorMessage = context.getString(R.string.global_settings_backup_error_read_file)
             } else {
                 handleParsedResult(
-                    displayName ?: context.getString(R.string.global_settings_backup_source_file),
-                    content
+                    loaded.displayName ?: context.getString(R.string.global_settings_backup_source_file),
+                    loaded.content
                 )
             }
         }
@@ -1443,17 +1439,3 @@ private fun BackupStatPill(
     }
 }
 
-private fun resolveBackupUriDisplayName(context: android.content.Context, uri: Uri): String? {
-    return runCatching {
-        context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
-        }
-    }.getOrNull()?.takeIf { it.isNotBlank() }
-}

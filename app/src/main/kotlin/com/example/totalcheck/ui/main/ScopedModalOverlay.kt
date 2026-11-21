@@ -2246,38 +2246,11 @@ private data class LoadedDocument(
 )
 
 private fun readImportDocumentFromUri(context: Context, uri: Uri): LoadedDocument? {
-    val content = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            stream.bufferedReader(Charsets.UTF_8).readText()
-        }
-    }.getOrNull() ?: return null
-
-    var displayName: String? = null
-    runCatching {
-        context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) {
-                    displayName = cursor.getString(idx)
-                }
-            }
-        }
-    }
-    val rawName = displayName ?: uri.lastPathSegment?.substringAfterLast('/')
-    val baseTitle = rawName
-        ?.substringBeforeLast('.')
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-
+    val loaded = com.example.totalcheck.data.parser.DocumentUriReader.readUtf8Document(context, uri)
+        ?: return null
     return LoadedDocument(
-        titleFallback = baseTitle,
-        content = content
+        titleFallback = loaded.titleFallback,
+        content = loaded.content
     )
 }
 

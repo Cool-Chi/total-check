@@ -16,6 +16,7 @@ import com.example.totalcheck.MainActivity
 import com.example.totalcheck.R
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.preferences.AppLanguageManager
 
 object NotificationHelper {
 
@@ -27,16 +28,16 @@ object NotificationHelper {
 
     fun ensureChannel(context: Context) {
         val appContext = context.applicationContext
+        val localizedContext = AppLanguageManager.wrapContext(appContext)
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            appContext.getString(R.string.notif_channel_reminders_name),
+            localizedContext.getString(R.string.notif_channel_reminders_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = appContext.getString(R.string.notif_channel_reminders_desc)
+            description = localizedContext.getString(R.string.notif_channel_reminders_desc)
             enableVibration(true)
             enableLights(true)
         }
@@ -60,6 +61,7 @@ object NotificationHelper {
         isTestNotification: Boolean = false,
     ): Boolean {
         val appContext = context.applicationContext
+        val localizedContext = AppLanguageManager.wrapContext(appContext)
         if (reminder.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE && !isTestNotification) return false
         if (!hasNotificationPermission(appContext)) return false
         ensureChannel(appContext)
@@ -97,7 +99,7 @@ object NotificationHelper {
             .setContentIntent(contentIntent)
             .addAction(
                 0,
-                appContext.getString(R.string.notif_action_snooze_15m),
+                localizedContext.getString(R.string.notif_action_snooze_15m),
                 snoozePendingIntent
             )
 
@@ -108,9 +110,9 @@ object NotificationHelper {
             }
 
             val title = if (uncheckedItems.isEmpty()) {
-                appContext.getString(R.string.notif_checklist_title_all_set, checklist.name)
+                localizedContext.getString(R.string.notif_checklist_title_all_set, checklist.name)
             } else {
-                appContext.getString(
+                localizedContext.getString(
                     R.string.notif_checklist_title_unchecked,
                     checklist.name,
                     uncheckedItems.size
@@ -118,13 +120,13 @@ object NotificationHelper {
             }
 
             val body = if (uncheckedItems.isEmpty()) {
-                appContext.getString(R.string.notif_checklist_body_all_set)
+                localizedContext.getString(R.string.notif_checklist_body_all_set)
             } else {
                 val previewNames = uncheckedItems.take(3).joinToString(", ") { it.label }
                 if (uncheckedItems.size <= 3) {
-                    appContext.getString(R.string.notif_checklist_body_items, previewNames)
+                    localizedContext.getString(R.string.notif_checklist_body_items, previewNames)
                 } else {
-                    appContext.getString(
+                    localizedContext.getString(
                         R.string.notif_checklist_body_more,
                         previewNames,
                         uncheckedItems.size
@@ -153,7 +155,7 @@ object NotificationHelper {
                 )
                 builder.addAction(
                     0,
-                    appContext.getString(R.string.notif_action_mark_all_checked),
+                    localizedContext.getString(R.string.notif_action_mark_all_checked),
                     markAllPendingIntent
                 )
             }
@@ -166,8 +168,8 @@ object NotificationHelper {
                 return false
             }
 
-            val title = appContext.getString(R.string.notif_item_title, targetItem.label)
-            val body = appContext.getString(R.string.notif_item_body, checklist.name)
+            val title = localizedContext.getString(R.string.notif_item_title, targetItem.label)
+            val body = localizedContext.getString(R.string.notif_item_body, checklist.name)
             builder
                 .setContentTitle(title)
                 .setContentText(body)
@@ -189,7 +191,7 @@ object NotificationHelper {
                 )
                 builder.addAction(
                     0,
-                    appContext.getString(R.string.notif_action_mark_item_checked),
+                    localizedContext.getString(R.string.notif_action_mark_item_checked),
                     markItemPendingIntent
                 )
             }

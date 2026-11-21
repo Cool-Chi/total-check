@@ -64,21 +64,29 @@ class ReminderBootReceiver : BroadcastReceiver() {
                             ReminderScheduler.scheduleReminder(appContext, reminder)
                         }
                     } else {
-                        val nextTrigger = ReminderScheduler.computeNextTriggerEpochMillis(
-                            hour = reminder.hour,
-                            minute = reminder.minute,
-                            repeatDaysBitmask = maskedDays,
-                            nowMillis = nowMillis
-                        )
+                        val isClockChanged =
+                            action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
+                        val nextTrigger = if (!isClockChanged && reminder.triggerEpochMillis > nowMillis) {
+                            reminder.triggerEpochMillis
+                        } else {
+                            ReminderScheduler.computeNextTriggerEpochMillis(
+                                hour = reminder.hour,
+                                minute = reminder.minute,
+                                repeatDaysBitmask = maskedDays,
+                                nowMillis = nowMillis
+                            )
+                        }
                         val updated = reminder.copy(
                             isEnabled = true,
                             triggerEpochMillis = nextTrigger
                         )
-                        reminderDao.setReminderEnabled(
-                            id = updated.id,
-                            isEnabled = true,
-                            triggerEpochMillis = nextTrigger
-                        )
+                        if (nextTrigger != reminder.triggerEpochMillis) {
+                            reminderDao.setReminderEnabled(
+                                id = updated.id,
+                                isEnabled = true,
+                                triggerEpochMillis = nextTrigger
+                            )
+                        }
                         ReminderScheduler.scheduleReminder(appContext, updated)
                     }
                 }

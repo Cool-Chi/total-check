@@ -8,6 +8,7 @@ import android.os.SystemClock
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
+import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.ThemeConfig
@@ -417,8 +418,29 @@ object WidgetSyncManager {
                     delayForRippleMs = TOGGLE_RIPPLE_DELAY_MS,
                     toggleGeneration = nextToggleGen,
                     persistAction = { ctx ->
-                        AppDatabase.getInstance(ctx).checklistDao()
-                            .updateItemChecked(itemId = itemId, isChecked = finalChecked)
+                        val now = System.currentTimeMillis()
+                        val db = AppDatabase.getInstance(ctx)
+                        db.checklistDao().updateItemChecked(
+                            itemId = itemId,
+                            isChecked = finalChecked,
+                            updatedAt = now
+                        )
+                        runCatching {
+                            db.itemStatusLogDao().insertLog(
+                                ItemStatusLogEntity(
+                                    itemId = itemId,
+                                    checklistId = activeId,
+                                    actionType = if (finalChecked) {
+                                        ItemStatusLogEntity.ActionType.CHECKED
+                                    } else {
+                                        ItemStatusLogEntity.ActionType.UNCHECKED
+                                    },
+                                    previousValue = (!finalChecked).toString(),
+                                    newValue = finalChecked.toString(),
+                                    occurredAt = now
+                                )
+                            )
+                        }
                     },
                 )
             }
@@ -539,8 +561,24 @@ object WidgetSyncManager {
                     FastCommandStep(
                         nextSnapshot = nextSnapshot,
                         persistAction = { ctx ->
-                            AppDatabase.getInstance(ctx).checklistDao()
-                                .resetChecklistItems(targetId)
+                            val now = System.currentTimeMillis()
+                            val db = AppDatabase.getInstance(ctx)
+                            val dao = db.checklistDao()
+                            val checkedIds = dao.getCheckedItemIds(targetId)
+                            dao.resetChecklistItems(targetId, updatedAt = now)
+                            if (checkedIds.isNotEmpty()) {
+                                val logs = checkedIds.map { id ->
+                                    ItemStatusLogEntity(
+                                        itemId = id,
+                                        checklistId = targetId,
+                                        actionType = ItemStatusLogEntity.ActionType.RESET,
+                                        previousValue = "true",
+                                        newValue = "false",
+                                        occurredAt = now
+                                    )
+                                }
+                                runCatching { db.itemStatusLogDao().insertLogs(logs) }
+                            }
                         },
                     )
                 } else {
@@ -570,8 +608,24 @@ object WidgetSyncManager {
                 FastCommandStep(
                     nextSnapshot = nextSnapshot,
                     persistAction = { ctx ->
-                        AppDatabase.getInstance(ctx).checklistDao()
-                            .resetChecklistItems(targetId)
+                        val now = System.currentTimeMillis()
+                        val db = AppDatabase.getInstance(ctx)
+                        val dao = db.checklistDao()
+                        val checkedIds = dao.getCheckedItemIds(targetId)
+                        dao.resetChecklistItems(targetId, updatedAt = now)
+                        if (checkedIds.isNotEmpty()) {
+                            val logs = checkedIds.map { id ->
+                                ItemStatusLogEntity(
+                                    itemId = id,
+                                    checklistId = targetId,
+                                    actionType = ItemStatusLogEntity.ActionType.RESET,
+                                    previousValue = "true",
+                                    newValue = "false",
+                                    occurredAt = now
+                                )
+                            }
+                            runCatching { db.itemStatusLogDao().insertLogs(logs) }
+                        }
                     },
                 )
             }
