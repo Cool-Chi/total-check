@@ -9,7 +9,7 @@
 | 屬性 | 現行設定 / 狀態 |
 | :--- | :--- |
 | **App 名稱 / Package** | TotalCheck（繁中顯示：**隨身清點板**） / `com.example.totalcheck`（**嚴禁變更**） |
-| **現行版本** | `versionCode = 12`、`versionName = "0.23.0"`（Git Tag: `v0.23.0`） |
+| **現行版本** | `versionCode = 13`、`versionName = "0.23.1"`（Git Tag: `v0.23.1`） |
 | **SDK / 建置工具鏈** | `minSdk = 26`、`targetSdk = 36`、`compileSdk = 36`、JVM 17、Kotlin + Jetpack Compose (Material 3) |
 | **持久化架構** | Room `AppDatabase` `version = 4`（含 `MIGRATION_1_2`～`3_4`）+ Preferences DataStore (`user_preferences`) |
 | **正式 UI 元件數** | **52 項**（`UI-01`～`UI-49` 含子號，完整定義於 [docs/COMPONENTS.md](docs/COMPONENTS.md)） |

@@ -89,7 +89,7 @@
 
 ## 3. 潛在問題與邏輯錯誤詳解 (`[BUG]`)
 
-### [ ] `BUG-01`（P0）：`ChecklistRepository` 多步驟跨表寫入未包覆 `database.withTransaction`
+### [x] `BUG-01`（P0）：`ChecklistRepository` 多步驟跨表寫入未包覆 `database.withTransaction` *(已於 v0.23.1 修復)*
 - **位置**：[ChecklistRepository.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/repository/ChecklistRepository.kt#L166-L344)、[ChecklistRepository.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/repository/ChecklistRepository.kt#L612-L680)、[ChecklistRepository.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/repository/ChecklistRepository.kt#L1027-L1053)
 - **現況問題**：
   1. `importAppBackupOverwrite` 先執行 `reminderDao.deleteAllReminders()`、`itemStatusLogDao.deleteAllLogs()`、`dao.deleteAllChecklists()`，隨後才在迴圈中逐一插入新清單與項目；全程未包在 Room `withTransaction` 中。一旦寫入中途發生例外或進程中斷，舊資料已被清空且無法回滾。
@@ -98,14 +98,14 @@
 - **修復方案**：
   - 為 `ChecklistRepository` 注入 `private val database: AppDatabase = AppDatabase.getInstance(context)`，使用 `database.withTransaction { ... }` 包覆 `importFullChecklist`、`importAppBackupMerge`、`importAppBackupOverwrite`、`migrateItem`、`undoMigrateItem`、`resetChecklistItems`、`checkAllChecklistItems` 與 `seedInitialDataIfNeeded` 的資料庫讀寫區段（將 `AlarmManager` / `NotificationHelper` / `WidgetSyncManager` 副作用留在 Transaction 提交後執行）。
 
-### [ ] `BUG-02`（P0）：`MainScreenViewModelTest.kt` 引用已移除之舊架構類別導致測試編譯失敗
+### [x] `BUG-02`（P0）：`MainScreenViewModelTest.kt` 引用已移除之舊架構類別導致測試編譯失敗 *(已於 v0.23.1 修復)*
 - **位置**：[MainScreenViewModelTest.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/test/kotlin/com/example/totalcheck/ui/main/MainScreenViewModelTest.kt#L1-L27)
 - **現況問題**：
   - 檔案仍引用 `com.example.totalcheck.data.DataRepository`、`MainScreenViewModel`、`MainScreenUiState`，執行 `.\gradlew :app:testDebugUnitTest` 時於 `:app:compileDebugUnitTestKotlin` 直接編譯失敗。
 - **修復方案**：
   - 重寫單元測試以覆蓋現行核心純邏輯元件：`ChecklistTextParser`、`ChecklistTransferCodec`、`AppBackupCodec`、`TagCatalog`、`ChecklistFilterState` 與 `ReminderScheduler` 時間推算測試。
 
-### [ ] `BUG-03`（P1）：`ReminderBootReceiver` 重掛週期鬧鐘時洗掉「略過一次（Skipped Once）」狀態
+### [x] `BUG-03`（P1）：`ReminderBootReceiver` 重掛週期鬧鐘時洗掉「略過一次（Skipped Once）」狀態 *(已於 v0.23.1 修復)*
 - **位置**：[ReminderBootReceiver.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/reminder/ReminderBootReceiver.kt#L66-L83)
 - **現況問題**：
   - 當使用者在週期提醒上長按切換為「已略過（略過下一次觸發）」時，`reminder.triggerEpochMillis` 會被推遲至下下一個週期點（大於 `standardNext`）。
@@ -113,7 +113,7 @@
 - **修復方案**：
   - 若 `action !in setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)` 且 `reminder.triggerEpochMillis > nowMillis`，應保留既有的 `reminder.triggerEpochMillis` 直接呼叫 `ReminderScheduler.scheduleReminder(appContext, reminder)`；僅在 `triggerEpochMillis <= nowMillis` 或系統時間／時區變更時才重新推算。
 
-### [ ] `BUG-04`（P1）：系統通知與種子資料未套用 App 內建語言（`AppLanguageManager.wrapContext`）
+### [x] `BUG-04`（P1）：系統通知與種子資料未套用 App 內建語言（`AppLanguageManager.wrapContext`） *(已於 v0.23.1 修復)*
 - **位置**：[NotificationHelper.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/reminder/NotificationHelper.kt#L28-L204)、[ChecklistRepository.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/repository/ChecklistRepository.kt#L1027-L1053)
 - **現況問題**：
   - `DirectWidgetRenderer` 已使用 `AppLanguageManager.wrapContext(appContext)` 確保小工具跟隨 App 內建語言切換；但 `NotificationHelper.evaluateAndNotifyIfNeeded()` 與 `ensureChannel()` 直接使用未封裝的 `context.applicationContext.getString(...)`。
@@ -122,7 +122,7 @@
   - 在 `NotificationHelper.ensureChannel()` 與 `evaluateAndNotifyIfNeeded()` 開頭以 `val localizedContext = AppLanguageManager.wrapContext(context.applicationContext)` 取得在地化 Context，並移除 `ensureChannel` 的提早返回（`createNotificationChannel` 對既有 channel ID 呼叫時僅會安全更新名稱與描述，不會重置使用者通知偏好）。
   - `ChecklistRepository.seedInitialDataIfNeeded()` 同樣改用 `AppLanguageManager.wrapContext(appContext).resources`。
 
-### [ ] `BUG-05`（P1）：桌面 Widget 勾選與重置直接呼叫 `ChecklistDao`，漏寫 `ItemStatusLogEntity` 狀態異動紀錄
+### [x] `BUG-05`（P1）：桌面 Widget 勾選與重置直接呼叫 `ChecklistDao`，漏寫 `ItemStatusLogEntity` 狀態異動紀錄 *(已於 v0.23.1 修復)*
 - **位置**：[WidgetSyncManager.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/widget/WidgetSyncManager.kt#L419-L423)、[WidgetSyncManager.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/widget/WidgetSyncManager.kt#L541-L544)、[WidgetSyncManager.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/widget/WidgetSyncManager.kt#L572-L575)
 - **現況問題**：
   - 開發規範要求所有寫入透過 `ChecklistRepository` 並於勾選／重置時記錄 `item_status_logs`。
@@ -130,7 +130,7 @@
 - **修復方案**：
   - 在 `persistAction` 中改為寫入對應的 `ItemStatusLogEntity`（或呼叫 `ChecklistRepository` 提供之無重複 Widget 刷新的內部持久化方法）。
 
-### [ ] `BUG-06`（P2）：外部檔案匯入未限制讀取大小（潛在 OOM 風險）
+### [x] `BUG-06`（P2）：外部檔案匯入未限制讀取大小（潛在 OOM 風險） *(已於 v0.23.1 修復)*
 - **位置**：[ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt#L2248-L2282)、[GlobalSettingsModal.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/GlobalSettingsModal.kt#L250-L267)
 - **現況問題**：
   - 使用者透過系統檔案選取器選擇匯入檔案時，`openInputStream(uri)?.bufferedReader()?.use { it.readText() }` 未檢查 `OpenableColumns.SIZE` 或限制最大讀取字元數。若誤選數十 MB 的非預期檔案，將直接在記憶體建立巨型字串導致 OOM。
