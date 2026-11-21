@@ -8,31 +8,73 @@ import android.net.Uri
 import android.os.Build
 import com.example.totalcheck.data.local.ReminderEntity
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+
+data class ResolvedSchedule(
+    val targetDateEpochDay: Long?,
+    val triggerEpochMillis: Long,
+    val wasRolledOverToTomorrow: Boolean,
+)
 
 object ReminderScheduler {
 
     private const val REQ_FIRE_BASE = 200_000
     private const val REQ_SNOOZE_BASE = 300_000
+    private const val MILLIS_PER_DAY = 86_400_000L
 
-    fun computeNextTriggerEpochMillis(
+    /**
+     * Converts a local civil [LocalDate] to UTC midnight epoch millis as required by Material 3 DatePicker.
+     */
+    fun localDateToUtcMillis(date: LocalDate): Long = date.toEpochDay() * MILLIS_PER_DAY
+
+    /**
+     * Converts a Material 3 DatePicker UTC midnight epoch millis value back to a civil [LocalDate] without
+     * local timezone shift errors.
+     */
+    fun utcMillisToLocalDate(utcMillis: Long): LocalDate =
+        LocalDate.ofEpochDay(Math.floorDiv(utcMillis, MILLIS_PER_DAY))
+
+    fun resolveScheduledDateAndTrigger(
         hour: Int,
         minute: Int,
         repeatDaysBitmask: Int,
+        targetDateEpochDay: Long? = null,
         nowMillis: Long = System.currentTimeMillis(),
-    ): Long {
-        val zone = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ResolvedSchedule {
         val nowZdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
         val targetTime = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
         val masked = repeatDaysBitmask and ReminderFormatter.DAILY_MASK
 
         if (masked == 0) {
+            if (targetDateEpochDay != null) {
+                val today = nowZdt.toLocalDate()
+                val requestedDate = LocalDate.ofEpochDay(targetDateEpochDay)
+                var effectiveDate = requestedDate
+                var rolledOverToTomorrow = false
+                var candidate = effectiveDate.atTime(targetTime).atZone(zone)
+                if (requestedDate == today && candidate.toInstant().toEpochMilli() <= nowMillis) {
+                    effectiveDate = today.plusDays(1)
+                    candidate = effectiveDate.atTime(targetTime).atZone(zone)
+                    rolledOverToTomorrow = true
+                }
+                return ResolvedSchedule(
+                    targetDateEpochDay = effectiveDate.toEpochDay(),
+                    triggerEpochMillis = candidate.toInstant().toEpochMilli(),
+                    wasRolledOverToTomorrow = rolledOverToTomorrow,
+                )
+            }
             var candidate = nowZdt.toLocalDate().atTime(targetTime).atZone(zone)
             if (candidate.toInstant().toEpochMilli() <= nowMillis) {
                 candidate = candidate.plusDays(1)
             }
-            return candidate.toInstant().toEpochMilli()
+            return ResolvedSchedule(
+                targetDateEpochDay = null,
+                triggerEpochMillis = candidate.toInstant().toEpochMilli(),
+                wasRolledOverToTomorrow = false,
+            )
         }
 
         for (dayOffset in 0L..7L) {
@@ -42,11 +84,49 @@ object ReminderScheduler {
                 val candidate = date.atTime(targetTime).atZone(zone)
                 val candidateMillis = candidate.toInstant().toEpochMilli()
                 if (candidateMillis > nowMillis) {
-                    return candidateMillis
+                    return ResolvedSchedule(
+                        targetDateEpochDay = null,
+                        triggerEpochMillis = candidateMillis,
+                        wasRolledOverToTomorrow = false,
+                    )
                 }
             }
         }
-        return nowMillis + 86_400_000L
+        return ResolvedSchedule(
+            targetDateEpochDay = null,
+            triggerEpochMillis = nowMillis + MILLIS_PER_DAY,
+            wasRolledOverToTomorrow = false,
+        )
+    }
+
+    fun computeNextTriggerEpochMillis(
+        hour: Int,
+        minute: Int,
+        repeatDaysBitmask: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        targetDateEpochDay: Long? = null,
+    ): Long {
+        return resolveScheduledDateAndTrigger(
+            hour = hour,
+            minute = minute,
+            repeatDaysBitmask = repeatDaysBitmask,
+            targetDateEpochDay = targetDateEpochDay,
+            nowMillis = nowMillis,
+        ).triggerEpochMillis
+    }
+
+    fun computeExactTargetDateTriggerMillis(
+        hour: Int,
+        minute: Int,
+        targetDateEpochDay: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val targetTime = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+        return LocalDate.ofEpochDay(targetDateEpochDay)
+            .atTime(targetTime)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
     }
 
     fun computeNextOccurrenceAfterSkip(
@@ -104,6 +184,7 @@ object ReminderScheduler {
                 hour = reminder.hour,
                 minute = reminder.minute,
                 repeatDaysBitmask = reminder.repeatDaysBitmask,
+                targetDateEpochDay = reminder.targetDateEpochDay,
             )
         }
         val pi = buildFirePendingIntent(appContext, reminder.id)

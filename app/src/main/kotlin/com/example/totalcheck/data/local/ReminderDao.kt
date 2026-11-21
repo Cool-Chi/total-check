@@ -61,6 +61,11 @@ interface ReminderDao {
     )
     suspend fun setReminderEnabled(id: Long, isEnabled: Boolean, triggerEpochMillis: Long)
 
+    @Query(
+        "UPDATE reminders SET isEnabled = 0, triggerEpochMillis = 0, targetDateEpochDay = NULL WHERE id = :id"
+    )
+    suspend fun disableAndClearTargetDate(id: Long)
+
     @Query("UPDATE reminders SET checklistId = :checklistId WHERE itemId = :itemId")
     suspend fun updateChecklistIdForItem(itemId: Long, checklistId: Long)
 

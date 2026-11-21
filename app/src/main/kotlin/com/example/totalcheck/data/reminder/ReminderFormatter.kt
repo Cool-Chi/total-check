@@ -52,18 +52,35 @@ object ReminderFormatter {
         }
     }
 
+    fun formatDateTabLabel(
+        targetDateEpochDay: Long,
+        referenceDate: LocalDate = LocalDate.now(),
+    ): String {
+        val targetDate = LocalDate.ofEpochDay(targetDateEpochDay)
+        return if (targetDate.year == referenceDate.year) {
+            "${targetDate.monthValue}/${targetDate.dayOfMonth}"
+        } else {
+            val shortYear = (targetDate.year % 100).coerceAtLeast(0)
+            String.format(Locale.US, "%02d/%d/%d", shortYear, targetDate.monthValue, targetDate.dayOfMonth)
+        }
+    }
+
     fun formatCompactBadge(
         context: Context,
         hour: Int,
         minute: Int,
         repeatDaysBitmask: Int,
+        targetDateEpochDay: Long? = null,
+        referenceDate: LocalDate = LocalDate.now(),
     ): String {
         val timeText = formatTime(hour, minute)
         val masked = repeatDaysBitmask and DAILY_MASK
-        return if (masked == 0) {
-            timeText
-        } else {
-            "${formatRepeatSummary(context, masked)} $timeText"
+        return when {
+            masked == 0 && targetDateEpochDay != null -> {
+                "${formatDateTabLabel(targetDateEpochDay, referenceDate)} $timeText"
+            }
+            masked == 0 -> timeText
+            else -> "${formatRepeatSummary(context, masked)} $timeText"
         }
     }
 
@@ -72,9 +89,42 @@ object ReminderFormatter {
         hour: Int,
         minute: Int,
         repeatDaysBitmask: Int,
+        targetDateEpochDay: Long? = null,
+        referenceDate: LocalDate = LocalDate.now(),
     ): String {
         val timeText = formatTime(hour, minute)
+        val masked = repeatDaysBitmask and DAILY_MASK
+        if (masked == 0 && targetDateEpochDay != null) {
+            return "${formatDateWithWeekday(context, targetDateEpochDay, referenceDate)} $timeText"
+        }
         return "${formatRepeatSummary(context, repeatDaysBitmask)} $timeText"
+    }
+
+    fun formatDateWithWeekday(
+        context: Context,
+        targetDateEpochDay: Long,
+        referenceDate: LocalDate = LocalDate.now(),
+    ): String {
+        val targetDate = LocalDate.ofEpochDay(targetDateEpochDay)
+        val dayResIds = intArrayOf(
+            R.string.reminder_day_mon,
+            R.string.reminder_day_tue,
+            R.string.reminder_day_wed,
+            R.string.reminder_day_thu,
+            R.string.reminder_day_fri,
+            R.string.reminder_day_sat,
+            R.string.reminder_day_sun,
+        )
+        val dayShort = context.getString(
+            R.string.reminder_day_prefix_short,
+            context.getString(dayResIds[(targetDate.dayOfWeek.value - 1).coerceIn(0, 6)])
+        )
+        val dateText = if (targetDate.year == referenceDate.year) {
+            "${targetDate.monthValue}/${targetDate.dayOfMonth}"
+        } else {
+            "${targetDate.year}/${targetDate.monthValue}/${targetDate.dayOfMonth}"
+        }
+        return "$dateText ($dayShort)"
     }
 
     fun formatNextOccurrence(

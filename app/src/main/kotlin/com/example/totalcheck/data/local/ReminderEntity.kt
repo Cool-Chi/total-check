@@ -37,7 +37,8 @@ data class ReminderEntity(
     val onlyIfUnchecked: Boolean = true,
     val isEnabled: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
-    val scheduleKind: String = KIND_REMINDER
+    val scheduleKind: String = KIND_REMINDER,
+    val targetDateEpochDay: Long? = null
 ) {
     companion object {
         const val KIND_REMINDER = "REMINDER"

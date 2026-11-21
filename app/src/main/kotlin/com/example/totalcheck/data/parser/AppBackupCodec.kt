@@ -173,7 +173,11 @@ object AppBackupCodec {
                         put("scheduleKind", ChecklistTransferCodec.normalizeScheduleKind(rem.scheduleKind))
                         put("hour", rem.hour.coerceIn(0, 23))
                         put("minute", rem.minute.coerceIn(0, 59))
-                        put("repeatDaysBitmask", rem.repeatDaysBitmask and ReminderFormatter.DAILY_MASK)
+                        val cleanMask = rem.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+                        put("repeatDaysBitmask", cleanMask)
+                        if (cleanMask == 0 && rem.targetDateEpochDay != null) {
+                            put("targetDate", ChecklistTransferCodec.formatTargetDateIso(rem.targetDateEpochDay))
+                        }
                         put("onlyIfUnchecked", rem.onlyIfUnchecked)
                         put("isEnabled", rem.isEnabled)
                     }

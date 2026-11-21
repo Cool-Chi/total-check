@@ -52,6 +52,11 @@ data class MigratedItemUndoSnapshot(
     val removedTagCount: Int
 )
 
+data class UpsertReminderResult(
+    val reminder: ReminderEntity,
+    val wasRolledOverToTomorrow: Boolean
+)
+
 data class QuickReminderResult(
     val saved: ReminderEntity,
     val previousReminder: ReminderEntity?
@@ -237,13 +242,32 @@ class ChecklistRepository(
             val safeHour = remSpec.hour.coerceIn(0, 23)
             val safeMinute = remSpec.minute.coerceIn(0, 59)
             val safeMask = remSpec.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-            val triggerAt = if (remSpec.isEnabled) {
-                ReminderScheduler.computeNextTriggerEpochMillis(
-                    hour = safeHour,
-                    minute = safeMinute,
-                    repeatDaysBitmask = safeMask,
-                    nowMillis = now
-                )
+            val safeTargetDate = if (safeMask == 0) remSpec.targetDateEpochDay else null
+            var effectiveEnabled = remSpec.isEnabled
+            var effectiveTargetDate = safeTargetDate
+            val triggerAt = if (effectiveEnabled) {
+                if (safeMask == 0 && safeTargetDate != null) {
+                    val exactTrigger = ReminderScheduler.computeExactTargetDateTriggerMillis(
+                        hour = safeHour,
+                        minute = safeMinute,
+                        targetDateEpochDay = safeTargetDate
+                    )
+                    if (exactTrigger <= now) {
+                        // Past specific-date schedule in imported backup: settle as disabled and clear stale date.
+                        effectiveEnabled = false
+                        effectiveTargetDate = null
+                        0L
+                    } else {
+                        exactTrigger
+                    }
+                } else {
+                    ReminderScheduler.computeNextTriggerEpochMillis(
+                        hour = safeHour,
+                        minute = safeMinute,
+                        repeatDaysBitmask = safeMask,
+                        nowMillis = now
+                    )
+                }
             } else {
                 0L
             }
@@ -255,9 +279,10 @@ class ChecklistRepository(
                 repeatDaysBitmask = safeMask,
                 triggerEpochMillis = triggerAt,
                 onlyIfUnchecked = remSpec.onlyIfUnchecked,
-                isEnabled = remSpec.isEnabled,
+                isEnabled = effectiveEnabled,
                 createdAt = now,
-                scheduleKind = remSpec.scheduleKind
+                scheduleKind = remSpec.scheduleKind,
+                targetDateEpochDay = effectiveTargetDate
             )
             val savedId = reminderDao.insertReminder(entity)
             val saved = entity.copy(id = savedId)
@@ -854,15 +879,17 @@ class ChecklistRepository(
         repeatDaysBitmask: Int,
         onlyIfUnchecked: Boolean,
         scheduleKind: String = ReminderEntity.KIND_REMINDER,
-    ): ReminderEntity {
+        targetDateEpochDay: Long? = null,
+    ): UpsertReminderResult {
         val resolvedKind = if (itemId == null) ReminderEntity.KIND_REMINDER else scheduleKind
         val clampedHour = hour.coerceIn(0, 23)
         val clampedMinute = minute.coerceIn(0, 59)
         val maskedDays = repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-        val triggerEpochMillis = ReminderScheduler.computeNextTriggerEpochMillis(
+        val resolved = ReminderScheduler.resolveScheduledDateAndTrigger(
             hour = clampedHour,
             minute = clampedMinute,
             repeatDaysBitmask = maskedDays,
+            targetDateEpochDay = if (maskedDays == 0) targetDateEpochDay else null,
         )
         val existing = if (itemId == null) {
             reminderDao.getChecklistLevelReminder(checklistId)
@@ -876,10 +903,11 @@ class ChecklistRepository(
                 hour = clampedHour,
                 minute = clampedMinute,
                 repeatDaysBitmask = maskedDays,
-                triggerEpochMillis = triggerEpochMillis,
+                triggerEpochMillis = resolved.triggerEpochMillis,
                 onlyIfUnchecked = onlyIfUnchecked,
                 isEnabled = true,
                 scheduleKind = resolvedKind,
+                targetDateEpochDay = resolved.targetDateEpochDay,
             )
             reminderDao.updateReminder(updated)
             updated
@@ -890,25 +918,30 @@ class ChecklistRepository(
                 hour = clampedHour,
                 minute = clampedMinute,
                 repeatDaysBitmask = maskedDays,
-                triggerEpochMillis = triggerEpochMillis,
+                triggerEpochMillis = resolved.triggerEpochMillis,
                 onlyIfUnchecked = onlyIfUnchecked,
                 isEnabled = true,
                 scheduleKind = resolvedKind,
+                targetDateEpochDay = resolved.targetDateEpochDay,
             )
             val newId = reminderDao.insertReminder(created)
             created.copy(id = newId)
         }
         if (itemId != null) {
+            val dateSuffix = resolved.targetDateEpochDay?.let { "@$it" }.orEmpty()
             recordStatusLog(
                 itemId = itemId,
                 checklistId = checklistId,
                 actionType = ItemStatusLogEntity.ActionType.SCHEDULE_UPDATED,
-                newValue = "$resolvedKind:${ReminderFormatter.formatTime(clampedHour, clampedMinute)}/$maskedDays"
+                newValue = "$resolvedKind:${ReminderFormatter.formatTime(clampedHour, clampedMinute)}/$maskedDays$dateSuffix"
             )
         }
         ReminderScheduler.scheduleReminder(appContext, saved)
         WidgetSyncManager.notifyDataChanged(appContext)
-        return saved
+        return UpsertReminderResult(
+            reminder = saved,
+            wasRolledOverToTomorrow = resolved.wasRolledOverToTomorrow,
+        )
     }
 
     suspend fun handleReminderLongPress(
@@ -989,16 +1022,17 @@ class ChecklistRepository(
             reminderDao.getItemLevelReminder(itemId)
         }
         val targetTime = LocalTime.now().plusMinutes(15)
-        val saved = upsertReminder(
+        val upsertResult = upsertReminder(
             checklistId = checklistId,
             itemId = itemId,
             hour = targetTime.hour,
             minute = targetTime.minute,
             repeatDaysBitmask = 0,
             onlyIfUnchecked = true,
+            targetDateEpochDay = null,
         )
         return QuickReminderResult(
-            saved = saved,
+            saved = upsertResult.reminder,
             previousReminder = existing,
         )
     }
@@ -1021,6 +1055,7 @@ class ChecklistRepository(
                     hour = previousReminder.hour,
                     minute = previousReminder.minute,
                     repeatDaysBitmask = previousReminder.repeatDaysBitmask,
+                    targetDateEpochDay = previousReminder.targetDateEpochDay,
                 )
             }
         } else {

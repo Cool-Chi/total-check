@@ -38,12 +38,8 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
 
                         val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
                         if (maskedDays == 0) {
-                            // One-time reminder: auto-disable after firing and keep off across checklist resets.
-                            reminderDao.setReminderEnabled(
-                                id = reminder.id,
-                                isEnabled = false,
-                                triggerEpochMillis = 0L
-                            )
+                            // One-time reminder (including specific-date): auto-disable and clear targetDate after firing.
+                            reminderDao.disableAndClearTargetDate(reminder.id)
                         } else {
                             // Recurring reminder: compute and schedule next occurrence.
                             val nextTrigger = ReminderScheduler.computeNextTriggerEpochMillis(

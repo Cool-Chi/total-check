@@ -39,14 +39,21 @@ class ReminderBootReceiver : BroadcastReceiver() {
                 val nowMillis = System.currentTimeMillis()
                 for (reminder in enabledReminders) {
                     val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+                    val isClockChanged =
+                        action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
                     if (maskedDays == 0) {
-                        if (reminder.triggerEpochMillis <= nowMillis) {
-                            reminderDao.setReminderEnabled(
-                                id = reminder.id,
-                                isEnabled = false,
-                                triggerEpochMillis = 0L
+                        val effectiveTriggerMillis = if (isClockChanged && reminder.targetDateEpochDay != null) {
+                            ReminderScheduler.computeExactTargetDateTriggerMillis(
+                                hour = reminder.hour,
+                                minute = reminder.minute,
+                                targetDateEpochDay = reminder.targetDateEpochDay
                             )
-                            val overdueMillis = nowMillis - reminder.triggerEpochMillis
+                        } else {
+                            reminder.triggerEpochMillis
+                        }
+                        if (effectiveTriggerMillis <= nowMillis) {
+                            reminderDao.disableAndClearTargetDate(reminder.id)
+                            val overdueMillis = nowMillis - effectiveTriggerMillis
                             if (overdueMillis in 0L..OVERDUE_CATCHUP_WINDOW_MS) {
                                 if (reminder.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
                                     reminder.itemId?.let { itemId ->
@@ -61,11 +68,19 @@ class ReminderBootReceiver : BroadcastReceiver() {
                                 }
                             }
                         } else {
-                            ReminderScheduler.scheduleReminder(appContext, reminder)
+                            val updated = if (effectiveTriggerMillis != reminder.triggerEpochMillis) {
+                                reminderDao.setReminderEnabled(
+                                    id = reminder.id,
+                                    isEnabled = true,
+                                    triggerEpochMillis = effectiveTriggerMillis
+                                )
+                                reminder.copy(triggerEpochMillis = effectiveTriggerMillis)
+                            } else {
+                                reminder
+                            }
+                            ReminderScheduler.scheduleReminder(appContext, updated)
                         }
                     } else {
-                        val isClockChanged =
-                            action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
                         val nextTrigger = if (!isClockChanged && reminder.triggerEpochMillis > nowMillis) {
                             reminder.triggerEpochMillis
                         } else {

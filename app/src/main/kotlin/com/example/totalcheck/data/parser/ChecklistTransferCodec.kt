@@ -10,6 +10,7 @@ import com.example.totalcheck.ui.main.TagDefinition
 import com.example.totalcheck.ui.main.TagScope
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 
 data class TransferTagSpec(
     val name: String,
@@ -37,7 +38,8 @@ data class TransferReminderSpec(
     val minute: Int,
     val repeatDaysBitmask: Int = 0,
     val onlyIfUnchecked: Boolean = true,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val targetDateEpochDay: Long? = null
 )
 
 data class FullChecklistTransferPayload(
@@ -207,7 +209,11 @@ object ChecklistTransferCodec {
                 put("scheduleKind", normalizeScheduleKind(rem.scheduleKind))
                 put("hour", rem.hour.coerceIn(0, 23))
                 put("minute", rem.minute.coerceIn(0, 59))
-                put("repeatDaysBitmask", rem.repeatDaysBitmask and ReminderFormatter.DAILY_MASK)
+                val cleanMask = rem.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+                put("repeatDaysBitmask", cleanMask)
+                if (cleanMask == 0 && rem.targetDateEpochDay != null) {
+                    put("targetDate", formatTargetDateIso(rem.targetDateEpochDay))
+                }
                 put("onlyIfUnchecked", rem.onlyIfUnchecked)
                 put("isEnabled", rem.isEnabled)
             }
@@ -385,6 +391,11 @@ object ChecklistTransferCodec {
 
             val scheduleKind = normalizeScheduleKind(obj.optString("scheduleKind"))
             val repeatMask = obj.optInt("repeatDaysBitmask", 0) and ReminderFormatter.DAILY_MASK
+            val targetDateEpochDay = if (repeatMask == 0) {
+                parseTargetDateIso(obj.optString("targetDate", ""))
+            } else {
+                null
+            }
             val onlyIfUnchecked = obj.optBoolean("onlyIfUnchecked", true)
             val isEnabled = obj.optBoolean("isEnabled", true)
 
@@ -396,7 +407,8 @@ object ChecklistTransferCodec {
                     minute = minute,
                     repeatDaysBitmask = repeatMask,
                     onlyIfUnchecked = onlyIfUnchecked,
-                    isEnabled = isEnabled
+                    isEnabled = isEnabled,
+                    targetDateEpochDay = targetDateEpochDay
                 )
             )
         }
@@ -423,5 +435,15 @@ object ChecklistTransferCodec {
         } else {
             ReminderEntity.KIND_REMINDER
         }
+    }
+
+    internal fun formatTargetDateIso(epochDay: Long): String {
+        return LocalDate.ofEpochDay(epochDay).toString()
+    }
+
+    internal fun parseTargetDateIso(raw: String?): Long? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        return runCatching { LocalDate.parse(trimmed).toEpochDay() }.getOrNull()
     }
 }
