@@ -1,6 +1,6 @@
 # TotalCheck — 版本里程碑紀錄與待辦路線圖 (`Milestone.md`)
 
-> **當前基準版本**：`v0.23.1`（`versionCode = 13`，M0 ～ M9 已結案，M10 - Part 1 & Part 2 & Stage 1 資料完整性修復已完成）
+> **當前基準版本**：`v0.23.2`（`versionCode = 14`，M0 ～ M9 已結案，M10 - Part 1/2 & Stage 1/2 已完成）
 > **關聯文件**：[系統規格書 (`SPEC.md`)](SPEC.md) ｜ [專案交接地圖 (`HANDOFF.md`)](HANDOFF.md) ｜ [性能與潛在問題待修復清單 (`docs/AUDIT_TODO.md`)](docs/AUDIT_TODO.md)
 
 ---
@@ -21,7 +21,8 @@
 | `v0.17.0` ~ `v0.21.0` | **M9：智慧提醒、雙層標籤與基準定案** | Room `v1 → v4` 無損升級（`reminders`、`isArchived`、時間戳、`item_status_logs`）、`AlarmManager` 單次／週期提醒與 `AUTO_RESTORE` 自動復原、**3D 時間滾輪**（快滑門檻 `950 dp/s`）與 4 碼直輸、全域（實心）／清單（空心）雙層標籤與狀態窗 3D 翻轉長按快切、列表沉厚觸覺分層、1:1 向下推移之**資訊卡設定面板**與 `docs/COMPONENTS.md` 正式命名定案 |
 | `v0.22.0` | **M10 - Part 1：全域設定面板、語言切換與全量備份** | 新增錨定**頂欄設定鈕**展開之**全域設定面板**（APP 即時語言切換、全域實心標籤管理、`AppBackupCodec` 全量 JSON 備份匯出入與合併／覆蓋還原）；**資訊卡設定面板**重構為 4 卡片輪播（清單標籤／封存／匯入匯出／單清單顯示設定 `ChecklistDisplayConfig`）；新增**項目遷移彈窗**與**底部快速輸入列**一鍵貼上／長按改提示 |
 | `v0.23.0` | **M10 - Part 2：設定面板物理動效、Center-focus 輪播與全域面板精簡** | 新增 8 階漸進蓄力硬體震動＋藍框蓄力展開、單軸 `smoothstep` 重疊無縫展收 `1x ⇄ 2x (+16.dp)`、三層零重組 `LiquidSettingsPageIndicator` 液態圖示⇄圓點指示條、**Center-focus Scaling** 中心聚焦輪播（視覺焦點與 `settledPage` 解耦、Draw 階段零重組框線、側卡點擊聚焦、移除卡片頂部副標小字）；修復**資訊卡重置鈕**按壓淺色外圈繪製順序；下移**全域設定面板**（`top = 62.dp`）露出設定鈕並精簡標題列圖示與分組右上角小字；提煉 `#16`～`#18` 動效技能並完成全專案性能審查（`docs/AUDIT_TODO.md`）與基準文檔 AI 索引化重構 |
-| `v0.23.1` *(現行版本)* | **M10 - Stage 1：資料完整性與邏輯錯誤修復（`BUG-01..06`）** | 為 `ChecklistRepository` 跨表多步驟寫入（全量覆蓋／合併備份、項目遷移、批次勾選／重置、種子資料）包覆 `database.withTransaction`；新增 `DocumentUriReader`（`2 MB` 匯入檔案大小上限防 OOM）；修正 `ReminderBootReceiver` 重掛週期鬧鐘保留「略過一次」狀態；`NotificationHelper` 與種子清單補上 `AppLanguageManager.wrapContext`；桌面 Widget 勾選／重置補寫 `ItemStatusLogEntity`；重建 `MainScreenViewModelTest` 單元測試套件 |
+| `v0.23.1` | **M10 - Stage 1：資料完整性與邏輯錯誤修復（`BUG-01..06`）** | 為 `ChecklistRepository` 跨表多步驟寫入（全量覆蓋／合併備份、項目遷移、批次勾選／重置、種子資料）包覆 `database.withTransaction`；新增 `DocumentUriReader`（`2 MB` 匯入檔案大小上限防 OOM）；修正 `ReminderBootReceiver` 重掛週期鬧鐘保留「略過一次」狀態；`NotificationHelper` 與種子清單補上 `AppLanguageManager.wrapContext`；桌面 Widget 勾選／重置補寫 `ItemStatusLogEntity`；重建 `MainScreenViewModelTest` 單元測試套件 |
+| `v0.23.2` *(現行版本)* | **M10 - Stage 2：性能瓶頸優化與 Release R8 瘦身（`PERF-01..05`）** | `WidgetSyncManager.notifyDataChanged` 新增「零桌面小工具快速跳過（0 DB 查詢）」與 `45ms` 防抖合併；消除 `MainViewModel` `combine` 轉換閉包內之 `_optimistic*` 副作用寫入並加上 `distinctUntilChanged`；`ChecklistRepository.deleteItemsByIds` 改為 `IN (:itemIds)` 批次查詢消除 N+1；`ArchivedItemsSettingsCard` 改用 `LazyColumn`；移除未引用之 `navigation3` 與 `kotlin.serialization` 依賴並啟用 Release R8 縮減（`isMinifyEnabled = true` / `isShrinkResources = true` + `proguard-rules.pro`） |
 
 ---
 

@@ -37,7 +37,7 @@
 
 ## 2. 性能問題詳解 (`[PERF]`)
 
-### [ ] `PERF-01`（P1）：`WidgetSyncManager.notifyDataChanged` 無防抖且於「零桌面小工具」時仍執行 6 次全表／DataStore 查詢
+### [x] `PERF-01`（P1）：`WidgetSyncManager.notifyDataChanged` 無防抖且於「零桌面小工具」時仍執行 6 次全表／DataStore 查詢 *(已於 v0.23.2 優化)*
 - **位置**：[WidgetSyncManager.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/widget/WidgetSyncManager.kt#L153-L197)、[WidgetSyncManager.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/widget/WidgetSyncManager.kt#L642-L716)
 - **現況問題**：
   1. 主畫面每次勾選項目、修改名稱、更新標籤或新增項目，`ChecklistRepository` 皆立即呼叫 `WidgetSyncManager.notifyDataChanged(appContext)`。
@@ -47,7 +47,7 @@
   1. 在 `notifyDataChangedNow()` 開頭先呼叫 `val activeWidgetIds = getAllActiveWidgetIds(appContext)`；若 `activeWidgetIds.isEmpty()`，直接將 `_snapshotFlow.value = null` 後快速返回（0 次 DB 查詢）。
   2. 為 `notifyDataChanged()` 加入 `Channel(Channel.CONFLATED)` 或 `Job` 防抖合併（例如 `40ms~60ms` 窗口），使批量連續寫入只觸發一次快照載入與 `DirectWidgetRenderer.renderAll()`。
 
-### [ ] `PERF-02`（P1）：`MainViewModel` 於 `combine` 轉換閉包內產生狀態寫入副作用，引發雙倍重算
+### [x] `PERF-02`（P1）：`MainViewModel` 於 `combine` 轉換閉包內產生狀態寫入副作用，引發雙倍重算 *(已於 v0.23.2 優化)*
 - **位置**：[MainViewModel.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/MainViewModel.kt#L137-L277)
 - **現況問題**：
   - `resolvedAllItems` 將 `repository.observeAllItems()` 與 4 個 `_optimistic*` `MutableStateFlow` 進行 `combine`。當 Room 完成寫入並發出新清單時，`combine` 閉包內部直接呼叫 `_optimisticCheckedStates.update { it - staleCheckedKeys }`（第 218–229 行）與 `_optimisticItemOrders.update { it - staleOrderKeys }`（第 269 行）。
@@ -55,7 +55,7 @@
 - **修復方案**：
   - 不在 `combine` 純函數閉包中修改上游 Flow（或僅在實際寫入 DB 完成後的 `viewModelScope.launch` 內清理對應 key，亦或在下游加上 `.distinctUntilChanged()` 防止相同列表觸發 UI 重組）。
 
-### [ ] `PERF-03`（P1）：Release 建置未啟用 R8 縮減且包含未使用的 `navigation3` 與 `material-icons-extended`
+### [x] `PERF-03`（P1）：Release 建置未啟用 R8 縮減且包含未使用的 `navigation3` 與 `material-icons-extended` *(已於 v0.23.2 優化)*
 - **位置**：[app/build.gradle.kts](file:///c:/Users/weiqi/Projects/total-check/app/build.gradle.kts#L6)、[app/build.gradle.kts](file:///c:/Users/weiqi/Projects/total-check/app/build.gradle.kts#L56-L60)、[app/build.gradle.kts](file:///c:/Users/weiqi/Projects/total-check/app/build.gradle.kts#L102)、[app/build.gradle.kts](file:///c:/Users/weiqi/Projects/total-check/app/build.gradle.kts#L125-L128)
 - **現況問題**：
   1. `libs.androidx.navigation3.ui`、`libs.androidx.navigation3.runtime`、`libs.androidx.lifecycle.viewmodel.navigation3` 與 `libs.plugins.kotlin.serialization` 在全專案 47 支 `.kt` 檔中 **0 次引用**。
@@ -64,7 +64,7 @@
   1. 移除未使用的 `navigation3` 依賴與 `kotlin.serialization` plugin。
   2. 於 `release` 啟用 `isMinifyEnabled = true` 與 `isShrinkResources = true`，並在 `proguard-rules.pro` 補齊 Room entities / Widget receivers keep 規則（預計可將 Release APK 由 `14.3 MB` 降至 `~3.5 MB` 以下並顯著提升冷啟動載入速度）。
 
-### [ ] `PERF-04`（P1）：`ChecklistRepository` 中的 N+1 查詢與全表掃描
+### [x] `PERF-04`（P1）：`ChecklistRepository` 中的 N+1 查詢與全表掃描 *(已於 v0.23.2 優化)*
 - **位置**：[ChecklistRepository.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/repository/ChecklistRepository.kt#L153-L164)、[ChecklistRepository.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/data/repository/ChecklistRepository.kt#L464-L532)
 - **現況問題**：
   1. `deleteItemsByIds(itemIds)` 對每筆 `itemId` 迴圈呼叫 `reminderDao.getItemSchedules(itemId)` 與逐筆 `deleteReminderById`（N+1 查詢），且 `ReminderEntity` 已配置 `onDelete = ForeignKey.CASCADE`，刪除項目時資料庫會自動級聯刪除排程。
@@ -75,7 +75,7 @@
   2. `stripTagFromAllItems` 於 `checklistId != null` 時改呼叫 `dao.getItemsByChecklist(checklistId)`。
   3. 為 `importFullChecklist` 增加 `notifyWidgets: Boolean = true` 參數，批量匯入時傳入 `false`，待外層迴圈結束後統一通知一次。
 
-### [ ] `PERF-05`（P2）：非惰性捲動列表與 `composed {}` 修飾符開銷
+### [x] `PERF-05`（P2）：非惰性捲動列表與 `composed {}` 修飾符開銷 *(已於 v0.23.2 優化)*
 - **位置**：[InfoCardSettingsPanel.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/InfoCardSettingsPanel.kt#L1116-L1207)、[ScopedModalOverlay.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/ScopedModalOverlay.kt#L1792-L1840)、[SlideOutCancelModifier.kt](file:///c:/Users/weiqi/Projects/total-check/app/src/main/kotlin/com/example/totalcheck/ui/main/SlideOutCancelModifier.kt#L154-L170)
 - **現況問題**：
   1. `ArchivedItemsSettingsCard`（封存項目列表）使用 `Column(Modifier.verticalScroll(...)) { archivedItems.forEach { ... } }`，當長期累積上百筆封存項目時，開啟設定面板會一次組合並量測所有封存列。
