@@ -38,9 +38,12 @@ internal class TactileHaptics(context: Context) {
 
     private val listScrollDetentEffect: VibrationEffect? = buildListScrollDetentEffect()
     private val listBoundaryThudEffect: VibrationEffect? = buildListBoundaryThudEffect()
+    private val holdChargePulseEffects: Array<VibrationEffect?> = buildHoldChargePulseEffects()
+    private val holdChargeCompleteEffect: VibrationEffect? = buildHoldChargeCompleteEffect()
 
     private var lastScrollDetentUptimeMs: Long = 0L
     private var lastBoundaryThudUptimeMs: Long = 0L
+    private var lastHoldPulseUptimeMs: Long = 0L
 
     private fun buildListScrollDetentEffect(): VibrationEffect? {
         val vib = vibrator ?: return null
@@ -84,6 +87,62 @@ internal class TactileHaptics(context: Context) {
         return VibrationEffect.createOneShot(26L, 165)
     }
 
+    private fun buildHoldChargePulseEffects(): Array<VibrationEffect?> {
+        val vib = vibrator ?: return emptyArray()
+        if (!hasVibrator) return emptyArray()
+        val supportsLowTick = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && runCatching {
+            vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
+        }.getOrDefault(false)
+
+        return Array(HOLD_CHARGE_STEP_COUNT) { idx ->
+            val f = idx.toFloat() / (HOLD_CHARGE_STEP_COUNT - 1).coerceAtLeast(1)
+            if (supportsLowTick && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val scale = (0.18f + 0.77f * f).coerceIn(0.18f, 0.95f)
+                VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, scale)
+                    .compose()
+            } else {
+                val durationMs = (8L + (8f * f).toLong()).coerceIn(8L, 16L)
+                val amplitude = (35 + (150f * f).toInt()).coerceIn(1, 255)
+                VibrationEffect.createOneShot(durationMs, amplitude)
+            }
+        }
+    }
+
+    private fun buildHoldChargeCompleteEffect(): VibrationEffect? {
+        val vib = vibrator ?: return null
+        if (!hasVibrator) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val supportsThud = runCatching {
+                vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD)
+            }.getOrDefault(false)
+            if (supportsThud) {
+                return VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.85f)
+                    .compose()
+            }
+            val supportsClick = runCatching {
+                vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
+            }.getOrDefault(false)
+            if (supportsClick) {
+                return VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.90f)
+                    .compose()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val supportsLowTick = runCatching {
+                vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
+            }.getOrDefault(false)
+            if (supportsLowTick) {
+                return VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 1.0f)
+                    .compose()
+            }
+        }
+        return VibrationEffect.createOneShot(24L, 210)
+    }
+
     private fun isSystemHapticEnabled(): Boolean {
         return runCatching {
             @Suppress("DEPRECATION")
@@ -115,9 +174,32 @@ internal class TactileHaptics(context: Context) {
         runCatching { vib.vibrate(effect) }
     }
 
+    fun performHoldChargePulse(progress: Float) {
+        val vib = vibrator ?: return
+        if (holdChargePulseEffects.isEmpty()) return
+        val nowMs = SystemClock.uptimeMillis()
+        if (nowMs - lastHoldPulseUptimeMs < HOLD_PULSE_DEBOUNCE_MS) return
+        if (!isSystemHapticEnabled()) return
+        val idx = (progress.coerceIn(0f, 1f) * (holdChargePulseEffects.size - 1))
+            .toInt()
+            .coerceIn(0, holdChargePulseEffects.lastIndex)
+        val effect = holdChargePulseEffects[idx] ?: return
+        lastHoldPulseUptimeMs = nowMs
+        runCatching { vib.vibrate(effect) }
+    }
+
+    fun performHoldChargeComplete() {
+        val vib = vibrator ?: return
+        val effect = holdChargeCompleteEffect ?: return
+        if (!isSystemHapticEnabled()) return
+        runCatching { vib.vibrate(effect) }
+    }
+
     companion object {
         private const val SCROLL_DETENT_DEBOUNCE_MS = 32L
         private const val BOUNDARY_THUD_DEBOUNCE_MS = 140L
+        private const val HOLD_PULSE_DEBOUNCE_MS = 24L
+        private const val HOLD_CHARGE_STEP_COUNT = 8
     }
 }
 

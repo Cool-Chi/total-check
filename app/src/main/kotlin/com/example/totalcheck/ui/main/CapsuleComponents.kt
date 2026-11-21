@@ -156,7 +156,7 @@ import com.example.totalcheck.ui.theme.LocalThemeTransitioning
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -169,6 +169,11 @@ private enum class SettingsPanelPhase {
     EXPANDING,
     OPEN,
     COLLAPSING
+}
+
+private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -217,6 +222,7 @@ fun CapsuleProgressModule(
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val viewConfig = LocalViewConfiguration.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -261,17 +267,15 @@ fun CapsuleProgressModule(
     var settingsPhase by remember { mutableStateOf(SettingsPanelPhase.COLLAPSED) }
     var isSettingsContentMounted by remember { mutableStateOf(false) }
     var lastSettingsCardIndex by remember { mutableIntStateOf(0) }
+    var openedFromHoldCharge by remember { mutableStateOf(false) }
     val baseCardHeightPxHolder = remember {
         IntArray(1) { with(density) { 126.dp.roundToPx() } }
     }
+    val extraExpandedHeightPx = with(density) { 16.dp.roundToPx() }
     var isChildActionButtonPressed by remember { mutableStateOf(false) }
 
-    val containerExpandAnim = remember { Animatable(0f) }
-    val normalContentAlphaAnim = remember { Animatable(1f) }
-    val topRightButtonMorphAnim = remember { Animatable(0f) }
-    val headerLayerAnim = remember { Animatable(0f) }
-    val activeCardLayerAnim = remember { Animatable(0f) }
-    val neighborCardsLayerAnim = remember { Animatable(0f) }
+    val transitionProgressAnim = remember { Animatable(0f) }
+    val holdChargeAnim = remember { Animatable(0f) }
 
     val isSettingsPanelActive = settingsPhase != SettingsPanelPhase.COLLAPSED
     val isSettingsInteractionOpen = settingsPhase == SettingsPanelPhase.EXPANDING || settingsPhase == SettingsPanelPhase.OPEN
@@ -279,31 +283,25 @@ fun CapsuleProgressModule(
     val currentIsSettingsPanelActive by rememberUpdatedState(isSettingsPanelActive)
     val currentOnSettingsPanelOpenChanged by rememberUpdatedState(onSettingsPanelOpenChanged)
 
-    val cardNavSpringSpec = remember {
+    val openExpandSpring = remember {
         spring<Float>(
-            dampingRatio = 0.82f,
-            stiffness = 360f,
+            dampingRatio = 0.86f,
+            stiffness = 270f,
+            visibilityThreshold = 0.0005f
+        )
+    }
+    val closeCollapseSpring = remember {
+        spring<Float>(
+            dampingRatio = 0.88f,
+            stiffness = 310f,
+            visibilityThreshold = 0.0005f
+        )
+    }
+    val holdReleaseSpring = remember {
+        spring<Float>(
+            dampingRatio = 0.72f,
+            stiffness = 420f,
             visibilityThreshold = 0.001f
-        )
-    }
-    val topRightMorphSpec = remember {
-        tween<Float>(
-            durationMillis = 450,
-            easing = FastOutSlowInEasing
-        )
-    }
-    val cardRevealSpringSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.82f,
-            stiffness = 400f,
-            visibilityThreshold = 0.002f
-        )
-    }
-    val neighborRevealSpringSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.82f,
-            stiffness = 360f,
-            visibilityThreshold = 0.002f
         )
     }
 
@@ -320,74 +318,29 @@ fun CapsuleProgressModule(
         when (settingsPhase) {
             SettingsPanelPhase.COLLAPSED -> {
                 isSettingsContentMounted = false
-                containerExpandAnim.snapTo(0f)
-                normalContentAlphaAnim.snapTo(1f)
-                topRightButtonMorphAnim.snapTo(0f)
-                headerLayerAnim.snapTo(0f)
-                activeCardLayerAnim.snapTo(0f)
-                neighborCardsLayerAnim.snapTo(0f)
+                openedFromHoldCharge = false
+                transitionProgressAnim.snapTo(0f)
             }
 
             SettingsPanelPhase.EXPANDING -> {
                 isSettingsContentMounted = true
                 if (isReducedMotion) {
-                    normalContentAlphaAnim.snapTo(0f)
-                    topRightButtonMorphAnim.snapTo(1f)
-                    containerExpandAnim.snapTo(1f)
-                    headerLayerAnim.snapTo(1f)
-                    activeCardLayerAnim.snapTo(1f)
-                    neighborCardsLayerAnim.snapTo(1f)
+                    holdChargeAnim.snapTo(0f)
+                    transitionProgressAnim.snapTo(1f)
                     settingsPhase = SettingsPanelPhase.OPEN
                 } else {
                     coroutineScope {
-                        // 第一階段：原精簡資訊卡左側與下方淡出，右上角重置鈕與容器展開同步以右上角為錨點雙向縮放成關閉鈕
                         launch {
-                            normalContentAlphaAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing)
-                            )
+                            if (holdChargeAnim.value > 0.001f) {
+                                holdChargeAnim.animateTo(0f, animationSpec = holdReleaseSpring)
+                            } else {
+                                holdChargeAnim.snapTo(0f)
+                            }
                         }
-                        val morphToCloseJob = launch {
-                            topRightButtonMorphAnim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = topRightMorphSpec
-                            )
-                        }
-                        val expandJob = launch {
-                            containerExpandAnim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = cardNavSpringSpec
-                            )
-                        }
-                        // 容器展開過大半（~70%）後，中間主卡與置中頁碼圓點先從容器內縮放浮現
-                        if (containerExpandAnim.value < 0.70f) {
-                            snapshotFlow { containerExpandAnim.value }.first { it >= 0.70f }
-                        }
-                        val headerJob = launch {
-                            headerLayerAnim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = cardRevealSpringSpec
-                            )
-                        }
-                        val centerCardJob = launch {
-                            activeCardLayerAnim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = cardRevealSpringSpec
-                            )
-                        }
-                        // 延遲 65ms：後方左右相鄰卡片自中間主卡後方橫向滑出微露邊緣
-                        delay(65L)
-                        val neighborCardsJob = launch {
-                            neighborCardsLayerAnim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = neighborRevealSpringSpec
-                            )
-                        }
-                        expandJob.join()
-                        morphToCloseJob.join()
-                        headerJob.join()
-                        centerCardJob.join()
-                        neighborCardsJob.join()
+                        transitionProgressAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = openExpandSpring
+                        )
                     }
                     settingsPhase = SettingsPanelPhase.OPEN
                 }
@@ -395,110 +348,34 @@ fun CapsuleProgressModule(
 
             SettingsPanelPhase.OPEN -> {
                 isSettingsContentMounted = true
-                normalContentAlphaAnim.snapTo(0f)
-                topRightButtonMorphAnim.snapTo(1f)
-                containerExpandAnim.snapTo(1f)
-                headerLayerAnim.snapTo(1f)
-                activeCardLayerAnim.snapTo(1f)
-                neighborCardsLayerAnim.snapTo(1f)
+                holdChargeAnim.snapTo(0f)
+                transitionProgressAnim.snapTo(1f)
             }
 
             SettingsPanelPhase.COLLAPSING -> {
+                openedFromHoldCharge = false
+                holdChargeAnim.snapTo(0f)
                 if (isReducedMotion) {
-                    headerLayerAnim.snapTo(0f)
-                    activeCardLayerAnim.snapTo(0f)
-                    neighborCardsLayerAnim.snapTo(0f)
+                    transitionProgressAnim.snapTo(0f)
                     isSettingsContentMounted = false
-                    topRightButtonMorphAnim.snapTo(0f)
-                    containerExpandAnim.snapTo(0f)
-                    normalContentAlphaAnim.snapTo(1f)
                     settingsPhase = SettingsPanelPhase.COLLAPSED
                 } else {
-                    // 嚴格反向第一階段：外層容器高度與右上角圓形關閉鈕維持鎖定，卡片依序退出容器（先收回後方兩側鄰卡，再收斂中間主卡與置中圓點）
-                    if (isSettingsContentMounted) {
-                        coroutineScope {
-                            val neighborExitJob = launch {
-                                if (neighborCardsLayerAnim.value > 0.001f) {
-                                    neighborCardsLayerAnim.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
-                                    )
-                                } else {
-                                    neighborCardsLayerAnim.snapTo(0f)
-                                }
-                            }
-                            if (neighborCardsLayerAnim.value > 0.05f) {
-                                delay(35L)
-                            }
-                            val centerExitJob = launch {
-                                if (activeCardLayerAnim.value > 0.001f) {
-                                    activeCardLayerAnim.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(durationMillis = 145, easing = FastOutSlowInEasing)
-                                    )
-                                } else {
-                                    activeCardLayerAnim.snapTo(0f)
-                                }
-                            }
-                            val headerExitJob = launch {
-                                if (headerLayerAnim.value > 0.001f) {
-                                    headerLayerAnim.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(durationMillis = 125, easing = FastOutSlowInEasing)
-                                    )
-                                } else {
-                                    headerLayerAnim.snapTo(0f)
-                                }
-                            }
-                            neighborExitJob.join()
-                            centerExitJob.join()
-                            headerExitJob.join()
-                        }
-                    }
-                    headerLayerAnim.snapTo(0f)
-                    activeCardLayerAnim.snapTo(0f)
-                    neighborCardsLayerAnim.snapTo(0f)
-                    // 確保所有卡片 alpha == 0f 後才安全卸載，杜絕元素突然消失
+                    // 關閉時不需持續震動，單一連續軸直接鏡像平滑收合（外框、關閉鈕與卡片同步收回，無凍結延遲）
+                    transitionProgressAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = closeCollapseSpring
+                    )
+                    transitionProgressAnim.snapTo(0f)
                     isSettingsContentMounted = false
-
-                    // 嚴格反向第二階段：外層清單資訊卡以物理彈簧平滑收回原高度，同步啟動 450ms 關閉鈕展開回重置鈕，後半段淡入原精簡內容
-                    coroutineScope {
-                        val morphBackJob = launch {
-                            topRightButtonMorphAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec = topRightMorphSpec
-                            )
-                        }
-                        val shrinkJob = launch {
-                            containerExpandAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec = cardNavSpringSpec
-                            )
-                        }
-                        if (containerExpandAnim.value > 0.50f) {
-                            snapshotFlow { containerExpandAnim.value }.first { it <= 0.50f }
-                        }
-                        val normalReturnJob = launch {
-                            normalContentAlphaAnim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                            )
-                        }
-                        shrinkJob.join()
-                        normalReturnJob.join()
-                        morphBackJob.join()
-                    }
-                    containerExpandAnim.snapTo(0f)
-                    normalContentAlphaAnim.snapTo(1f)
-                    topRightButtonMorphAnim.snapTo(0f)
                     settingsPhase = SettingsPanelPhase.COLLAPSED
                 }
             }
         }
     }
 
-    val openSettingsPanel: () -> Unit = {
+    val openSettingsPanel: (Boolean) -> Unit = { fromHold ->
         if (settingsPhase == SettingsPanelPhase.COLLAPSED || settingsPhase == SettingsPanelPhase.COLLAPSING) {
+            openedFromHoldCharge = fromHold
             settingsPhase = SettingsPanelPhase.EXPANDING
         }
     }
@@ -506,6 +383,7 @@ fun CapsuleProgressModule(
     val closeSettingsPanel: () -> Unit = {
         keyboardController?.hide()
         focusManager.clearFocus()
+        openedFromHoldCharge = false
         if (settingsPhase == SettingsPanelPhase.EXPANDING || settingsPhase == SettingsPanelPhase.OPEN) {
             settingsPhase = SettingsPanelPhase.COLLAPSING
         }
@@ -518,19 +396,26 @@ fun CapsuleProgressModule(
     val openSettingsLongClickLabel = stringResource(R.string.a11y_open_info_card_settings)
     val cardShape = remember { RoundedCornerShape(24.dp) }
     val normalBorderColor = colorScheme.outlineVariant
-    val expandedBorderColor = colorScheme.primary.copy(alpha = 0.65f)
+    val expandedBorderColor = colorScheme.primary.copy(alpha = 0.72f)
     val cardCornerRadiusPx = with(density) { 24.dp.toPx() }
     val minNaturalCardHeightPx = with(density) { 96.dp.roundToPx() }
-    val normalExitShiftPx = with(density) { 6.dp.toPx() }
+    val normalExitShiftPx = with(density) { 8.dp.toPx() }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            // 零重組外層高度插值：僅於 Layout 階段讀取 containerExpandAnim，同步 1:1 推動下方項目堆疊列表
+            .graphicsLayer {
+                val charge = if (isReducedMotion) 0f else holdChargeAnim.value.coerceIn(0f, 1f)
+                val s = lerp(1f, 0.985f, charge)
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+            }
+            // 零重組外層高度插值：僅於 Layout 階段讀取 transitionProgressAnim，同步 1:1 推動下方項目堆疊列表
             .layout { measurable, constraints ->
-                val expand = containerExpandAnim.value.coerceAtLeast(0f)
-                if (!currentIsSettingsPanelActive && expand <= 0.0005f) {
+                val p = transitionProgressAnim.value.coerceAtLeast(0f)
+                if (!currentIsSettingsPanelActive && p <= 0.0005f) {
                     val placeable = measurable.measure(constraints)
                     if (placeable.height >= minNaturalCardHeightPx) {
                         baseCardHeightPxHolder[0] = placeable.height
@@ -540,7 +425,9 @@ fun CapsuleProgressModule(
                     }
                 } else {
                     val baseHeight = baseCardHeightPxHolder[0].coerceAtLeast(minNaturalCardHeightPx)
-                    val targetHeight = (baseHeight * (1f + expand)).roundToInt().coerceAtLeast(1)
+                    val targetHeight = (baseHeight + (baseHeight + extraExpandedHeightPx) * p)
+                        .roundToInt()
+                        .coerceAtLeast(1)
                     val clampedHeight = targetHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
                     val placeable = measurable.measure(
                         constraints.copy(minHeight = clampedHeight, maxHeight = clampedHeight)
@@ -552,15 +439,22 @@ fun CapsuleProgressModule(
             }
             .clip(cardShape)
             .clipToBounds()
-            // 零重組外框線過渡：於 Draw 階段讀取展開進度，避免逐幀觸發重組
+            // 零重組外框線漸變：於 Draw 階段讀取蓄力與展開進度，蓄力至開啟無縫銜接藍色邊框
             .drawWithContent {
                 drawContent()
-                val expand = containerExpandAnim.value.coerceIn(0f, 1f)
-                val strokePx = lerp(1f, 1.5f, expand).dp.toPx()
+                val expandP = transitionProgressAnim.value.coerceIn(0f, 1f)
+                val chargeP = holdChargeAnim.value.coerceIn(0f, 1f)
+                val borderBlue = when (settingsPhase) {
+                    SettingsPanelPhase.OPEN -> 1f
+                    SettingsPanelPhase.EXPANDING -> if (openedFromHoldCharge) 1f else expandP
+                    SettingsPanelPhase.COLLAPSING -> expandP
+                    SettingsPanelPhase.COLLAPSED -> chargeP
+                }
+                val strokePx = lerp(1f, 1.6f, borderBlue).dp.toPx()
                 val halfStroke = strokePx * 0.5f
                 val insetRadius = (cardCornerRadiusPx - halfStroke).coerceAtLeast(0f)
                 drawRoundRect(
-                    color = lerpColor(normalBorderColor, expandedBorderColor, expand),
+                    color = lerpColor(normalBorderColor, expandedBorderColor, borderBlue),
                     topLeft = Offset(halfStroke, halfStroke),
                     size = Size(
                         width = (size.width - strokePx).coerceAtLeast(0f),
@@ -574,38 +468,83 @@ fun CapsuleProgressModule(
                 if (!isSettingsPanelActive) {
                     customActions = listOf(
                         CustomAccessibilityAction(openSettingsLongClickLabel) {
-                            openSettingsPanel()
+                            openSettingsPanel(false)
                             true
                         }
                     )
                 }
             }
-            .pointerInput(isSettingsPanelActive) {
+            .pointerInput(isSettingsPanelActive, isReducedMotion) {
                 if (isSettingsPanelActive) return@pointerInput
                 val touchSlop = viewConfig.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var cancelled = false
                     var fired = false
-                    val holdJob = scope.launch {
-                        delay(350L)
-                        if (
-                            !cancelled &&
-                            !currentIsChildActionButtonPressed &&
-                            !currentIsSettingsPanelActive
-                        ) {
-                            fired = true
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            openSettingsPanel()
+                    var rewindStarted = false
+                    var holdJob: Job? = null
+
+                    fun cancelHoldAndRewind() {
+                        if (fired || cancelled) return
+                        cancelled = true
+                        holdJob?.cancel()
+                        if (!rewindStarted) {
+                            rewindStarted = true
+                            scope.launch {
+                                if (holdChargeAnim.value > 0.001f) {
+                                    holdChargeAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                    )
+                                } else {
+                                    holdChargeAnim.snapTo(0f)
+                                }
+                            }
                         }
                     }
+
+                    holdJob = scope.launch {
+                        delay(80L)
+                        if (cancelled || currentIsChildActionButtonPressed || currentIsSettingsPanelActive) {
+                            return@launch
+                        }
+                        if (isReducedMotion) {
+                            delay(300L)
+                            if (!cancelled && !currentIsChildActionButtonPressed && !currentIsSettingsPanelActive) {
+                                fired = true
+                                tactileHaptics.performHoldChargeComplete()
+                                openSettingsPanel(true)
+                            }
+                            return@launch
+                        }
+                        coroutineScope {
+                            val hapticJob = launch {
+                                while (isActive && !cancelled && !fired) {
+                                    val p = holdChargeAnim.value.coerceIn(0f, 1f)
+                                    tactileHaptics.performHoldChargePulse(p)
+                                    val intervalMs = lerp(72f, 34f, p).toLong().coerceAtLeast(30L)
+                                    delay(intervalMs)
+                                }
+                            }
+                            holdChargeAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 420, easing = LinearEasing)
+                            )
+                            hapticJob.cancel()
+                        }
+                        if (!cancelled && !currentIsChildActionButtonPressed && !currentIsSettingsPanelActive) {
+                            fired = true
+                            tactileHaptics.performHoldChargeComplete()
+                            openSettingsPanel(true)
+                        }
+                    }
+
                     try {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id }
                             if (change == null || change.isConsumed || currentIsChildActionButtonPressed) {
-                                cancelled = true
-                                holdJob.cancel()
+                                cancelHoldAndRewind()
                                 break
                             }
                             if (fired) {
@@ -616,18 +555,19 @@ fun CapsuleProgressModule(
                                 change.position.y - down.position.y
                             )
                             if (dist > touchSlop) {
-                                cancelled = true
-                                holdJob.cancel()
+                                cancelHoldAndRewind()
                                 break
                             }
                             if (!change.pressed) {
-                                cancelled = true
-                                holdJob.cancel()
+                                cancelHoldAndRewind()
                                 break
                             }
                         }
                     } finally {
                         holdJob.cancel()
+                        if (!fired) {
+                            cancelHoldAndRewind()
+                        }
                     }
                 }
             }
@@ -642,16 +582,17 @@ fun CapsuleProgressModule(
                 .clip(cardShape)
                 .clipToBounds()
         ) {
-            // 僅於完全展開靜止（OPEN）時卸載原精簡層，展開與收合過程全程預熱保留、零中途跳動
+            // 僅於完全展開靜止（OPEN）時卸載原精簡層，展開與收合過程全程交疊溶轉、零空白斷層
             if (settingsPhase != SettingsPanelPhase.OPEN) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .graphicsLayer {
-                            val a = normalContentAlphaAnim.value.coerceIn(0f, 1f)
+                            val p = transitionProgressAnim.value.coerceIn(0f, 1f)
+                            val a = 1f - smoothstep(0.00f, 0.36f, p)
                             alpha = a
-                            val s = lerp(0.97f, 1f, a)
+                            val s = lerp(0.96f, 1f, a)
                             scaleX = s
                             scaleY = s
                             translationY = lerp(-normalExitShiftPx, 0f, a)
@@ -978,16 +919,18 @@ fun CapsuleProgressModule(
                     displayConfig = displayConfig,
                     onUpdateDisplayConfig = onUpdateDisplayConfig,
                     onResetDisplayConfig = onResetDisplayConfig,
-                    headerRevealProvider = { headerLayerAnim.value },
-                    activeCardRevealProvider = { activeCardLayerAnim.value },
-                    neighborCardsRevealProvider = { neighborCardsLayerAnim.value },
+                    headerRevealProvider = { smoothstep(0.22f, 0.72f, transitionProgressAnim.value) },
+                    activeCardRevealProvider = { smoothstep(0.24f, 0.82f, transitionProgressAnim.value) },
+                    neighborCardsRevealProvider = { smoothstep(0.46f, 1.00f, transitionProgressAnim.value) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        // 鎖定於 2x 目標高度，避免展開彈簧過衝或高度變化期間反覆重測內部輪播造成卡頓
+                        // 鎖定於 2x + 16dp 目標高度，避免展開彈簧或高度變化期間反覆重測內部輪播造成卡頓，同時保留完整卡片捲動高度
                         .layout { measurable, constraints ->
-                            val fixedHeight = (baseCardHeightPxHolder[0].coerceAtLeast(minNaturalCardHeightPx) * 2)
-                                .coerceAtLeast(1)
+                            val fixedHeight = (
+                                baseCardHeightPxHolder[0].coerceAtLeast(minNaturalCardHeightPx) * 2 +
+                                    extraExpandedHeightPx
+                                ).coerceAtLeast(1)
                             val placeable = measurable.measure(
                                 constraints.copy(minHeight = fixedHeight, maxHeight = fixedHeight)
                             )
@@ -1023,7 +966,7 @@ fun CapsuleProgressModule(
                     .align(Alignment.TopEnd)
                     .padding(top = 14.dp, end = 18.dp)
                     .layout { measurable, _ ->
-                        val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                        val m = smoothstep(0.05f, 0.85f, transitionProgressAnim.value.coerceIn(0f, 1f))
                         val wPx = lerp(resetBtnWidthPx, closeBtnSizePx, m).roundToInt().coerceAtLeast(1)
                         val hPx = lerp(resetBtnHeightPx, closeBtnSizePx, m).roundToInt().coerceAtLeast(1)
                         val placeable = measurable.measure(Constraints.fixed(wPx, hPx))
@@ -1031,9 +974,27 @@ fun CapsuleProgressModule(
                             placeable.placeRelative(0, 0)
                         }
                     }
+                    // 須先套用 slideOutCancelClickable（內含縮放 graphicsLayer 與按壓暗化），再繪製背景與邊框，避免按壓縮小時外層 1x 背景露出一圈淺色邊
+                    .slideOutCancelClickable(
+                        enabled = morphButtonEnabled,
+                        shape = morphShape,
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onPressChanged = { pressed ->
+                            if (!currentIsSettingsPanelActive) {
+                                isChildActionButtonPressed = pressed
+                            }
+                        },
+                        onClick = {
+                            if (isCloseRole) {
+                                closeSettingsPanel()
+                            } else {
+                                onReset()
+                            }
+                        }
+                    )
                     .clip(morphShape)
                     .drawBehind {
-                        val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                        val m = smoothstep(0.05f, 0.85f, transitionProgressAnim.value.coerceIn(0f, 1f))
                         val bgColor = lerpColor(resetBgColor, closeBgColor, m)
                         val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
                         drawRoundRect(color = bgColor, cornerRadius = corner)
@@ -1052,23 +1013,6 @@ fun CapsuleProgressModule(
                             )
                         }
                     }
-                    .slideOutCancelClickable(
-                        enabled = morphButtonEnabled,
-                        shape = morphShape,
-                        role = androidx.compose.ui.semantics.Role.Button,
-                        onPressChanged = { pressed ->
-                            if (!currentIsSettingsPanelActive) {
-                                isChildActionButtonPressed = pressed
-                            }
-                        },
-                        onClick = {
-                            if (isCloseRole) {
-                                closeSettingsPanel()
-                            } else {
-                                onReset()
-                            }
-                        }
-                    )
                     .semantics {
                         contentDescription = morphButtonLabel
                     }
@@ -1085,7 +1029,7 @@ fun CapsuleProgressModule(
                         .requiredSize(width = 88.dp, height = 40.dp)
                         .clearAndSetSemantics { }
                         .graphicsLayer {
-                            val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                            val m = smoothstep(0.05f, 0.85f, transitionProgressAnim.value.coerceIn(0f, 1f))
                             val fade = (1f - m / 0.48f).coerceIn(0f, 1f)
                             alpha = fade
                             val s = lerp(0.82f, 1f, fade)
@@ -1118,7 +1062,7 @@ fun CapsuleProgressModule(
                         .size(16.dp)
                         .clearAndSetSemantics { }
                         .graphicsLayer {
-                            val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                            val m = smoothstep(0.05f, 0.85f, transitionProgressAnim.value.coerceIn(0f, 1f))
                             val fade = ((m - 0.42f) / 0.53f).coerceIn(0f, 1f)
                             alpha = fade
                             val s = lerp(0.60f, 1f, fade)
