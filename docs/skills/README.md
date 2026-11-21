@@ -1,6 +1,6 @@
 # 動效技能庫索引（Compose Motion Skills）
 
-由 Total Check 專案內建 Jetpack Compose 動效逆向提煉，共 13 個去業務耦合、可跨專案複用的 `SKILL.md`。格式參考 [advanced-interaction-design](../advanced-interaction-design/SKILL.md)。
+由 Total Check 專案內建 Jetpack Compose 動效逆向提煉與擴充，共 15 個去業務耦合、可跨專案複用的 `SKILL.md`。格式參考 [advanced-interaction-design](../advanced-interaction-design/SKILL.md)。
 
 | # | 技能名稱 | 檔案路徑 | 核心物理參數摘要 | 適用場景 |
 | :-: | :--- | :--- | :--- | :--- |
@@ -18,6 +18,7 @@
 | 12 | Hold-to-Delete Perimeter Ring<br>長按外圈進度環刪除 | [hold-to-delete-perimeter-ring](hold-to-delete-perimeter-ring/SKILL.md) | 按住 `150ms`；填滿 `1000ms` 線性；退回 `≤300ms`（80~300）；退出 `160ms` / `0.88f`；`PathMeasure` | 免對話框的危險操作 |
 | 13 | Neighbor Ripple Wave<br>鄰近項目波紋連動 | [neighbor-ripple-wave](neighbor-ripple-wave/SKILL.md) | 層延遲 `35ms`；持續 `320ms`；衰減 `exp(−0.48(d−1))`；最大距離 `9`；同時 `3` 波；推移 `6.dp` | 勾選/開關列表的連動回饋 |
 | 14 | Magnetic Attraction<br>磁吸效果 | [magnetic-attraction](magnetic-attraction/SKILL.md) | 遲滯半徑 `enter`/`exit=1.25×`；權重 `(1−d/r)^1.6`；混合後 `ζ0.85/k520` 阻尼追隨；`w≥0.35` 提交 | 拖放目標、吸附槽位、對齊輔助 |
+| 15 | Scoped Modal Transition<br>局部作用域模態彈窗 | [scoped-modal-transition](scoped-modal-transition/SKILL.md) | 遮罩 `180ms` Linear；面板 `220ms` 貝茲（`0.98f` + `8.dp`）；退場 `150ms`；焦點陷阱 | 卡片內嵌確認窗、局部設定彈窗 |
 
 ## 通用約定
 
