@@ -334,7 +334,120 @@ def is_stop_button_visible(page: Page) -> bool:
 
 
 def extract_latest_response_snapshot(page: Page) -> str:
-    """擷取頁面上最後一段對話／模型回覆純文字（供穩定度比對與最終回覆輸出）。"""
+    """
+    擷取頁面上最後一則使用者訊息（user turn）之後的所有可見回覆區塊、Plan 卡片，
+    以及輸入框上方之互動問答視窗（`ms-ask-question-curtain` / `ms-input-curtain`）。
+    若偵測到未作答之互動問答容器，於輸出最頂部標註 `[DETECTED_INTERACTIVE_QA = True]`。
+    """
+    try:
+        data = page.evaluate(
+            """() => {
+                const isVisible = (el) => {
+                    if (!el) return false;
+                    const st = window.getComputedStyle(el);
+                    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+                        return false;
+                    }
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                };
+                const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+
+                // 1. 掃描互動問答視窗 (ms-ask-question-curtain / ms-input-curtain)
+                let hasInteractiveQa = false;
+                const qaLines = [];
+                const curtain = document.querySelector('ms-ask-question-curtain, ms-input-curtain');
+                if (curtain && isVisible(curtain)) {
+                    const slides = curtain.querySelectorAll('.carousel-slide');
+                    if (slides.length > 0) {
+                        hasInteractiveQa = true;
+                        slides.forEach((slide, idx) => {
+                            const rg = slide.querySelector('[role="radiogroup"][aria-label], [role="group"][aria-label], [aria-label]');
+                            let qTitle = rg ? clean(rg.getAttribute('aria-label')) : '';
+                            if (!qTitle) {
+                                const headerEl = curtain.querySelector('.input-curtain-label .header, .input-curtain-heading-text');
+                                qTitle = headerEl ? clean(headerEl.innerText) : `問題 ${idx + 1}`;
+                            }
+                            const optEls = slide.querySelectorAll('.option-text');
+                            const opts = [];
+                            if (optEls.length > 0) {
+                                optEls.forEach((o, oIdx) => {
+                                    const t = clean(o.innerText);
+                                    if (t) opts.push(`${oIdx + 1}. ${t}`);
+                                });
+                            } else {
+                                slide.querySelectorAll('mat-radio-button, mat-checkbox').forEach((o) => {
+                                    const t = clean(o.innerText);
+                                    if (t) opts.push(`- ${t}`);
+                                });
+                            }
+                            qaLines.push(`Q${idx + 1}: ${qTitle}`);
+                            opts.forEach((opt) => qaLines.push(`  ${opt}`));
+                        });
+                    } else {
+                        const rawQa = (curtain.innerText || '').trim();
+                        if (rawQa) {
+                            hasInteractiveQa = true;
+                            qaLines.push(rawQa);
+                        }
+                    }
+                }
+
+                // 2. 掃描最後一則 user turn 之後的所有助手回覆區塊
+                const postUserBlocks = [];
+                const tc = document.querySelector('.turn-container') || document.querySelector('ms-autoscroll-container');
+                if (tc) {
+                    const turns = Array.from(tc.querySelectorAll('.turn'));
+                    let lastUserIdx = -1;
+                    turns.forEach((t, i) => {
+                        if (t.classList.contains('input')) lastUserIdx = i;
+                    });
+                    if (lastUserIdx >= 0 && lastUserIdx < turns.length - 1) {
+                        for (let i = lastUserIdx + 1; i < turns.length; i++) {
+                            const txt = (turns[i].innerText || '').trim();
+                            if (txt) postUserBlocks.push(txt);
+                        }
+                    } else {
+                        const fullTc = (tc.innerText || '').trim();
+                        if (fullTc) postUserBlocks.push(fullTc);
+                    }
+                }
+
+                // 3. 掃描是否有展開中的 Plan Artifact (.ms-plan-comment-host)
+                const planHosts = document.querySelectorAll('.ms-plan-comment-host');
+                if (planHosts.length > 0) {
+                    const lastPlan = planHosts[planHosts.length - 1];
+                    if (isVisible(lastPlan)) {
+                        const planTxt = (lastPlan.innerText || '').trim();
+                        if (planTxt) {
+                            postUserBlocks.push('[PLAN_ARTIFACT]\\n' + planTxt);
+                        }
+                    }
+                }
+
+                return {
+                    hasInteractiveQa,
+                    qaText: qaLines.join('\\n'),
+                    replyText: postUserBlocks.join('\\n\\n')
+                };
+            }"""
+        )
+        if data:
+            sections = []
+            if data.get("hasInteractiveQa"):
+                sections.append("[DETECTED_INTERACTIVE_QA = True]")
+                sections.append("=== [AI Studio 互動問答視窗 (ms-ask-question-curtain)] ===")
+                sections.append(data.get("qaText") or "")
+                sections.append("==========================================================")
+            reply_txt = (data.get("replyText") or "").strip()
+            if reply_txt:
+                sections.append(reply_txt)
+            combined = "\n\n".join(s for s in sections if s).strip()
+            if combined:
+                return combined
+    except Exception:
+        pass
+
     for sel in RESPONSE_TURN_SELECTORS:
         try:
             loc = page.locator(sel)
@@ -365,6 +478,23 @@ def send_prompt_and_wait(
     pre_send_snapshot = extract_latest_response_snapshot(page)
 
     input_loc, matched_input_sel = locate_first_visible(page, PROMPT_INPUT_SELECTORS)
+    if input_loc is None:
+        # 若互動問答視窗 (ms-ask-question-curtain) 正覆蓋輸入框，先點擊其 Close 按鈕以顯露 textarea
+        qa_close_loc, _ = locate_first_visible(
+            page,
+            [
+                "ms-ask-question-curtain button.close-button[aria-label='Close' i]",
+                "ms-input-curtain button.close-button",
+            ],
+        )
+        if qa_close_loc is not None:
+            print("[Bridge] 偵測到互動問答視窗覆蓋輸入框，先關閉問答視窗以填入使用者回覆...")
+            qa_close_loc.click(force=True)
+            time.sleep(0.35)
+            input_loc, matched_input_sel = locate_first_visible(
+                page, PROMPT_INPUT_SELECTORS
+            )
+
     if input_loc is None:
         approve_loc, matched_approve_sel = locate_first_visible(
             page, PLAN_APPROVE_BUTTON_SELECTORS
