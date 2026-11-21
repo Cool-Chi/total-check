@@ -1,6 +1,6 @@
 # TotalCheck — 系統規格、資料綱要與互動動效契約 (`SPEC.md`)
 
-> **基準版本**：`v0.23.3`（`versionCode = 15`）
+> **基準版本**：`v0.24.0`（`versionCode = 16`）
 > **關聯索引**：[AI 開發憲法 (`AGENT.md`)](AGENT.md) ｜ [程式碼交接地圖 (`HANDOFF.md`)](HANDOFF.md) ｜ [52 項 UI 元件表 (`docs/COMPONENTS.md`)](docs/COMPONENTS.md) ｜ [18 項動效技能庫 (`docs/skills/README.md`)](docs/skills/README.md)
 
 ## 0. 章節錨點索引 (`[SPEC-INDEX]`)
@@ -30,16 +30,16 @@
 
 ---
 
-## 2. Room 資料庫綱要 (`[SPEC-DATA-ROOM]` — `totalcheck.db`, `version = 4`)
+## 2. Room 資料庫綱要 (`[SPEC-DATA-ROOM]` — `totalcheck.db`, `version = 5`)
 
-- **無損遷移鏈**：`MIGRATION_1_2`（新增 `reminders` 表）→ `MIGRATION_2_3`（`check_items` 新增 `isArchived`）→ `MIGRATION_3_4`（`check_items` 新增時間戳／`tags`／擴充欄位、`reminders` 新增 `scheduleKind`、新增 `item_status_logs` 表）。
+- **無損遷移鏈**：`MIGRATION_1_2`（新增 `reminders` 表）→ `MIGRATION_2_3`（`check_items` 新增 `isArchived`）→ `MIGRATION_3_4`（`check_items` 新增時間戳／`tags`／擴充欄位、`reminders` 新增 `scheduleKind`、新增 `item_status_logs` 表）→ `MIGRATION_4_5`（`reminders` 新增可空 `targetDateEpochDay` 指定日期欄位）。
 - **主列表排序鐵律**：主清單查詢排除 `isArchived = 1`，強制使用 `ORDER BY sortOrder ASC, id DESC`；勾選狀態改變時**絕不改變排序位置**。
 
 | 資料表 (`tableName`) | Entity 類別 | 主鍵 / 外鍵 (FK) / 索引 (Indices) | 欄位清單與預設值 |
 | :--- | :--- | :--- | :--- |
 | `checklists` | `ChecklistEntity` | PK: `id` (auto) | `id: Long`, `name: String`, `sortOrder: Int = 0`, `createdAt: Long` |
 | `check_items` | `CheckItemEntity` | PK: `id` (auto)<br>FK: `checklistId → checklists.id` (`CASCADE`)<br>Index: `checklistId` | `id: Long`, `checklistId: Long`, `label: String`, `isChecked: Boolean = false`, `sortOrder: Int = 0`, `category: String = ""`, `iconKey: String = "default"`, `isArchived: Boolean = false`, `createdAt: Long`, `updatedAt: Long`, `lastCheckedAt: Long? = null`, `archivedAt: Long? = null`, `tags: String = ""`, `note: String = ""`, `quantity: Int = 1`, `priority: Int = 0` |
-| `reminders` | `ReminderEntity` | PK: `id` (auto)<br>FK1: `checklistId → checklists.id` (`CASCADE`)<br>FK2: `itemId → check_items.id` (`CASCADE`)<br>Indices: `checklistId`, `itemId` | `id: Long`, `checklistId: Long`, `itemId: Long? = null` (`null` 為清單級、非空為單品級), `hour: Int`, `minute: Int`, `repeatDaysBitmask: Int = 0` (`0` = 單次，`Bit 0..6` = 週一～週日), `triggerEpochMillis: Long = 0L`, `onlyIfUnchecked: Boolean = true`, `isEnabled: Boolean = true`, `createdAt: Long`, `scheduleKind: String = "REMINDER"` (`"REMINDER"` \| `"AUTO_RESTORE"`) |
+| `reminders` | `ReminderEntity` | PK: `id` (auto)<br>FK1: `checklistId → checklists.id` (`CASCADE`)<br>FK2: `itemId → check_items.id` (`CASCADE`)<br>Indices: `checklistId`, `itemId` | `id: Long`, `checklistId: Long`, `itemId: Long? = null` (`null` 為清單級、非空為單品級), `hour: Int`, `minute: Int`, `repeatDaysBitmask: Int = 0` (`0` = 單次，`Bit 0..6` = 週一～週日), `triggerEpochMillis: Long = 0L`, `onlyIfUnchecked: Boolean = true`, `isEnabled: Boolean = true`, `createdAt: Long`, `scheduleKind: String = "REMINDER"` (`"REMINDER"` \| `"AUTO_RESTORE"`), `targetDateEpochDay: Long? = null` (`LocalDate.toEpochDay()`，與 `repeatDaysBitmask` 互斥，單次觸發後自動停用清除) |
 | `item_status_logs` | `ItemStatusLogEntity` | PK: `id` (auto)<br>FK1: `itemId → check_items.id` (`CASCADE`)<br>FK2: `checklistId → checklists.id` (`CASCADE`)<br>Indices: `itemId`, `checklistId`, `occurredAt` | `id: Long`, `itemId: Long`, `checklistId: Long`, `actionType: String` (`CREATED` / `CHECKED` / `UNCHECKED` / `RENAMED` / `TAGS_UPDATED` / `ARCHIVED` / `UNARCHIVED` / `MIGRATED` / `AUTO_RESTORED` / `RESET` / `SCHEDULE_UPDATED`), `previousValue: String = ""`, `newValue: String = ""`, `occurredAt: Long` |
 
 ---

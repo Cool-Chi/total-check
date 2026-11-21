@@ -9,12 +9,12 @@
 | 屬性 | 現行設定 / 狀態 |
 | :--- | :--- |
 | **App 名稱 / Package** | TotalCheck（繁中顯示：**隨身清點板**） / `com.example.totalcheck`（**嚴禁變更**） |
-| **現行版本** | `versionCode = 15`、`versionName = "0.23.3"`（Git Tag: `v0.23.3`） |
+| **現行版本** | `versionCode = 16`、`versionName = "0.24.0"`（Git Tag: `v0.24.0`） |
 | **SDK / 建置工具鏈** | `minSdk = 26`、`targetSdk = 36`、`compileSdk = 36`、JVM 17、Kotlin + Jetpack Compose (Material 3)、Release R8 + ShrinkResources 啟用 |
-| **持久化架構** | Room `AppDatabase` `version = 4`（含 `MIGRATION_1_2`～`3_4`）+ Preferences DataStore (`user_preferences`) |
+| **持久化架構** | Room `AppDatabase` `version = 5`（含 `MIGRATION_1_2`～`4_5`）+ Preferences DataStore (`user_preferences`) |
 | **正式 UI 元件數** | **51 項**（`UI-01`～`UI-49` 含子號，`UI-47` 已退役移除，完整定義於 [docs/COMPONENTS.md](docs/COMPONENTS.md)） |
 | **可複用動效技能數** | **18 項**（`#1`～`#18`，索引於 [docs/skills/README.md](docs/skills/README.md)） |
-| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **297 項鍵值** 100% 對齊（0 未引用鍵值，全台灣繁體中文慣用語） |
+| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **303 項鍵值** 100% 對齊（0 未引用鍵值，全台灣繁體中文慣用語） |
 | **待優化審查清單** | 詳見 [docs/AUDIT_TODO.md](docs/AUDIT_TODO.md)（19 項 `BUG-01..06`、`PERF-01..05`、`DUP-01..04`、`CLEAN-01..04` 已全數完成） |
 
 ---
@@ -84,7 +84,8 @@
 | `ui/main/ScopedModalOverlay.kt` | 2291 | `ScopedModalHost`, `ChecklistModalContent`, `ModalPanelContainer` | `UI-37, 39..42, 45..47b`, `SKILL-05, 15` | 局部模態彈窗宿主：跨會話記憶軟鍵盤高度首幀零跳動定錨、凍結背景 IME、7 種業務彈窗內容 |
 | `ui/main/ExpandingChecklistTabBar.kt` | 1921 | `ExpandingChecklistTabBar`, `ExpandingChecklistTag`, `InlineEditingChecklistTag`, `DistantTabTransition` | `UI-07..10`, `SKILL-02, 09` | 頂部清單頁籤列：選中放大 `1.08f` 推擠鄰項、遠距預熱過渡、長按懸浮拖曳排序、雙擊原地改名、右側 `32.dp` `DstIn` 漸層淡化 |
 | `ui/main/StackedCardScrollLayout.kt` | 1688 | `BidirectionalStackedCardList`, `StackedCardListState`, `StackedCardSlotState` | `UI-23`, `SKILL-07, 08, 13, 14` | 自訂零重組堆疊列表：頂底 3 層立體堆疊、手風琴過捲動、進度卡高度 1:1 推移、鄰項波紋擴散、磁吸拖曳重排 |
-| `ui/main/ReminderConfigContent.kt` | 1564 | `ReminderConfigBody`, `TactileDrumWheel`, `SmartFourSlotTimeInput` | `UI-42..44` | 提醒／自動復原雙分頁設定、3D 圓柱時間滾輪（快滑門檻 `950 dp/s`）、4 格智慧數字直輸與星期週期選取 |
+| `ui/main/ReminderConfigContent.kt` | 1585 | `ReminderConfigBody`, `TactileDrumWheel`, `SmartFourSlotTimeInput` | `UI-42..44` | 提醒／自動復原雙分頁設定、3D 圓柱時間滾輪（快滑門檻 `950 dp/s`）、4 格智慧數字直輸、4 格液態分頁列（平日／假日／每天／指定日期）與星期週期選取 |
+| `ui/main/CapsuleDatePickerOverlay.kt` | 298 | `CapsuleDatePickerOverlay`, `CapsuleDatePickerBody` | `UI-42, 44`, `[HOOK-05]` | 專案風格局部模態膠囊日曆彈窗（內嵌未來日期 Material 3 `DatePicker`、UTC 無時區誤差轉換與自訂日曆替換掛鉤 `[HOOK-05]`） |
 | `ui/main/SlideOutCancelModifier.kt` | 849 | `Modifier.slideOutCancelClickable`, `TactileButton`, `TactileTextButton`, `TactileIconButton`, `TactileFilterChip` | `SKILL-04` | 全域觸控回饋修飾符：按壓 `0.94f` 下沉、`44.dp` 滑出衰減取消與鍵盤無障礙焦點外框 |
 | `ui/main/SkeletonShimmer.kt` | 696 | `TotalCheckSkeletonShimmer` | `UI-02`, `SKILL-06` | `withFrameNanos` 單時鐘微光掃描啟動骨架屏（最短顯示 `700ms`） |
 | `ui/main/LiquidTabBar.kt` | 400 | `LiquidTabBar` | `UI-38`, `SKILL-01` | 非對稱雙彈簧液態分段指示器（雙層文字 `clipPath` 反色） |
@@ -99,7 +100,7 @@
 
 | 檔案路徑 (`app/src/main/kotlin/com/example/totalcheck/data/...`) | 行數 | 核心類別 / 物件 | 職責摘要 |
 | :--- | :---: | :--- | :--- |
-| `local/AppDatabase.kt` | 144 | `AppDatabase` | Room `version = 4` Double-Checked Locking Singleton 與 `MIGRATION_1_2`、`2_3`、`3_4` |
+| `local/AppDatabase.kt` | 153 | `AppDatabase` | Room `version = 5` Double-Checked Locking Singleton 與 `MIGRATION_1_2`、`2_3`、`3_4`、`4_5` |
 | `local/ChecklistEntity.kt` / `CheckItemEntity.kt` / `ReminderEntity.kt` / `ItemStatusLogEntity.kt` | 147 | 4 張 Room Entity | `checklists`、`check_items`（含 `isArchived`, `tags`, 時間戳）、`reminders`（`REMINDER` / `AUTO_RESTORE`）、`item_status_logs` |
 | `local/ChecklistDao.kt` / `ReminderDao.kt` / `ItemStatusLogDao.kt` | 291 | 3 組 Room DAO | 維持 `ORDER BY sortOrder ASC, id DESC` 原位排序之 SQL 查詢與批次更新 |
 | `repository/ChecklistRepository.kt` | 1054 | `ChecklistRepository` | 封裝 Room 讀寫、狀態異動紀錄、項目跨清單遷移、鬧鐘連動、單清單／全量備份匯入與 `WidgetSyncManager` 觸發 |
@@ -144,7 +145,7 @@
 
 ---
 
-## 5. 已預留之 M10+ 擴充接口 (`[HOOK-01]` ~ `[HOOK-04]`)
+## 5. 已預留之 M10+ 擴充接口 (`[HOOK-01]` ~ `[HOOK-05]`)
 
 | 掛鉤編號 | 預埋位置 | 擴充用途 |
 | :--- | :--- | :--- |
@@ -152,6 +153,7 @@
 | `HOOK-02` | `ItemMoveToBottomTransition.kt` (`DragSwipeBottomTransitionSpec`) | **項目拖曳手把**左滑超過 `56.dp` 移至清單底部之專屬滑出／落底物理動畫 |
 | `HOOK-03` | `CheckItemEntity` (`category`, `priority`, `note`, `quantity`) + `ChecklistFilterState` | 多維度分類、優先級、數量與備註欄位展示及複合篩選列 |
 | `HOOK-04` | `ItemStatusLogEntity` / `ItemStatusLogDao` (`item_status_logs` 表) | 清點歷程統計視圖與歷史異動分析報表 |
+| `HOOK-05` | `CapsuleDatePickerOverlay.kt` (`CapsuleDatePickerBody`) | 局部模態膠囊日曆彈窗（目前內嵌 Material 3 `DatePicker`，預留日後替換為自訂物理動效日曆元件） |
 
 ---
 

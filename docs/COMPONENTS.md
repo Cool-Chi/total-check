@@ -90,7 +90,7 @@
 | `UI-41` | **清單刪除彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.DeleteChecklistConfirm` | — | 點擊**資訊卡刪除鈕**開啟、顯示項目數量的刪除二次確認對話框 |
 | `UI-42` | **提醒排程彈窗** | `ScopedModalOverlay.kt` / `ReminderConfigContent.kt` | `ChecklistModalContent.ConfigureReminder` / `ReminderConfigBody` | — | 清單級或單品級「清點提醒 / 自動復原」雙分頁排程設定視窗 |
 | `UI-43` | **3D 時間滾輪** | `ReminderConfigContent.kt` | `TactileDrumWheel` / `SmartFourSlotTimeInput` | — | **提醒排程彈窗**內時／分 3D 圓柱滾輪（支援點擊切換 4 格直輸與 `950 dp/s` 5 倍速快滑） |
-| `UI-44` | **時間快捷與週期列** | `ReminderConfigContent.kt` | `QuickTimeCapsuleChip` / `StaggeredWeekdayCircle` | — | **提醒排程彈窗**內的 `+15分 / +1時 / +4時 / 現在` 快捷晶片與週一～週日循環按鈕群 |
+| `UI-44` | **時間快捷與週期列** | `ReminderConfigContent.kt` / `CapsuleDatePickerOverlay.kt` | `QuickTimeCapsuleChip` / `LiquidTabBar` / `StaggeredWeekdayCircle` / `CapsuleDatePickerOverlay` | `reminder_date_picker_overlay` | **提醒排程彈窗**內的 `+15分 / +1時 / +4時 / 現在` 快捷晶片、4 格**彈窗液態分頁列**（`平日 / 假日 / 每天 / 日期`；點擊「日期」開啟局部模態膠囊日曆彈窗 `[HOOK-05]`，支援今天起未來日期並與週期互斥）與週一～週日循環按鈕群 |
 | `UI-45` | **項目標籤彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.ItemTagPicker` | — | 短按**項目狀態窗・標籤面**開啟的合併標籤選取彈窗（最多選 2 個，以實心／空心圖示區分全域／清單） |
 | `UI-46` | **標籤篩選彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.SelectFilterTag` | — | 長按**資訊卡篩選鈕**開啟的單一標籤篩選彈窗（含「全部項目」清除選項） |
 | `UI-47` | **獨立封存彈窗（已退役）** | — | *(已於 `v0.23.3` 移除)* | — | 舊版獨立彈窗封存檢視器（已由 `UI-22` **設定面板封存區**完整取代並於 `CLEAN-01` 移除死碼） |

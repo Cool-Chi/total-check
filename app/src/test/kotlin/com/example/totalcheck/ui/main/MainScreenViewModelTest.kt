@@ -12,6 +12,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+import com.example.totalcheck.data.parser.ChecklistTransferCodec
+import com.example.totalcheck.data.parser.TransferReminderSpec
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import org.junit.Assert.assertNull
+
 class MainScreenViewModelTest {
 
     @Test
@@ -123,5 +130,118 @@ class MainScreenViewModelTest {
             isEnabled = true
         )
         assertTrue(ReminderScheduler.isPeriodicReminderSkipped(skippedEntity, nowMillis = baseNow))
+    }
+
+    @Test
+    fun reminderScheduler_specificDateFutureAndTodayPastTimeRollover() {
+        val zone = ZoneId.of("Asia/Taipei")
+        val now = LocalDateTime.of(2026, 11, 21, 14, 30).atZone(zone).toInstant().toEpochMilli()
+        val today = LocalDate.of(2026, 11, 21)
+        val tomorrow = LocalDate.of(2026, 11, 22)
+        val futureDate = LocalDate.of(2026, 12, 5)
+
+        // 1. Future specific date stays on exact requested date & time
+        val futureResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+            hour = 9,
+            minute = 15,
+            repeatDaysBitmask = 0,
+            targetDateEpochDay = futureDate.toEpochDay(),
+            nowMillis = now,
+            zone = zone
+        )
+        assertEquals(futureDate.toEpochDay(), futureResolved.targetDateEpochDay)
+        assertFalse(futureResolved.wasRolledOverToTomorrow)
+        assertEquals(
+            LocalDateTime.of(2026, 12, 5, 9, 15).atZone(zone).toInstant().toEpochMilli(),
+            futureResolved.triggerEpochMillis
+        )
+
+        // 2. Today with future time stays on today
+        val todayFutureResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+            hour = 18,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            targetDateEpochDay = today.toEpochDay(),
+            nowMillis = now,
+            zone = zone
+        )
+        assertEquals(today.toEpochDay(), todayFutureResolved.targetDateEpochDay)
+        assertFalse(todayFutureResolved.wasRolledOverToTomorrow)
+
+        // 3. Today with past time auto-rolls over to tomorrow and updates targetDateEpochDay
+        val todayPastResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            targetDateEpochDay = today.toEpochDay(),
+            nowMillis = now,
+            zone = zone
+        )
+        assertEquals(tomorrow.toEpochDay(), todayPastResolved.targetDateEpochDay)
+        assertTrue(todayPastResolved.wasRolledOverToTomorrow)
+        assertEquals(
+            LocalDateTime.of(2026, 11, 22, 8, 0).atZone(zone).toInstant().toEpochMilli(),
+            todayPastResolved.triggerEpochMillis
+        )
+
+        // 4. Recurring mask is mutually exclusive with targetDateEpochDay
+        val recurringResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+            targetDateEpochDay = futureDate.toEpochDay(),
+            nowMillis = now,
+            zone = zone
+        )
+        assertNull(recurringResolved.targetDateEpochDay)
+        assertFalse(recurringResolved.wasRolledOverToTomorrow)
+
+        // 5. UTC midnight <-> LocalDate round-trip without timezone drift
+        val utcMillis = ReminderScheduler.localDateToUtcMillis(futureDate)
+        assertEquals(futureDate, ReminderScheduler.utcMillisToLocalDate(utcMillis))
+    }
+
+    @Test
+    fun reminderFormatter_formatsSameYearAndCrossYearDateLabels() {
+        val refDate = LocalDate.of(2026, 11, 21)
+        val sameYearDate = LocalDate.of(2026, 12, 5)
+        val nextYearDate = LocalDate.of(2027, 1, 8)
+
+        assertEquals("12/5", ReminderFormatter.formatDateTabLabel(sameYearDate.toEpochDay(), refDate))
+        assertEquals("27/1/8", ReminderFormatter.formatDateTabLabel(nextYearDate.toEpochDay(), refDate))
+    }
+
+    @Test
+    fun transferCodec_formatsAndParsesIsoTargetDateSafely() {
+        val christmas = LocalDate.of(2026, 12, 25)
+        val leapDay = LocalDate.of(2028, 2, 29)
+
+        val christmasIso = ChecklistTransferCodec.formatTargetDateIso(christmas.toEpochDay())
+        assertEquals("2026-12-25", christmasIso)
+        assertEquals(christmas.toEpochDay(), ChecklistTransferCodec.parseTargetDateIso(christmasIso))
+        assertEquals(christmas.toEpochDay(), ChecklistTransferCodec.parseTargetDateIso("  2026-12-25  "))
+
+        val leapIso = ChecklistTransferCodec.formatTargetDateIso(leapDay.toEpochDay())
+        assertEquals("2028-02-29", leapIso)
+        assertEquals(leapDay.toEpochDay(), ChecklistTransferCodec.parseTargetDateIso(leapIso))
+
+        // Invalid, blank, or missing targetDate values safely fall back to null
+        assertNull(ChecklistTransferCodec.parseTargetDateIso(null))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso(""))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso("   "))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso("2026-02-30"))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso("not-a-date"))
+
+        // Backward-compatible default on TransferReminderSpec
+        val legacySpec = TransferReminderSpec(hour = 8, minute = 0)
+        assertNull(legacySpec.targetDateEpochDay)
+        val specificDateSpec = TransferReminderSpec(
+            hour = 22,
+            minute = 0,
+            scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+            targetDateEpochDay = christmas.toEpochDay()
+        )
+        assertEquals(christmas.toEpochDay(), specificDateSpec.targetDateEpochDay)
+        assertEquals(ReminderEntity.KIND_AUTO_RESTORE, specificDateSpec.scheduleKind)
     }
 }
