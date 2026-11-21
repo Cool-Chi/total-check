@@ -1,0 +1,17 @@
+# TotalCheck R8 / ProGuard configuration
+
+# Keep Room Database, DAOs, and Entities
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao class * { *; }
+
+# Keep Android Manifest entry points (Activity, Widget Providers, BroadcastReceivers, RemoteViewsService)
+-keep class com.example.totalcheck.MainActivity { *; }
+-keep class com.example.totalcheck.data.widget.TotalCheckWidgetReceiver { *; }
+-keep class com.example.totalcheck.data.widget.TotalCheckCounterWidgetReceiver { *; }
+-keep class com.example.totalcheck.data.widget.TotalCheckWidgetViewsService { *; }
+-keep class com.example.totalcheck.data.reminder.ReminderBroadcastReceiver { *; }
+-keep class com.example.totalcheck.data.reminder.ReminderBootReceiver { *; }
+
+# Suppress benign Kotlin / Coroutines / Compose warnings during R8 analysis
+-dontwarn kotlinx.coroutines.**
