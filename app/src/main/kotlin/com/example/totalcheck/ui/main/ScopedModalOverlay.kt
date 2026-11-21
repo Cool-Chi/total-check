@@ -130,7 +130,9 @@ import com.example.totalcheck.data.parser.ChecklistTextParser
 import com.example.totalcheck.data.parser.ImportFormatMode
 import com.example.totalcheck.data.parser.ParsedItemDraft
 import com.example.totalcheck.data.reminder.ReminderFormatter
+import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.ui.theme.LocalReducedMotion
+import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
 import kotlinx.coroutines.coroutineScope
@@ -197,7 +199,8 @@ internal fun ScopedModalHost(
         repeatDaysBitmask: Int,
         onlyIfUnchecked: Boolean,
         scheduleKind: String,
-    ) -> Unit = { _, _, _, _, _, _, _ -> },
+        targetDateEpochDay: Long?,
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit = { _, _ -> },
     @Suppress("UNUSED_PARAMETER")
     onSendTestReminder: (
@@ -267,6 +270,9 @@ internal fun ScopedModalHost(
     var lastImeHiddenUptimeMs by remember(sessionKey) { mutableLongStateOf(0L) }
     var activeCancelSignal by remember(sessionKey) { mutableIntStateOf(0) }
     var systemImeHideSignal by remember(sessionKey) { mutableIntStateOf(0) }
+    var activeDatePickerRequest by remember(sessionKey) {
+        mutableStateOf<Pair<Long?, (Long) -> Unit>?>(null)
+    }
     val dismissImeAndFocus: () -> Unit = {
         lastImeHiddenUptimeMs = android.os.SystemClock.uptimeMillis()
         expectImeForModal = false
@@ -1129,6 +1135,17 @@ internal fun ScopedModalHost(
                     var remMask by remember(sessionKey) {
                         mutableIntStateOf(existingReminder?.repeatDaysBitmask ?: 0)
                     }
+                    var remTargetDateEpochDay by remember(sessionKey) {
+                        val todayEpoch = LocalDate.now().toEpochDay()
+                        val initialDate = existingReminder
+                            ?.takeIf {
+                                it.isEnabled &&
+                                    (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
+                                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
+                            }
+                            ?.targetDateEpochDay
+                        mutableStateOf(initialDate)
+                    }
                     var onlyIfUnchecked by remember(sessionKey) {
                         mutableStateOf(existingReminder?.onlyIfUnchecked ?: true)
                     }
@@ -1138,10 +1155,26 @@ internal fun ScopedModalHost(
                     var arMask by remember(sessionKey) {
                         mutableIntStateOf(existingAutoRestore?.repeatDaysBitmask ?: 0)
                     }
+                    var arTargetDateEpochDay by remember(sessionKey) {
+                        val todayEpoch = LocalDate.now().toEpochDay()
+                        val initialDate = existingAutoRestore
+                            ?.takeIf {
+                                it.isEnabled &&
+                                    (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
+                                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
+                            }
+                            ?.targetDateEpochDay
+                        mutableStateOf(initialDate)
+                    }
 
                     val selectedHour = if (isAutoRestoreMode) arHour else remHour
                     val selectedMinute = if (isAutoRestoreMode) arMinute else remMinute
                     val repeatMask = if (isAutoRestoreMode) arMask else remMask
+                    val selectedTargetDateEpochDay = if (isAutoRestoreMode) {
+                        arTargetDateEpochDay
+                    } else {
+                        remTargetDateEpochDay
+                    }
 
                     var isDirectInputMode by remember(sessionKey) { mutableStateOf(false) }
                     var smartTimeState by remember(sessionKey) { mutableStateOf(SmartTimeInputState()) }
@@ -1324,7 +1357,8 @@ internal fun ScopedModalHost(
                                                 saveMinute,
                                                 arMask,
                                                 false,
-                                                ReminderEntity.KIND_AUTO_RESTORE
+                                                ReminderEntity.KIND_AUTO_RESTORE,
+                                                if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null
                                             )
                                         } else {
                                             withNotificationPermission(true) {
@@ -1335,7 +1369,8 @@ internal fun ScopedModalHost(
                                                     saveMinute,
                                                     remMask,
                                                     onlyIfUnchecked,
-                                                    ReminderEntity.KIND_REMINDER
+                                                    ReminderEntity.KIND_REMINDER,
+                                                    if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null
                                                 )
                                             }
                                         }
@@ -1407,7 +1442,36 @@ internal fun ScopedModalHost(
                                 } ?: return@ReminderConfigBody
                                 if (isOpen) onDeleteReminder(targetId, activeScheduleKind)
                             },
-                            isAutoRestoreMode = isAutoRestoreMode
+                            isAutoRestoreMode = isAutoRestoreMode,
+                            selectedTargetDateEpochDay = selectedTargetDateEpochDay,
+                            onTargetDateEpochDayChange = { epochDay ->
+                                if (isAutoRestoreMode) {
+                                    arTargetDateEpochDay = epochDay
+                                } else {
+                                    remTargetDateEpochDay = epochDay
+                                }
+                            },
+                            onOpenDatePicker = {
+                                val captureAutoRestore = isAutoRestoreMode
+                                activeDatePickerRequest = selectedTargetDateEpochDay to { chosenEpochDay ->
+                                    val curHour = if (captureAutoRestore) arHour else remHour
+                                    val curMinute = if (captureAutoRestore) arMinute else remMinute
+                                    val resolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+                                        hour = curHour,
+                                        minute = curMinute,
+                                        repeatDaysBitmask = 0,
+                                        targetDateEpochDay = chosenEpochDay
+                                    )
+                                    val effectiveEpochDay = resolved.targetDateEpochDay ?: chosenEpochDay
+                                    if (captureAutoRestore) {
+                                        arMask = 0
+                                        arTargetDateEpochDay = effectiveEpochDay
+                                    } else {
+                                        remMask = 0
+                                        remTargetDateEpochDay = effectiveEpochDay
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -1856,6 +1920,19 @@ internal fun ScopedModalHost(
                 }
             }
         }
+
+        // [HOOK-05] 局部模態膠囊日曆彈窗覆蓋層（置於 ScopedModalHost 最頂層且保留底層提醒彈窗狀態）
+        CapsuleDatePickerOverlay(
+            visible = isOpen && activeDatePickerRequest != null,
+            initialDateEpochDay = activeDatePickerRequest?.first,
+            onDismiss = { activeDatePickerRequest = null },
+            onConfirmDate = { selectedEpochDay ->
+                val callback = activeDatePickerRequest?.second
+                activeDatePickerRequest = null
+                callback?.invoke(selectedEpochDay)
+            },
+            modifier = Modifier.zIndex(10f)
+        )
     }
 }
 

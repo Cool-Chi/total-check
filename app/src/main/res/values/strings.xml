@@ -127,6 +127,11 @@
     <string name="reminder_tab_weekdays">Weekdays</string>
     <string name="reminder_tab_weekends">Weekends</string>
     <string name="reminder_tab_daily">Daily</string>
+    <string name="reminder_tab_specific_date">Date</string>
+    <string name="cd_reminder_specific_date_tab">Specific date</string>
+    <string name="cd_reminder_specific_date_selected">Specific date: %1$s, tap to change</string>
+    <string name="dialog_date_picker_title">Select Date</string>
+    <string name="action_confirm_date">Confirm Date</string>
     <string name="reminder_day_mon">M</string>
     <string name="reminder_day_tue">T</string>
     <string name="reminder_day_wed">W</string>
@@ -140,6 +145,7 @@
     <string name="action_delete_reminder">Delete Reminder</string>
     <string name="action_save_reminder">Save Reminder</string>
     <string name="snackbar_reminder_saved">Reminder set: %1$s</string>
+    <string name="snackbar_reminder_date_rolled_tomorrow">Selected time has passed; moved to tomorrow %1$s</string>
     <string name="snackbar_quick_reminder_15m_set">15-min reminder set (%1$s)</string>
     <string name="snackbar_reminder_skipped_once">Skipped next reminder; next: %1$s</string>
     <string name="snackbar_reminder_cancelled">Reminder cancelled</string>

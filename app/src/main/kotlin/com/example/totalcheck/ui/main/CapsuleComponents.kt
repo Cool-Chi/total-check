@@ -1869,7 +1869,8 @@ fun CapsuleCheckItemRow(
                             context = context,
                             hour = activeItemReminder.hour,
                             minute = activeItemReminder.minute,
-                            repeatDaysBitmask = activeItemReminder.repeatDaysBitmask
+                            repeatDaysBitmask = activeItemReminder.repeatDaysBitmask,
+                            targetDateEpochDay = activeItemReminder.targetDateEpochDay
                         )
                         val badgeText = if (isSkippedOnce) {
                             stringResource(R.string.reminder_badge_skipped_prefix, rawBadgeText)

@@ -991,10 +991,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repeatDaysBitmask: Int,
         onlyIfUnchecked: Boolean,
         scheduleKind: String = ReminderEntity.KIND_REMINDER,
-        onSaved: (ReminderEntity) -> Unit = {}
+        targetDateEpochDay: Long? = null,
+        onSaved: (ReminderEntity, Boolean) -> Unit = { _, _ -> }
     ) {
         viewModelScope.launch {
-            val saved = repository.upsertReminder(
+            val result = repository.upsertReminder(
                 checklistId = checklistId,
                 itemId = itemId,
                 hour = hour,
@@ -1002,8 +1003,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repeatDaysBitmask = repeatDaysBitmask,
                 onlyIfUnchecked = onlyIfUnchecked,
                 scheduleKind = scheduleKind,
+                targetDateEpochDay = targetDateEpochDay,
             )
-            onSaved(saved)
+            onSaved(result.reminder, result.wasRolledOverToTomorrow)
         }
     }
 

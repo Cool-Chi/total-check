@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -90,7 +91,8 @@ fun LiquidTabBar(
     containerPadding: Dp = 4.dp,
     itemSpacing: Dp = 4.dp,
     itemContentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-    textStyle: TextStyle = MaterialTheme.typography.labelLarge
+    textStyle: TextStyle = MaterialTheme.typography.labelLarge,
+    tabContentDescriptions: List<String?> = emptyList()
 ) {
     if (labels.isEmpty()) return
 
@@ -267,6 +269,7 @@ fun LiquidTabBar(
                 itemSpacing = itemSpacing,
                 itemContentPadding = itemContentPadding,
                 textStyle = textStyle,
+                tabContentDescriptions = tabContentDescriptions,
                 interactive = true,
                 onSelect = onSelect,
                 onTabBoundsMeasured = { index, left, right ->
@@ -287,6 +290,7 @@ fun LiquidTabBar(
                 itemSpacing = itemSpacing,
                 itemContentPadding = itemContentPadding,
                 textStyle = textStyle,
+                tabContentDescriptions = emptyList(),
                 interactive = false,
                 onSelect = {},
                 onTabBoundsMeasured = { _, _, _ -> },
@@ -340,6 +344,7 @@ private fun LiquidTabContentRow(
     itemSpacing: Dp,
     itemContentPadding: PaddingValues,
     textStyle: TextStyle,
+    tabContentDescriptions: List<String?>,
     interactive: Boolean,
     onSelect: (Int) -> Unit,
     onTabBoundsMeasured: (index: Int, left: Float, right: Float) -> Unit,
@@ -352,6 +357,7 @@ private fun LiquidTabContentRow(
     ) {
         labels.forEachIndexed { index, label ->
             val isSelected = selectedIndex != null && index == selectedIndex
+            val customContentDesc = tabContentDescriptions.getOrNull(index)
             val itemModifier = Modifier
                 .then(if (equalWidth) Modifier.weight(1f) else Modifier)
                 .then(
@@ -363,8 +369,11 @@ private fun LiquidTabContentRow(
                                 onTabBoundsMeasured(index, left, right)
                             }
                             .then(
-                                if (useTabSemantics) {
-                                    Modifier.semantics { selected = isSelected }
+                                if (useTabSemantics || customContentDesc != null) {
+                                    Modifier.semantics {
+                                        if (useTabSemantics) selected = isSelected
+                                        if (customContentDesc != null) contentDescription = customContentDesc
+                                    }
                                 } else {
                                     Modifier
                                 }

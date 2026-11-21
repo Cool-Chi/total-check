@@ -82,6 +82,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -251,8 +252,8 @@ internal fun resolveSmartTime(state: SmartTimeInputState): Pair<Int, Int>? {
  * Designed to live directly inside [ScopedModalHost]'s single outer Surface:
  * - Block A: 3D Tactile Drum Wheel (00..23 / 00..59) + tap-to-4-digit keyboard input
  * - Block B: Cumulative relative quick-add chips (+15m / +1h / +4h / ↺ Now)
- * - Block C: 3-state LiquidTabBar (Weekdays / Weekends / Daily, tap active to clear) +
- *   staggered bulk-selection weekday circle row
+ * - Block C: 4-state LiquidTabBar (Weekdays / Weekends / Daily / Specific Date) +
+ *   staggered bulk-selection weekday circle row (mutually exclusive with Specific Date)
  * - Block D: Borderless single-line smart filter switch with 2.dp vertical Ripple Feedback
  * - Block E: Edit-only Delete Reminder pill button (no test notification button)
  */
@@ -281,9 +282,13 @@ internal fun ReminderConfigBody(
     onDirectInputFocusChanged: (Boolean) -> Unit,
     onDeleteExisting: () -> Unit,
     modifier: Modifier = Modifier,
-    isAutoRestoreMode: Boolean = false
+    isAutoRestoreMode: Boolean = false,
+    selectedTargetDateEpochDay: Long? = null,
+    onTargetDateEpochDayChange: (Long?) -> Unit = {},
+    onOpenDatePicker: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val isReducedMotion = LocalReducedMotion.current
@@ -558,7 +563,7 @@ internal fun ReminderConfigBody(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // ── Block C: Three-State LiquidTabBar + Staggered Weekday Circles ─────────────────
+        // ── Block C: Four-State LiquidTabBar (Weekdays / Weekends / Daily / Specific Date) ──
         val presetMasks = remember {
             listOf(
                 ReminderFormatter.WEEKDAYS_MASK,
@@ -566,30 +571,52 @@ internal fun ReminderConfigBody(
                 ReminderFormatter.DAILY_MASK
             )
         }
+        val normalizedMask = repeatMask and ReminderFormatter.DAILY_MASK
+        val effectiveTargetDate = if (normalizedMask == 0) selectedTargetDateEpochDay else null
+        val dateTabLabel = if (effectiveTargetDate != null) {
+            ReminderFormatter.formatDateTabLabel(effectiveTargetDate)
+        } else {
+            stringResource(R.string.reminder_tab_specific_date)
+        }
+        val dateTabContentDesc = if (effectiveTargetDate != null) {
+            val formattedFull = ReminderFormatter.formatDateWithWeekday(context, effectiveTargetDate)
+            stringResource(R.string.cd_reminder_specific_date_selected, formattedFull)
+        } else {
+            stringResource(R.string.cd_reminder_specific_date_tab)
+        }
         val presetLabels = listOf(
             stringResource(R.string.reminder_tab_weekdays),
             stringResource(R.string.reminder_tab_weekends),
             stringResource(R.string.reminder_tab_daily),
+            dateTabLabel,
         )
-        val normalizedMask = repeatMask and ReminderFormatter.DAILY_MASK
-        val selectedPresetIndex = when (normalizedMask) {
-            ReminderFormatter.WEEKDAYS_MASK -> 0
-            ReminderFormatter.WEEKENDS_MASK -> 1
-            ReminderFormatter.DAILY_MASK -> 2
+        val selectedPresetIndex = when {
+            effectiveTargetDate != null -> 3
+            normalizedMask == ReminderFormatter.WEEKDAYS_MASK -> 0
+            normalizedMask == ReminderFormatter.WEEKENDS_MASK -> 1
+            normalizedMask == ReminderFormatter.DAILY_MASK -> 2
             else -> null
         }
 
         LiquidTabBar(
             labels = presetLabels,
             selectedIndex = selectedPresetIndex,
+            itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            tabContentDescriptions = listOf(null, null, null, dateTabContentDesc),
             onSelect = { index ->
-                val tappedMask = presetMasks[index]
-                if (selectedPresetIndex == index) {
-                    onRepeatMaskChange(0)
+                if (index == 3) {
+                    commitBeforeQuickAction()
+                    onOpenDatePicker()
                 } else {
-                    onRepeatMaskChange(tappedMask)
-                    bulkPresetTriggeredAt = SystemClock.uptimeMillis()
-                    bulkPresetWaveKey++
+                    onTargetDateEpochDayChange(null)
+                    val tappedMask = presetMasks[index]
+                    if (selectedPresetIndex == index) {
+                        onRepeatMaskChange(0)
+                    } else {
+                        onRepeatMaskChange(tappedMask)
+                        bulkPresetTriggeredAt = SystemClock.uptimeMillis()
+                        bulkPresetWaveKey++
+                    }
                 }
             },
             modifier = Modifier
@@ -627,6 +654,7 @@ internal fun ReminderConfigBody(
                     waveKey = bulkPresetWaveKey,
                     waveTriggeredAtMs = bulkPresetTriggeredAt,
                     onClick = {
+                        onTargetDateEpochDayChange(null)
                         val nextMask = if (isDaySelected) {
                             normalizedMask and bit.inv()
                         } else {

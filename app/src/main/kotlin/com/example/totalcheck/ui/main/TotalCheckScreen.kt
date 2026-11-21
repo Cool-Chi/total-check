@@ -1294,7 +1294,7 @@ fun TotalCheckScreen(
                             }
                         }
                     },
-                    onSaveReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked, scheduleKind ->
+                    onSaveReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked, scheduleKind, targetDateEpochDay ->
                         closeModal(restoreFocus = true)
                         viewModel.saveReminder(
                             checklistId = checklistId,
@@ -1304,19 +1304,21 @@ fun TotalCheckScreen(
                             repeatDaysBitmask = repeatDaysBitmask,
                             onlyIfUnchecked = onlyIfUnchecked,
                             scheduleKind = scheduleKind,
-                        ) { saved ->
+                            targetDateEpochDay = targetDateEpochDay,
+                        ) { saved, wasRolledOverToTomorrow ->
                             scope.launch {
                                 snackbarHostState.currentSnackbarData?.dismiss()
                                 val summaryText = ReminderFormatter.formatSavedSummary(
                                     context = context,
                                     hour = saved.hour,
                                     minute = saved.minute,
-                                    repeatDaysBitmask = saved.repeatDaysBitmask
+                                    repeatDaysBitmask = saved.repeatDaysBitmask,
+                                    targetDateEpochDay = saved.targetDateEpochDay
                                 )
-                                val messageRes = if (saved.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
-                                    R.string.snackbar_auto_restore_saved
-                                } else {
-                                    R.string.snackbar_reminder_saved
+                                val messageRes = when {
+                                    wasRolledOverToTomorrow -> R.string.snackbar_reminder_date_rolled_tomorrow
+                                    saved.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE -> R.string.snackbar_auto_restore_saved
+                                    else -> R.string.snackbar_reminder_saved
                                 }
                                 snackbarHostState.showSnackbar(
                                     message = context.getString(messageRes, summaryText),

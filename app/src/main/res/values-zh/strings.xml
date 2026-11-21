@@ -127,6 +127,11 @@
     <string name="reminder_tab_weekdays">平日</string>
     <string name="reminder_tab_weekends">假日</string>
     <string name="reminder_tab_daily">每天</string>
+    <string name="reminder_tab_specific_date">日期</string>
+    <string name="cd_reminder_specific_date_tab">指定日期</string>
+    <string name="cd_reminder_specific_date_selected">指定日期：%1$s，點擊重新選擇</string>
+    <string name="dialog_date_picker_title">選擇提醒日期</string>
+    <string name="action_confirm_date">確認日期</string>
     <string name="reminder_day_mon">一</string>
     <string name="reminder_day_tue">二</string>
     <string name="reminder_day_wed">三</string>
@@ -140,6 +145,7 @@
     <string name="action_delete_reminder">刪除提醒</string>
     <string name="action_save_reminder">儲存提醒</string>
     <string name="snackbar_reminder_saved">已設定提醒：%1$s</string>
+    <string name="snackbar_reminder_date_rolled_tomorrow">所選時間已過，已自動順延至明天 %1$s</string>
     <string name="snackbar_quick_reminder_15m_set">已設定 15 分鐘後提醒（%1$s）</string>
     <string name="snackbar_reminder_skipped_once">已略過本次提醒，下次：%1$s</string>
     <string name="snackbar_reminder_cancelled">已取消提醒</string>
