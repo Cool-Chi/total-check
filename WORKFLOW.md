@@ -63,29 +63,39 @@
 2. **啟動專用 Edge（開啟 CDP `9222` 埠）**：
    - 以 `--remote-debugging-port=9222` 啟動 Microsoft Edge 並停留在目標 AI Studio App 分頁（`https://aistudio.google.com/apps/...`）。
 
-### 4.2 標準跨平台協作步驟
+### 4.2 標準跨平台協作步驟（`aistudio-plan-relay` 四階段中繼模式 — Opt-in Only）
+> **按需啟用**：僅在使用者明確呼叫 `aistudio-plan-relay` Skill 或要求透過 AI Studio 中繼規劃／實作時啟用（日常本地開發絕不自動觸發）。若本地 `app/` 曾手動修改過，開工前須先提醒使用者確認 `aistudio/main` 基底是否已與本地對齊。
+
 1. **（首次或介面改版時）檢視並校準 AI Studio DOM Selectors**：
    ```powershell
    python scripts/aistudio_bridge.py --inspect
    ```
-   - 僅印出頁面上可見之 `textarea`、`[contenteditable="true"]` 與 `button` 屬性及頂部常數區 Selector 命中結果。
-2. **撰寫單次任務 Prompt 並透過 CDP 送出執行**：
-   - 將單次任務指令寫入 `.bridge_tmp/prompt.md`（`.bridge_tmp/` 已列入 `.gitignore` 不入庫）。
-   - 執行代操腳本自動填入對話框、送出、輪詢等待生成完成（停止鈕消失且連續 3 秒無變化）並觸發 GitHub Sync / Push（若需驗證或填寫 Commit 訊息，腳本會自動暫停等待人工於 Edge 完成 Push 後按 Enter 繼續）：
+   - 僅印出頁面上可見之 `textarea`、`[contenteditable="true"]` 與 `button` 屬性及頂部常數區（輸入框、送出鈕、GitHub 同步鈕、`button.mode-selector-button` 模式選單）命中結果。
+2. **Stage 1 & 2 — Plan 模式委派與中繼問答（`--mode plan --no-sync`）**：
+   - 將需求結合 `HANDOFF.md` / `docs/COMPONENTS.md` 正式名稱寫入 `.bridge_tmp/prompt.md`（`.bridge_tmp/` 已列入 `.gitignore` 不入庫），切換至 `plan` 模式送出並將完整未截斷回覆落地至 `.bridge_tmp/last_reply.md`（終端機僅印出前後 200 字精簡預覽）：
      ```powershell
-     python scripts/aistudio_bridge.py --prompt-file .bridge_tmp/prompt.md
+     python scripts/aistudio_bridge.py --mode plan --no-sync --prompt-file .bridge_tmp/prompt.md --output-file .bridge_tmp/last_reply.md
      ```
-3. **從 `aistudio/main` 執行無關歷史白名單安全回流**：
-   - 一般程式碼與文件回流（僅拉取 `app/src/`、`docs/`、`SPEC.md`、`Milestone.md` 中狀態為 `A` 或 `M` 的檔案，自動攔截 `package.json`、`index.html`、`metadata.json` 等沙盒雜訊，且絕不自動刪除 `D` 狀態檔案）：
+   - 讀取 `.bridge_tmp/last_reply.md` 將 AI Studio 的計畫與澄清問題呈現給使用者；使用者於聊天室回答或修正後寫入 `.bridge_tmp/reply.md`，再次以 `--mode plan --no-sync` 送出，循環直到使用者明確下達「同意計畫，開始實作」。
+3. **Stage 3 — Default 模式實作與觸發 GitHub Push（`--mode default --no-wait-push`）**：
+   - 切換至 `default` 實作模式送出核准指令（首幀競態防線確認生成啟動後，等待停止鈕消失且連續 `7.0` 秒無變化），並自動觸發 GitHub Sync 按鈕（非互動終端機或 `--no-wait-push` 下回傳 Exit Code `10` 不阻塞）：
+     ```powershell
+     python scripts/aistudio_bridge.py --mode default --no-wait-push --prompt-file .bridge_tmp/exec.md --output-file .bridge_tmp/last_reply.md
+     ```
+   - 若需單獨重觸發同步按鈕而不重送 Prompt，可執行：
+     ```powershell
+     python scripts/aistudio_bridge.py --sync-only --no-wait-push
+     ```
+4. **Stage 4 — 從 `aistudio/main` 執行無關歷史白名單安全回流與本地收斂**：
+   - 使用者於 Edge 確認完成 Push 後，執行白名單回流（預設於本地髒工作區時拒絕執行以保護未提交修改，僅拉取 `app/src/`、`docs/`、`SPEC.md`、`Milestone.md`、`HANDOFF.md` 中狀態為 `A` 或 `M` 的檔案並透過 `git restore --source="aistudio/main" --worktree` 更新工作區，不自動 Stage、不自動刪除 `D` 狀態檔案）：
      ```powershell
      powershell -ExecutionPolicy Bypass -File scripts/sync_from_aistudio.ps1
      ```
-   - 若該次任務明確包含 Gradle 依賴或設定變更，才額外加上 `-IncludeGradle`（開放 `app/build.gradle.kts` 與 `gradle/libs.versions.toml`；`keystore.properties`、`local.properties` 與 `.git/` 永遠硬性封鎖）：
+   - 若該次任務明確包含 Gradle 依賴或設定變更，才額外加上 `-IncludeGradle`（開放 `app/build.gradle.kts` 與 `gradle/libs.versions.toml`；若需覆寫本地未提交變更才加 `-Force`；`keystore.properties`、`local.properties` 與 `.git/` 永遠硬性封鎖）：
      ```powershell
      powershell -ExecutionPolicy Bypass -File scripts/sync_from_aistudio.ps1 -IncludeGradle
      ```
-4. **本地編譯驗證與版控提交**：
-   - 回流後檢視 `git status -s` 與 `git diff --stat`，於本地執行 `.\gradlew :app:compileDebugKotlin` 或 `.\gradlew :app:installDebug` 驗收，通過後依 `/git-workflow-and-versioning` 進行原子 Commit 與 Tag。
+   - 回流後檢視 `git status -s` 與 `git diff --stat`，於本地執行 `.\gradlew :app:installDebug` + `adb shell am start`（或 `:app:compileDebugKotlin`）驗收，通過後依 `/git-workflow-and-versioning` 進行原子 Commit 與 Tag。
 
 ---
 

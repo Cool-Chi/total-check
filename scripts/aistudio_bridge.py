@@ -6,13 +6,14 @@ TotalCheck — Microsoft Edge CDP 橋接與 Google AI Studio 極簡代操腳本 
 用途：
   透過 Playwright `connect_over_cdp("http://127.0.0.1:9222")` 接管本機已開啟之 Microsoft Edge，
   在不擷取螢幕截圖、不傾印完整 DOM 樹的前提下，以極低 Token 消耗完成：
-    1. `--inspect`：列印當前 AI Studio 頁面上所有可見之 `textarea`、`[contenteditable="true"]` 與 `button`。
-    2. `--prompt-file <path>`：讀取本地 Prompt 檔案注入對話框送出、輪詢等待生成完畢並印出最後回覆摘要、
-       嘗試觸發 GitHub Sync / Push（若無法定位或需互動確認則切換為 `input(...)` 人工介入通道）。
+    1. `--inspect`：列印當前 AI Studio 頁面上所有可見之 `textarea`、`[contenteditable="true"]` 與 `button`，並驗證 Selector 校準狀態。
+    2. `--mode <plan|default>`：送出 Prompt 前自動檢查並切換 AI Studio 對話模式（具備 `aria-checked` / 文字雙重防反切保護）。
+    3. `--prompt-file <path>`：讀取本地 Prompt 檔案注入對話框送出、消除首幀競態並輪詢等待生成完畢。
+    4. `--output-file <path>`：將完整未截斷之模型回覆以 UTF-8 寫入指定檔案，終端機僅印出精簡摘要與前後各 200 字預覽。
+    5. `--no-sync` / `--sync-only` / `--no-wait-push`：支援純問答不觸發同步、獨立觸發 GitHub Sync，以及非互動終端機零阻塞退出（Exit Code 10）。
 """
 
 import argparse
-import os
 import sys
 import time
 from pathlib import Path
@@ -27,12 +28,12 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # ============================================================================
-# 頂部常數區：AI Studio DOM Selectors（可依 `--inspect` 實際輸出校準）
+# 頂部常數區：AI Studio DOM Selectors（已依 AI Studio Apps Assistant 實測校準）
 # ============================================================================
 CDP_DEFAULT_ENDPOINT = "http://127.0.0.1:9222"
 TARGET_URL_SUBSTRING = "aistudio.google.com"
 
-# 1. 對話輸入框候選 Selectors（已依 AI Studio Apps Assistant 實測校準，排除 Monaco Editor `.inputarea`）
+# 1. 對話輸入框候選 Selectors（排除 Monaco Editor `.inputarea`）
 PROMPT_INPUT_SELECTORS = [
     "textarea[placeholder*='Make changes' i]",
     "textarea[placeholder*='ask for anything' i]",
@@ -44,7 +45,7 @@ PROMPT_INPUT_SELECTORS = [
     "[contenteditable='true'][role='textbox']",
 ]
 
-# 2. 送出按鈕候選 Selectors（已依實測 `button.send-button[aria-label='Send']` 校準）
+# 2. 送出按鈕候選 Selectors（實測為 `button.send-button[aria-label='Send']`）
 SEND_BUTTON_SELECTORS = [
     "button.send-button[aria-label='Send']",
     "button.send-button",
@@ -64,7 +65,7 @@ STOP_GENERATION_SELECTORS = [
     "ms-run-button button.stop",
 ]
 
-# 4. 模型回覆訊息區塊候選 Selectors（用於擷取最後一段回覆摘要）
+# 4. 模型回覆訊息區塊候選 Selectors（用於擷取最後一段回覆）
 RESPONSE_TURN_SELECTORS = [
     "ms-chat-turn",
     "[data-turn-role='model']",
@@ -74,7 +75,7 @@ RESPONSE_TURN_SELECTORS = [
     "article",
 ]
 
-# 5. GitHub Sync / Push 相關按鈕候選 Selectors（已依實測 `button.github-sync-button` 校準）
+# 5. GitHub Sync / Push 相關按鈕候選 Selectors（實測為 `button.github-sync-button`）
 GITHUB_SYNC_BUTTON_SELECTORS = [
     "button.github-sync-button",
     "button[aria-label*='GitHub' i]",
@@ -85,6 +86,28 @@ GITHUB_SYNC_BUTTON_SELECTORS = [
     "button:has-text('Sync')",
     "button:has-text('Commit')",
 ]
+
+# 6. Plan / Default 模式切換觸發鈕與選單項目 Selectors（實測為 `button.mode-selector-button` + `button.mode-menu-item[role='menuitemradio']`）
+MODE_SELECTOR_TRIGGER_SELECTORS = [
+    "button.mode-selector-button",
+    "button.mat-mdc-menu-trigger:has-text('Default')",
+    "button.mat-mdc-menu-trigger:has-text('Plan')",
+]
+
+MODE_MENU_ITEM_SELECTORS = {
+    "plan": [
+        "button.mode-menu-item[role='menuitemradio']:has-text('Plan mode')",
+        "[role='menuitemradio']:has-text('Plan mode')",
+        ".mat-mdc-menu-item:has-text('Plan mode')",
+        "button.mode-menu-item:has-text('Plan')",
+    ],
+    "default": [
+        "button.mode-menu-item[role='menuitemradio']:has-text('Default mode')",
+        "[role='menuitemradio']:has-text('Default mode')",
+        ".mat-mdc-menu-item:has-text('Default mode')",
+        "button.mode-menu-item:has-text('Default')",
+    ],
+}
 
 # 生成穩定判定參數
 POLL_INTERVAL_SEC = 1.0
@@ -101,6 +124,104 @@ def find_aistudio_page(browser: Browser) -> Optional[Page]:
             if TARGET_URL_SUBSTRING in (page.url or ""):
                 return page
     return None
+
+
+def locate_first_visible(page: Page, selectors: list[str]):
+    """依序嘗試候選 Selector，回傳第一個可見之 Locator 與命中的 Selector 字串。"""
+    for sel in selectors:
+        try:
+            loc = page.locator(sel)
+            count = loc.count()
+            for idx in range(count):
+                candidate = loc.nth(idx)
+                if candidate.is_visible():
+                    return candidate, sel
+        except Exception:
+            continue
+    return None, None
+
+
+def detect_trigger_mode_label(trigger_loc) -> Optional[str]:
+    """從 `button.mode-selector-button` 的文字解析當前模式 ('plan' | 'default' | None)。"""
+    try:
+        raw_text = (trigger_loc.inner_text() or "").strip().lower()
+    except Exception:
+        return None
+    first_token = raw_text.split()[0] if raw_text else ""
+    if first_token == "plan" or ("plan" in raw_text and "default" not in raw_text):
+        return "plan"
+    if first_token == "default" or ("default" in raw_text and "plan" not in raw_text):
+        return "default"
+    return None
+
+
+def ensure_chat_mode(page: Page, target_mode: str) -> None:
+    """
+    在送出 Prompt 前檢查並切換至目標模式 ('plan' 或 'default')。
+    具備防反切保護：
+      1. 先讀取 `button.mode-selector-button` 當前顯示文字，若已處於目標模式則直接返回不點擊。
+      2. 點開下拉選單後再檢查目標 `menuitemradio` 的 `aria-checked` 與 `selected` class，
+         若已為選中狀態則按 Escape 關閉選單，絕不重複點擊導致反切。
+    """
+    normalized_target = target_mode.strip().lower()
+    if normalized_target not in ("plan", "default"):
+        print(f"[Bridge] 警告：未知的目標模式 {target_mode!r}，略過模式切換。")
+        return
+
+    trigger_loc, matched_trigger_sel = locate_first_visible(
+        page, MODE_SELECTOR_TRIGGER_SELECTORS
+    )
+    if trigger_loc is None:
+        print(
+            f"[Bridge] 警告：找不到模式切換按鈕 (MODE_SELECTOR_TRIGGER_SELECTORS)，維持當前模式繼續執行。"
+        )
+        return
+
+    current_mode = detect_trigger_mode_label(trigger_loc)
+    if current_mode == normalized_target:
+        print(
+            f"[Bridge] 當前已處於 '{normalized_target}' 模式 ({matched_trigger_sel})，無須切換。"
+        )
+        return
+
+    print(
+        f"[Bridge] 準備將模式由 {current_mode or '未知'!r} 切換至 {normalized_target!r}..."
+    )
+    try:
+        trigger_loc.click(timeout=3000)
+        page.wait_for_timeout(350)
+
+        item_selectors = MODE_MENU_ITEM_SELECTORS[normalized_target]
+        menu_item_loc, matched_item_sel = locate_first_visible(page, item_selectors)
+        if menu_item_loc is None:
+            print(
+                f"[Bridge] 警告：下拉選單展開後找不到 '{normalized_target}' 選項，按 Escape 關閉選單並繼續執行。"
+            )
+            page.keyboard.press("Escape")
+            return
+
+        aria_checked = (menu_item_loc.get_attribute("aria-checked") or "").lower()
+        class_attr = (menu_item_loc.get_attribute("class") or "").lower()
+        if aria_checked == "true" or "selected" in class_attr.split():
+            print(
+                f"[Bridge] 選單項目 ({matched_item_sel}) aria-checked 已為 true，按 Escape 關閉選單避免反切。"
+            )
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(200)
+            return
+
+        menu_item_loc.click(timeout=3000)
+        page.wait_for_timeout(300)
+        after_mode = detect_trigger_mode_label(trigger_loc)
+        print(
+            f"[Bridge] 已點擊切換至 '{normalized_target}' 模式 ({matched_item_sel})，按鈕目前顯示狀態: {after_mode!r}。"
+        )
+    except Exception as exc:
+        print(f"[Bridge] 警告：切換模式時發生例外 ({exc})，嘗試關閉選單並繼續執行。")
+        try:
+            page.keyboard.press("Escape")
+        except Exception:
+            pass
 
 
 def inspect_page(page: Page) -> None:
@@ -169,26 +290,14 @@ def inspect_page(page: Page) -> None:
     _, hit_input = locate_first_visible(page, PROMPT_INPUT_SELECTORS)
     _, hit_send = locate_first_visible(page, SEND_BUTTON_SELECTORS)
     _, hit_sync = locate_first_visible(page, GITHUB_SYNC_BUTTON_SELECTORS)
+    mode_loc, hit_mode = locate_first_visible(page, MODE_SELECTOR_TRIGGER_SELECTORS)
+    current_mode = detect_trigger_mode_label(mode_loc) if mode_loc is not None else None
     print("[Selector 校準匹配驗證]")
-    print(f"  - PROMPT_INPUT_SELECTORS 命中 : {hit_input!r}")
-    print(f"  - SEND_BUTTON_SELECTORS  命中 : {hit_send!r}")
-    print(f"  - GITHUB_SYNC_SELECTORS  命中 : {hit_sync!r}")
+    print(f"  - PROMPT_INPUT_SELECTORS          命中 : {hit_input!r}")
+    print(f"  - SEND_BUTTON_SELECTORS           命中 : {hit_send!r}")
+    print(f"  - GITHUB_SYNC_SELECTORS           命中 : {hit_sync!r}")
+    print(f"  - MODE_SELECTOR_TRIGGER_SELECTORS 命中 : {hit_mode!r} (當前模式: {current_mode!r})")
     print("=" * 78)
-
-
-def locate_first_visible(page: Page, selectors: list[str]):
-    """依序嘗試候選 Selector，回傳第一個可見之 Locator 與命中的 Selector 字串。"""
-    for sel in selectors:
-        try:
-            loc = page.locator(sel)
-            count = loc.count()
-            for idx in range(count):
-                candidate = loc.nth(idx)
-                if candidate.is_visible():
-                    return candidate, sel
-        except Exception:
-            continue
-    return None, None
 
 
 def is_stop_button_visible(page: Page) -> bool:
@@ -198,7 +307,7 @@ def is_stop_button_visible(page: Page) -> bool:
 
 
 def extract_latest_response_snapshot(page: Page) -> str:
-    """擷取頁面上最後一段對話／模型回覆純文字（供穩定度比對與最終摘要輸出）。"""
+    """擷取頁面上最後一段對話／模型回覆純文字（供穩定度比對與最終回覆輸出）。"""
     for sel in RESPONSE_TURN_SELECTORS:
         try:
             loc = page.locator(sel)
@@ -216,8 +325,16 @@ def extract_latest_response_snapshot(page: Page) -> str:
         return ""
 
 
-def send_prompt_and_wait(page: Page, prompt_text: str) -> None:
-    """注入 Prompt 並送出，先確認生成啟動（消除送出首幀競態），再輪詢直到停止按鈕消失且畫面內容連續 7 秒無變化。"""
+def send_prompt_and_wait(
+    page: Page,
+    prompt_text: str,
+    output_file: Optional[str] = None,
+) -> str:
+    """
+    注入 Prompt 並送出，先確認生成啟動（消除送出首幀競態），
+    再輪詢直到停止按鈕消失且畫面內容連續 7 秒無變化。
+    若有指定 `output_file`，將完整未截斷之 `last_snapshot` 以 UTF-8 寫入檔案，終端機僅印出精簡預覽。
+    """
     pre_send_snapshot = extract_latest_response_snapshot(page)
 
     input_loc, matched_input_sel = locate_first_visible(page, PROMPT_INPUT_SELECTORS)
@@ -258,9 +375,11 @@ def send_prompt_and_wait(page: Page, prompt_text: str) -> None:
     generation_started = False
     last_snapshot = pre_send_snapshot
     stable_since = time.time()
+    total_elapsed = 0.0
 
     while True:
         elapsed = time.time() - start_ts
+        total_elapsed = elapsed
         if elapsed > MAX_WAIT_GENERATION_SEC:
             print("[Bridge] 警告：等待生成逾時 (超過 600 秒)，停止輪詢。")
             break
@@ -291,15 +410,35 @@ def send_prompt_and_wait(page: Page, prompt_text: str) -> None:
 
         time.sleep(POLL_INTERVAL_SEC)
 
-    print("\n" + "=" * 78)
-    print("[AI Studio 最後回覆純文字摘要]")
-    print("-" * 78)
-    summary = last_snapshot.strip()
-    if len(summary) > 1200:
-        print(summary[:600] + "\n...\n" + summary[-600:])
+    full_reply = last_snapshot.strip()
+
+    if output_file:
+        out_path = Path(output_file)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(full_reply, encoding="utf-8")
+        char_count = len(full_reply)
+        print("\n" + "=" * 78)
+        print(
+            f"[AI Studio 回覆已完整落地] 耗時: {total_elapsed:.1f}s | 總字數: {char_count} 字 | 路徑: {out_path}"
+        )
+        print("-" * 78)
+        if char_count > 400:
+            preview = full_reply[:200] + "\n...\n" + full_reply[-200:]
+        else:
+            preview = full_reply or "(無可擷取之文字回覆)"
+        print(preview)
+        print("=" * 78 + "\n")
     else:
-        print(summary or "(無可擷取之文字回覆)")
-    print("=" * 78 + "\n")
+        print("\n" + "=" * 78)
+        print("[AI Studio 最後回覆純文字摘要]")
+        print("-" * 78)
+        if len(full_reply) > 1200:
+            print(full_reply[:600] + "\n...\n" + full_reply[-600:])
+        else:
+            print(full_reply or "(無可擷取之文字回覆)")
+        print("=" * 78 + "\n")
+
+    return full_reply
 
 
 def wait_for_manual_push_or_exit(no_wait_push: bool) -> int:
@@ -358,10 +497,32 @@ def main() -> int:
         help="列印當前 AI Studio 分頁上所有可見之 textarea、[contenteditable] 與 button 屬性",
     )
     parser.add_argument(
+        "--mode",
+        choices=["plan", "default"],
+        default=None,
+        help="於送出 Prompt 前自動檢查並切換 AI Studio 對話模式 (plan 或 default，具防反切保護)",
+    )
+    parser.add_argument(
         "--prompt-file",
         type=str,
         default=None,
         help="讀取指定路徑之 Prompt 文字檔並送入 AI Studio 執行",
+    )
+    parser.add_argument(
+        "--output-file",
+        type=str,
+        default=None,
+        help="將最後擷取到的完整未截斷模型回覆以 UTF-8 寫入指定檔案（自動建立父目錄）",
+    )
+    parser.add_argument(
+        "--no-sync",
+        action="store_true",
+        help="純對話／Plan 模式專用：送出 Prompt 並等待生成完畢後跳過 GitHub Sync，直接以 Exit Code 0 結束",
+    )
+    parser.add_argument(
+        "--sync-only",
+        action="store_true",
+        help="不送出 Prompt，直接連線至 AI Studio 分頁觸發 GitHub Sync / Push",
     )
     parser.add_argument(
         "--no-wait-push",
@@ -370,7 +531,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if not args.inspect and not args.prompt_file:
+    if not args.inspect and not args.prompt_file and not args.sync_only and not args.mode:
         parser.print_help()
         return 1
 
@@ -396,6 +557,9 @@ def main() -> int:
         if args.inspect:
             inspect_page(page)
 
+        if args.mode:
+            ensure_chat_mode(page, args.mode)
+
         if args.prompt_file:
             prompt_path = Path(args.prompt_file)
             if not prompt_path.is_file():
@@ -405,7 +569,20 @@ def main() -> int:
             if not prompt_text:
                 print(f"[錯誤] Prompt 檔案內容為空: {prompt_path}", file=sys.stderr)
                 return 5
-            send_prompt_and_wait(page, prompt_text)
+            send_prompt_and_wait(
+                page,
+                prompt_text,
+                output_file=args.output_file,
+            )
+            if args.no_sync:
+                print("[Bridge] 已指定 --no-sync，跳過 GitHub Sync 觸發（Exit Code: 0）。")
+                return 0
+            return trigger_github_sync_or_manual_fallback(
+                page,
+                no_wait_push=args.no_wait_push,
+            )
+
+        if args.sync_only:
             return trigger_github_sync_or_manual_fallback(
                 page,
                 no_wait_push=args.no_wait_push,
