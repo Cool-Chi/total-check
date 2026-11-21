@@ -1,11 +1,11 @@
 package com.example.totalcheck.ui.main
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bolt as OutlinedBolt
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Build as OutlinedBuild
-import androidx.compose.material.icons.outlined.Flight as OutlinedFlight
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder as OutlinedFolder
 import androidx.compose.material.icons.outlined.Home as OutlinedHome
+import androidx.compose.material.icons.outlined.Lightbulb as OutlinedLightbulb
 import androidx.compose.material.icons.outlined.LocalOffer as OutlinedLocalOffer
 import androidx.compose.material.icons.outlined.Luggage as OutlinedLuggage
 import androidx.compose.material.icons.outlined.MedicalServices as OutlinedMedicalServices
@@ -13,12 +13,12 @@ import androidx.compose.material.icons.outlined.OutlinedFlag
 import androidx.compose.material.icons.outlined.ShoppingCart as OutlinedShoppingCart
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.WorkOutline
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.MedicalServices
@@ -70,6 +70,7 @@ object TagCatalog {
         )
     )
 
+    // 精選 12 組實心（全域標籤）與空心（清單標籤）輪廓差異鮮明之圖示
     val PRESET_ICONS: List<TagIconOption> = listOf(
         TagIconOption(
             key = "star",
@@ -77,9 +78,9 @@ object TagCatalog {
             outlinedIcon = Icons.Outlined.StarOutline
         ),
         TagIconOption(
-            key = "bolt",
-            solidIcon = Icons.Rounded.Bolt,
-            outlinedIcon = Icons.Outlined.OutlinedBolt
+            key = "favorite",
+            solidIcon = Icons.Rounded.Favorite,
+            outlinedIcon = Icons.Outlined.FavoriteBorder
         ),
         TagIconOption(
             key = "bookmark",
@@ -117,9 +118,9 @@ object TagCatalog {
             outlinedIcon = Icons.Outlined.OutlinedMedicalServices
         ),
         TagIconOption(
-            key = "build",
-            solidIcon = Icons.Rounded.Build,
-            outlinedIcon = Icons.Outlined.OutlinedBuild
+            key = "lightbulb",
+            solidIcon = Icons.Rounded.Lightbulb,
+            outlinedIcon = Icons.Outlined.OutlinedLightbulb
         ),
         TagIconOption(
             key = "luggage",
@@ -127,17 +128,25 @@ object TagCatalog {
             outlinedIcon = Icons.Outlined.OutlinedLuggage
         ),
         TagIconOption(
-            key = "flight",
-            solidIcon = Icons.Rounded.Flight,
-            outlinedIcon = Icons.Outlined.OutlinedFlight
+            key = "folder",
+            solidIcon = Icons.Rounded.Folder,
+            outlinedIcon = Icons.Outlined.OutlinedFolder
         )
+    )
+
+    // 舊版已移除之實空同形圖示鍵值相容映射，避免既有資料失去辨識度
+    private val LEGACY_ICON_KEY_FALLBACK: Map<String, String> = mapOf(
+        "bolt" to "star",
+        "flight" to "luggage",
+        "build" to "folder"
     )
 
     fun resolveTagIcon(
         iconKey: String,
         scope: TagScope = TagScope.GLOBAL
     ): ImageVector {
-        val option = PRESET_ICONS.firstOrNull { it.key == iconKey }
+        val normalizedKey = LEGACY_ICON_KEY_FALLBACK[iconKey] ?: iconKey
+        val option = PRESET_ICONS.firstOrNull { it.key == normalizedKey }
         return if (option != null) {
             option.iconFor(scope)
         } else if (scope == TagScope.CHECKLIST) {

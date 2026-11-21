@@ -108,12 +108,14 @@ fun rememberReducedMotion(): Boolean {
 @Composable
 fun RadialThemeTransitionContainer(
     onToggleTheme: () -> Unit,
+    onToggleDynamicColor: () -> Unit = {},
     modifier: Modifier = Modifier,
     durationMillis: Int = 400,
     fromClick: Boolean = true,
     fade: Boolean = true,
     content: @Composable (
         triggerTransition: (originInRoot: Offset) -> Unit,
+        triggerDynamicColorTransition: (originInRoot: Offset) -> Unit,
         onPreCapture: () -> Unit,
         onCancelPreCapture: () -> Unit,
         isTransitioning: Boolean
@@ -126,6 +128,7 @@ fun RadialThemeTransitionContainer(
     val isReducedMotion = rememberReducedMotion()
 
     val currentOnToggleTheme by rememberUpdatedState(onToggleTheme)
+    val currentOnToggleDynamicColor by rememberUpdatedState(onToggleDynamicColor)
     val currentReducedMotion by rememberUpdatedState(isReducedMotion)
     val currentDurationMillis by rememberUpdatedState(durationMillis)
     val currentFromClick by rememberUpdatedState(fromClick)
@@ -226,14 +229,15 @@ fun RadialThemeTransitionContainer(
 
     fun startWaveWithSnapshot(
         capturedBitmap: ImageBitmap,
-        clickOrigin: Offset
+        clickOrigin: Offset,
+        commitMutation: () -> Unit
     ) {
         isPreCapturing = false
         val w = containerSize.width.toFloat()
         val h = containerSize.height.toFloat()
         if (w <= 0f || h <= 0f) {
             committedThemeEpoch++
-            currentOnToggleTheme()
+            commitMutation()
             return
         }
 
@@ -270,7 +274,7 @@ fun RadialThemeTransitionContainer(
 
         // Commit the new theme synchronously right after locking the old snapshot
         committedThemeEpoch++
-        currentOnToggleTheme()
+        commitMutation()
 
         newWave.job = scope.launch {
             try {
@@ -311,7 +315,10 @@ fun RadialThemeTransitionContainer(
         }
     }
 
-    val triggerTransition: (Offset) -> Unit = { clickOrigin ->
+    fun triggerWithMutation(
+        clickOrigin: Offset,
+        commitMutation: () -> Unit
+    ) {
         val w = containerSize.width.toFloat()
         val h = containerSize.height.toFloat()
 
@@ -319,11 +326,11 @@ fun RadialThemeTransitionContainer(
             clearAllWavesAndSnapshots()
             scope.launch { fallbackAlpha.snapTo(1f) }
             committedThemeEpoch++
-            currentOnToggleTheme()
+            commitMutation()
         } else if (w <= 0f || h <= 0f) {
             clearAllWavesAndSnapshots()
             committedThemeEpoch++
-            currentOnToggleTheme()
+            commitMutation()
             if (currentFade) {
                 scope.launch {
                     fallbackAlpha.snapTo(0.55f)
@@ -351,7 +358,7 @@ fun RadialThemeTransitionContainer(
             }
 
             if (fastBitmap != null) {
-                startWaveWithSnapshot(fastBitmap, clickOrigin)
+                startWaveWithSnapshot(fastBitmap, clickOrigin, commitMutation)
             } else {
                 scope.launch {
                     triggerMutex.withLock {
@@ -372,11 +379,19 @@ fun RadialThemeTransitionContainer(
                             recordScaledSnapshot()
                             snapshotLayer.toImageBitmap()
                         }
-                        startWaveWithSnapshot(bitmap, clickOrigin)
+                        startWaveWithSnapshot(bitmap, clickOrigin, commitMutation)
                     }
                 }
             }
         }
+    }
+
+    val triggerTransition: (Offset) -> Unit = { clickOrigin ->
+        triggerWithMutation(clickOrigin) { currentOnToggleTheme() }
+    }
+
+    val triggerDynamicColorTransition: (Offset) -> Unit = { clickOrigin ->
+        triggerWithMutation(clickOrigin) { currentOnToggleDynamicColor() }
     }
 
     Box(
@@ -414,7 +429,13 @@ fun RadialThemeTransitionContainer(
                         }
                     }
             ) {
-                content(triggerTransition, onPreCapture, onCancelPreCapture, isTransitioning)
+                content(
+                    triggerTransition,
+                    triggerDynamicColorTransition,
+                    onPreCapture,
+                    onCancelPreCapture,
+                    isTransitioning
+                )
             }
         }
 

@@ -1,5 +1,6 @@
 package com.example.totalcheck
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -8,9 +9,14 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.ui.main.MainViewModel
 import com.example.totalcheck.ui.main.TotalCheckScreen
 import com.example.totalcheck.ui.theme.RadialThemeTransitionContainer
@@ -20,44 +26,60 @@ class MainActivity : ComponentActivity() {
 
     private val mainViewModel: MainViewModel by viewModels()
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleWidgetIntent(intent)
         setContent {
             val themeConfig by mainViewModel.themeConfig.collectAsStateWithLifecycle()
+            val appLanguage by mainViewModel.appLanguage.collectAsStateWithLifecycle()
             val currentTheme = themeConfig ?: return@setContent
 
-            TotalCheckTheme(
-                darkTheme = currentTheme.isDarkMode,
-                dynamicColor = currentTheme.useDynamicColor
+            val localizedContext = remember(this, appLanguage) {
+                AppLanguageManager.createLocalizedActivityContext(this, appLanguage)
+            }
+
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration
             ) {
-                RadialThemeTransitionContainer(
-                    onToggleTheme = { mainViewModel.toggleDarkMode() }
-                ) { triggerTransition, onPreCapture, onCancelPreCapture, isTransitioning ->
-                    LaunchedEffect(currentTheme.isDarkMode, isTransitioning) {
-                        if (!isTransitioning) {
-                            enableEdgeToEdge(
-                                statusBarStyle = if (currentTheme.isDarkMode) {
-                                    SystemBarStyle.dark(Color.TRANSPARENT)
-                                } else {
-                                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                                },
-                                navigationBarStyle = if (currentTheme.isDarkMode) {
-                                    SystemBarStyle.dark(Color.TRANSPARENT)
-                                } else {
-                                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                                }
-                            )
+                TotalCheckTheme(
+                    darkTheme = currentTheme.isDarkMode,
+                    dynamicColor = currentTheme.useDynamicColor
+                ) {
+                    RadialThemeTransitionContainer(
+                        onToggleTheme = { mainViewModel.toggleDarkMode() },
+                        onToggleDynamicColor = { mainViewModel.toggleDynamicColor() }
+                    ) { triggerTransition, triggerDynamicColorTransition, onPreCapture, onCancelPreCapture, isTransitioning ->
+                        LaunchedEffect(currentTheme.isDarkMode, isTransitioning) {
+                            if (!isTransitioning) {
+                                enableEdgeToEdge(
+                                    statusBarStyle = if (currentTheme.isDarkMode) {
+                                        SystemBarStyle.dark(Color.TRANSPARENT)
+                                    } else {
+                                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                                    },
+                                    navigationBarStyle = if (currentTheme.isDarkMode) {
+                                        SystemBarStyle.dark(Color.TRANSPARENT)
+                                    } else {
+                                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                                    }
+                                )
+                            }
                         }
+                        TotalCheckScreen(
+                            viewModel = mainViewModel,
+                            onToggleTheme = triggerTransition,
+                            onToggleDynamicColor = triggerDynamicColorTransition,
+                            onPreCaptureTheme = onPreCapture,
+                            onCancelPreCaptureTheme = onCancelPreCapture,
+                            isThemeTransitioning = isTransitioning
+                        )
                     }
-                    TotalCheckScreen(
-                        viewModel = mainViewModel,
-                        onToggleTheme = triggerTransition,
-                        onPreCaptureTheme = onPreCapture,
-                        onCancelPreCaptureTheme = onCancelPreCapture,
-                        isThemeTransitioning = isTransitioning
-                    )
                 }
             }
         }

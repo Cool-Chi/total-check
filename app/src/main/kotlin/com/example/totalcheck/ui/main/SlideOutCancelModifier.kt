@@ -164,6 +164,7 @@ fun Modifier.slideOutCancelClickable(
     onPressDown: (() -> Unit)? = null,
     onPressCancelled: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onLongClickWithLocalOffset: ((Offset) -> Unit)? = null,
     onClickWithLocalOffset: ((Offset) -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
@@ -178,6 +179,7 @@ fun Modifier.slideOutCancelClickable(
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnClickWithLocalOffset by rememberUpdatedState(onClickWithLocalOffset)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val currentOnLongClickWithLocalOffset by rememberUpdatedState(onLongClickWithLocalOffset)
     val currentLongPressTimeoutMs by rememberUpdatedState(longPressTimeoutMs)
     val currentOnLongClickLabel by rememberUpdatedState(onLongClickLabel)
     val currentOnPressDown by rememberUpdatedState(onPressDown)
@@ -277,9 +279,14 @@ fun Modifier.slideOutCancelClickable(
                     currentOnClick()
                     true
                 }
-                if (currentOnLongClick != null) {
+                if (currentOnLongClick != null || currentOnLongClickWithLocalOffset != null) {
                     onLongClick(label = currentOnLongClickLabel) {
-                        currentOnLongClick?.invoke()
+                        val withOffset = currentOnLongClickWithLocalOffset
+                        if (withOffset != null) {
+                            withOffset(Offset.Unspecified)
+                        } else {
+                            currentOnLongClick?.invoke()
+                        }
                         true
                     }
                 }
@@ -317,14 +324,19 @@ fun Modifier.slideOutCancelClickable(
                 }
 
                 longPressJob?.cancel()
-                if (currentOnLongClick != null) {
+                if (currentOnLongClick != null || currentOnLongClickWithLocalOffset != null) {
                     longPressJob = scope.launch {
                         delay(currentLongPressTimeoutMs ?: viewConfig.longPressTimeoutMillis)
                         if (isInsideBounds && !gestureCancelled) {
                             longPressFired = true
                             animateToRest()
                             currentOnPressChanged?.invoke(false)
-                            currentOnLongClick?.invoke()
+                            val withOffset = currentOnLongClickWithLocalOffset
+                            if (withOffset != null) {
+                                withOffset(lastPos)
+                            } else {
+                                currentOnLongClick?.invoke()
+                            }
                         }
                     }
                 }
@@ -336,7 +348,9 @@ fun Modifier.slideOutCancelClickable(
                         if (mainChange == null || mainChange.isConsumed) {
                             gestureCancelled = true
                             longPressJob?.cancel()
-                            currentOnPressCancelled?.invoke()
+                            if (!longPressFired) {
+                                currentOnPressCancelled?.invoke()
+                            }
                             animateToRest()
                             break
                         }
@@ -361,7 +375,9 @@ fun Modifier.slideOutCancelClickable(
                         if (change == null || (!consumedBySelf && change.isConsumed)) {
                             gestureCancelled = true
                             longPressJob?.cancel()
-                            currentOnPressCancelled?.invoke()
+                            if (!longPressFired) {
+                                currentOnPressCancelled?.invoke()
+                            }
                             animateToRest()
                             break
                         }
@@ -528,6 +544,7 @@ fun TactileIconButton(
     longPressTimeoutMs: Long? = null,
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    onLongClickWithLocalOffset: ((Offset) -> Unit)? = null,
     onPressChanged: ((Boolean) -> Unit)? = null,
     onPressDown: (() -> Unit)? = null,
     onPressCancelled: (() -> Unit)? = null,
@@ -546,6 +563,7 @@ fun TactileIconButton(
                 longPressTimeoutMs = longPressTimeoutMs,
                 onLongClickLabel = onLongClickLabel,
                 onLongClick = onLongClick,
+                onLongClickWithLocalOffset = onLongClickWithLocalOffset,
                 onPressChanged = onPressChanged,
                 onPressDown = onPressDown,
                 onPressCancelled = onPressCancelled,

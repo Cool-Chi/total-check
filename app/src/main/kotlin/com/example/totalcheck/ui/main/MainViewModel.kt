@@ -8,10 +8,19 @@ import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.parser.AppBackupCodec
+import com.example.totalcheck.data.parser.AppBackupPayload
+import com.example.totalcheck.data.parser.AppBackupPreferences
+import com.example.totalcheck.data.parser.ChecklistTransferCodec
+import com.example.totalcheck.data.parser.ClipboardImportPayload
+import com.example.totalcheck.data.preferences.AppLanguage
+import com.example.totalcheck.data.preferences.AppLanguageManager
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.repository.ChecklistRepository
+import com.example.totalcheck.data.repository.MigratedItemUndoSnapshot
 import com.example.totalcheck.data.repository.QuickReminderResult
 import com.example.totalcheck.data.repository.ReminderLongPressResult
 import com.example.totalcheck.data.widget.WidgetSyncManager
@@ -32,6 +41,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class DeletedTagSnapshot(
     val tag: TagDefinition,
@@ -47,6 +57,32 @@ sealed interface QuickTagToggleResult {
     data object LimitReached : QuickTagToggleResult
     data object NoTagAvailable : QuickTagToggleResult
 }
+
+sealed interface ClipboardImportOutcome {
+    data object EmptyClipboard : ClipboardImportOutcome
+    data class InvalidJson(val reason: String) : ClipboardImportOutcome
+    data class AppendedItems(
+        val checklistId: Long,
+        val insertedItemIds: List<Long>,
+        val count: Int
+    ) : ClipboardImportOutcome
+    data class CreatedChecklistFromJson(
+        val checklistId: Long,
+        val checklistName: String,
+        val activeItemCount: Int,
+        val archivedItemCount: Int,
+        val reminderCount: Int
+    ) : ClipboardImportOutcome
+}
+
+data class AppBackupImportOutcome(
+    val checklistCount: Int,
+    val activeItemCount: Int,
+    val archivedItemCount: Int,
+    val reminderCount: Int,
+    val globalTagCount: Int,
+    val isOverwrite: Boolean
+)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -281,6 +317,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = false
         )
 
+    val appLanguage: StateFlow<AppLanguage> = preferencesRepository.appLanguage
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AppLanguageManager.readCachedLanguage(application)
+        )
+
     val tagPool: StateFlow<List<TagDefinition>> = preferencesRepository.tagPool
         .stateIn(
             scope = viewModelScope,
@@ -296,6 +339,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 initialValue = emptyMap()
             )
 
+    val checklistDisplayConfigs: StateFlow<Map<Long, ChecklistDisplayConfig>> =
+        preferencesRepository.checklistDisplayConfigs
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyMap()
+            )
+
+    private val deletedDisplayConfigCache = HashMap<Long, ChecklistDisplayConfig>()
     private val lastAddedTagTokenByChecklist = HashMap<Long, String>()
 
     private val _filterState = MutableStateFlow(ChecklistFilterState())
@@ -437,6 +489,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (checklists.value.size <= 1) return
         viewModelScope.launch {
             val itemsSnapshot = repository.deleteChecklistWithSnapshot(checklist)
+            val removedConfig = preferencesRepository.removeChecklistDisplayConfig(checklist.id)
+            if (removedConfig != null && !removedConfig.isDefault) {
+                deletedDisplayConfigCache[checklist.id] = removedConfig
+            }
             onDeleted(checklist, itemsSnapshot)
         }
     }
@@ -444,7 +500,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreChecklist(checklist: ChecklistEntity, items: List<CheckItemEntity>) {
         viewModelScope.launch {
             repository.restoreChecklistWithItems(checklist, items)
+            deletedDisplayConfigCache.remove(checklist.id)?.let { savedConfig ->
+                preferencesRepository.setChecklistDisplayConfig(checklist.id, savedConfig)
+            }
             _pendingScrollToChecklistId.value = checklist.id
+        }
+    }
+
+    fun updateChecklistDisplayConfig(checklistId: Long, config: ChecklistDisplayConfig) {
+        if (checklistId <= 0L) return
+        viewModelScope.launch {
+            preferencesRepository.setChecklistDisplayConfig(checklistId, config)
+        }
+    }
+
+    fun updateChecklistQuickInputPlaceholder(checklistId: Long, placeholder: String) {
+        if (checklistId <= 0L) return
+        viewModelScope.launch {
+            preferencesRepository.updateChecklistQuickInputPlaceholder(checklistId, placeholder)
+        }
+    }
+
+    fun resetChecklistDisplayConfig(checklistId: Long) {
+        if (checklistId <= 0L) return
+        viewModelScope.launch {
+            preferencesRepository.setChecklistDisplayConfig(checklistId, ChecklistDisplayConfig())
         }
     }
 
@@ -496,6 +576,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         WidgetSyncManager.onThemeChanged(getApplication(), nextConfig)
         viewModelScope.launch {
             preferencesRepository.setUseDynamicColor(next)
+        }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            preferencesRepository.setAppLanguage(language)
         }
     }
 
@@ -785,6 +871,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun migrateItem(
+        item: CheckItemEntity,
+        targetChecklistId: Long,
+        updatedLabel: String,
+        onMigrated: (MigratedItemUndoSnapshot) -> Unit = {}
+    ) {
+        if (item.checklistId == targetChecklistId) return
+        val allowedTargetTagTokens = (
+            tagPool.value + checklistTagPools.value[targetChecklistId].orEmpty()
+        ).map { it.storageToken }.toSet()
+        _optimisticItemLabels.update { it - item.id }
+        _optimisticItemOrders.update { it - item.checklistId - targetChecklistId }
+        viewModelScope.launch {
+            val snapshot = repository.migrateItem(
+                item = item,
+                targetChecklistId = targetChecklistId,
+                updatedLabel = updatedLabel,
+                allowedTargetTagTokens = allowedTargetTagTokens
+            )
+            if (snapshot != null) {
+                onMigrated(snapshot)
+            }
+        }
+    }
+
+    fun undoMigrateItem(snapshot: MigratedItemUndoSnapshot) {
+        _optimisticItemLabels.update { it - snapshot.originalItem.id }
+        _optimisticItemOrders.update { it - snapshot.originalItem.checklistId - snapshot.targetChecklistId }
+        viewModelScope.launch {
+            repository.undoMigrateItem(snapshot)
+        }
+    }
+
     fun resetChecklist(checklistId: Long, onReset: (List<Long>) -> Unit = {}) {
         val checklistItemIds = itemsByChecklist.value[checklistId].orEmpty().map { it.id }.toSet()
         if (checklistItemIds.isNotEmpty()) {
@@ -1007,6 +1126,294 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isTestNotification = true,
             )
             onSent(posted)
+        }
+    }
+
+    fun buildChecklistTextExport(checklistId: Long): String? {
+        val checklist = checklists.value.firstOrNull { it.id == checklistId } ?: return null
+        val activeItems = itemsByChecklist.value[checklistId].orEmpty()
+        return ChecklistTransferCodec.buildItemsMarkdownText(
+            checklistName = checklist.name,
+            activeItems = activeItems
+        )
+    }
+
+    fun buildChecklistFullJsonExport(checklistId: Long): Pair<String, String>? {
+        val checklist = checklists.value.firstOrNull { it.id == checklistId } ?: return null
+        val activeItems = itemsByChecklist.value[checklistId].orEmpty()
+        val archivedItems = archivedItemsByChecklist.value[checklistId].orEmpty()
+        val checklistTags = checklistTagPools.value[checklistId].orEmpty()
+        val globalTags = tagPool.value
+        val checklistReminders = reminders.value.filter { it.checklistId == checklistId }
+        val displayConfig = checklistDisplayConfigs.value[checklistId] ?: ChecklistDisplayConfig()
+        val json = ChecklistTransferCodec.buildFullChecklistJson(
+            checklist = checklist,
+            allItems = activeItems + archivedItems,
+            checklistTags = checklistTags,
+            globalTagPool = globalTags,
+            reminders = checklistReminders,
+            displayConfig = displayConfig
+        )
+        val fileName = ChecklistTransferCodec.suggestExportFileName(checklist.name)
+        return fileName to json
+    }
+
+    fun importFromClipboardText(
+        targetChecklistId: Long,
+        rawText: String,
+        fallbackChecklistName: String,
+        onCompleted: (ClipboardImportOutcome) -> Unit
+    ) {
+        viewModelScope.launch {
+            when (val parsed = ChecklistTransferCodec.parseClipboardPayload(rawText)) {
+                is ClipboardImportPayload.Empty -> {
+                    onCompleted(ClipboardImportOutcome.EmptyClipboard)
+                }
+
+                is ClipboardImportPayload.InvalidJson -> {
+                    onCompleted(ClipboardImportOutcome.InvalidJson(parsed.reason))
+                }
+
+                is ClipboardImportPayload.PlainTextItems -> {
+                    val insertedIds = repository.appendItemsToChecklist(
+                        checklistId = targetChecklistId,
+                        items = parsed.items
+                    )
+                    if (insertedIds.isEmpty()) {
+                        onCompleted(ClipboardImportOutcome.EmptyClipboard)
+                    } else {
+                        onCompleted(
+                            ClipboardImportOutcome.AppendedItems(
+                                checklistId = targetChecklistId,
+                                insertedItemIds = insertedIds,
+                                count = insertedIds.size
+                            )
+                        )
+                    }
+                }
+
+                is ClipboardImportPayload.FullChecklistJson -> {
+                    val payload = parsed.payload
+                    val result = repository.importFullChecklist(
+                        payload = payload,
+                        fallbackChecklistName = fallbackChecklistName
+                    )
+                    if (payload.checklistTags.isNotEmpty()) {
+                        preferencesRepository.setChecklistTagPool(
+                            checklistId = result.checklistId,
+                            tags = payload.checklistTags.map { spec ->
+                                TagDefinition(
+                                    name = spec.name,
+                                    iconKey = spec.iconKey,
+                                    scope = TagScope.CHECKLIST
+                                )
+                            }
+                        )
+                    }
+                    if (payload.referencedGlobalTags.isNotEmpty()) {
+                        preferencesRepository.ensureGlobalTagsExist(
+                            payload.referencedGlobalTags.map { spec ->
+                                TagDefinition(
+                                    name = spec.name,
+                                    iconKey = spec.iconKey,
+                                    scope = TagScope.GLOBAL
+                                )
+                            }
+                        )
+                    }
+                    if (!payload.displayConfig.isDefault) {
+                        preferencesRepository.setChecklistDisplayConfig(
+                            checklistId = result.checklistId,
+                            config = payload.displayConfig
+                        )
+                    }
+                    _selectedChecklistId.value = result.checklistId
+                    _pendingScrollToChecklistId.value = result.checklistId
+                    onCompleted(
+                        ClipboardImportOutcome.CreatedChecklistFromJson(
+                            checklistId = result.checklistId,
+                            checklistName = result.checklistName,
+                            activeItemCount = result.activeItemCount,
+                            archivedItemCount = result.archivedItemCount,
+                            reminderCount = result.reminderCount
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun undoBulkImportedItems(itemIds: List<Long>) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteItemsByIds(itemIds)
+        }
+    }
+
+    fun buildFullAppBackupExport(
+        onBuilt: (fileName: String, json: String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val (fileName, json) = withContext(Dispatchers.IO) {
+                val allChecklists = repository.getAllChecklists()
+                val allItems = repository.getAllItems()
+                val allReminders = repository.getAllReminders()
+                val snapshot = preferencesRepository.readAllPreferencesSnapshot()
+                val builtJson = AppBackupCodec.buildAppBackupJson(
+                    preferences = AppBackupPreferences(
+                        isDarkMode = snapshot.themeConfig.isDarkMode,
+                        useDynamicColor = snapshot.themeConfig.useDynamicColor,
+                        appLanguage = snapshot.appLanguage
+                    ),
+                    globalTags = snapshot.globalTags,
+                    checklists = allChecklists,
+                    allItems = allItems,
+                    allReminders = allReminders,
+                    checklistTagPools = snapshot.checklistTagPools,
+                    checklistDisplayConfigs = snapshot.checklistDisplayConfigs
+                )
+                AppBackupCodec.suggestBackupFileName() to builtJson
+            }
+            onBuilt(fileName, json)
+        }
+    }
+
+    fun applyAppBackup(
+        payload: AppBackupPayload,
+        overwriteExisting: Boolean,
+        applyPreferences: Boolean,
+        fallbackChecklistName: String,
+        onCompleted: (AppBackupImportOutcome) -> Unit
+    ) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val globalTagDefs = payload.globalTags.map { spec ->
+                    TagDefinition(
+                        name = spec.name,
+                        iconKey = spec.iconKey,
+                        scope = TagScope.GLOBAL
+                    )
+                }
+                if (overwriteExisting) {
+                    _optimisticChecklistOrder.value = null
+                    _optimisticItemLabels.value = emptyMap()
+                    _optimisticItemTags.value = emptyMap()
+                    _optimisticCheckedStates.value = emptyMap()
+                    _optimisticArchivedStates.value = emptyMap()
+                    _optimisticItemOrders.value = emptyMap()
+                    _filterState.value = ChecklistFilterState()
+                    lastAddedTagTokenByChecklist.clear()
+                    deletedDisplayConfigCache.clear()
+
+                    val dbResult = repository.importAppBackupOverwrite(
+                        payload = payload,
+                        fallbackChecklistName = fallbackChecklistName
+                    )
+
+                    preferencesRepository.replaceAllGlobalTags(globalTagDefs)
+
+                    val checklistTagPoolMap = LinkedHashMap<Long, List<TagDefinition>>()
+                    val checklistDisplayConfigMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
+                    for (imported in dbResult.importedChecklists) {
+                        if (imported.entry.checklistTags.isNotEmpty()) {
+                            checklistTagPoolMap[imported.checklistId] = imported.entry.checklistTags.map { spec ->
+                                TagDefinition(
+                                    name = spec.name,
+                                    iconKey = spec.iconKey,
+                                    scope = TagScope.CHECKLIST
+                                )
+                            }
+                        }
+                        val cleanDisplay = imported.entry.displayConfig.normalized()
+                        if (!cleanDisplay.isDefault) {
+                            checklistDisplayConfigMap[imported.checklistId] = cleanDisplay
+                        }
+                    }
+                    preferencesRepository.replaceAllChecklistTagPools(checklistTagPoolMap)
+                    preferencesRepository.replaceAllChecklistDisplayConfigs(checklistDisplayConfigMap)
+
+                    payload.preferences?.let { backupPrefs ->
+                        val nextTheme = ThemeConfig(
+                            isDarkMode = backupPrefs.isDarkMode,
+                            useDynamicColor = backupPrefs.useDynamicColor
+                        )
+                        _themeConfig.value = nextTheme
+                        preferencesRepository.applyBackupPreferences(backupPrefs)
+                        WidgetSyncManager.onThemeChanged(getApplication(), nextTheme)
+                    }
+
+                    val targetChecklistId = dbResult.importedChecklists.firstOrNull()?.checklistId
+                        ?: repository.getAllChecklists().firstOrNull()?.id
+                    if (targetChecklistId != null) {
+                        _selectedChecklistId.value = targetChecklistId
+                        _pendingScrollToChecklistId.value = targetChecklistId
+                    }
+
+                    AppBackupImportOutcome(
+                        checklistCount = dbResult.importedChecklists.size,
+                        activeItemCount = dbResult.activeItemCount,
+                        archivedItemCount = dbResult.archivedItemCount,
+                        reminderCount = dbResult.reminderCount,
+                        globalTagCount = globalTagDefs.size,
+                        isOverwrite = true
+                    )
+                } else {
+                    val dbResult = repository.importAppBackupMerge(
+                        payload = payload,
+                        fallbackChecklistName = fallbackChecklistName
+                    )
+                    if (globalTagDefs.isNotEmpty()) {
+                        preferencesRepository.ensureGlobalTagsExist(globalTagDefs)
+                    }
+                    for (imported in dbResult.importedChecklists) {
+                        if (imported.entry.checklistTags.isNotEmpty()) {
+                            preferencesRepository.setChecklistTagPool(
+                                checklistId = imported.checklistId,
+                                tags = imported.entry.checklistTags.map { spec ->
+                                    TagDefinition(
+                                        name = spec.name,
+                                        iconKey = spec.iconKey,
+                                        scope = TagScope.CHECKLIST
+                                    )
+                                }
+                            )
+                        }
+                        val cleanDisplay = imported.entry.displayConfig.normalized()
+                        if (!cleanDisplay.isDefault) {
+                            preferencesRepository.setChecklistDisplayConfig(
+                                checklistId = imported.checklistId,
+                                config = cleanDisplay
+                            )
+                        }
+                    }
+                    if (applyPreferences) {
+                        payload.preferences?.let { backupPrefs ->
+                            val nextTheme = ThemeConfig(
+                                isDarkMode = backupPrefs.isDarkMode,
+                                useDynamicColor = backupPrefs.useDynamicColor
+                            )
+                            _themeConfig.value = nextTheme
+                            preferencesRepository.applyBackupPreferences(backupPrefs)
+                            WidgetSyncManager.onThemeChanged(getApplication(), nextTheme)
+                        }
+                    }
+                    val firstImportedId = dbResult.importedChecklists.firstOrNull()?.checklistId
+                    if (firstImportedId != null) {
+                        _selectedChecklistId.value = firstImportedId
+                        _pendingScrollToChecklistId.value = firstImportedId
+                    }
+
+                    AppBackupImportOutcome(
+                        checklistCount = dbResult.importedChecklists.size,
+                        activeItemCount = dbResult.activeItemCount,
+                        archivedItemCount = dbResult.archivedItemCount,
+                        reminderCount = dbResult.reminderCount,
+                        globalTagCount = globalTagDefs.size,
+                        isOverwrite = false
+                    )
+                }
+            }
+            onCompleted(outcome)
         }
     }
 }

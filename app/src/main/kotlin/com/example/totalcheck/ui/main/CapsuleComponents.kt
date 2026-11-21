@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +45,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
@@ -75,9 +77,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -111,6 +115,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -121,6 +126,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
@@ -142,18 +148,28 @@ import androidx.compose.ui.util.lerp
 import com.example.totalcheck.R
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import com.example.totalcheck.ui.theme.LocalThemeTransitioning
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private class CheckedStateTracker(var value: Boolean)
+
+private enum class SettingsPanelPhase {
+    COLLAPSED,
+    EXPANDING,
+    OPEN,
+    COLLAPSING
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -176,6 +192,13 @@ fun CapsuleProgressModule(
     onDeleteArchivedItemForever: (CheckItemEntity) -> Unit = {},
     onCreateTagInPool: (name: String, iconKey: String, scope: TagScope) -> Unit = { _, _, _ -> },
     onDeleteTagFromPool: (TagDefinition) -> Unit = {},
+    onImportFromClipboard: (onCreatedNewChecklist: () -> Unit) -> Unit = {},
+    onExportTextToClipboard: () -> Unit = {},
+    onExportJsonToClipboard: () -> Unit = {},
+    onExportJsonToFile: () -> Unit = {},
+    displayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig(),
+    onUpdateDisplayConfig: (ChecklistDisplayConfig) -> Unit = {},
+    onResetDisplayConfig: () -> Unit = {},
     onRenameChecklist: () -> Unit,
     onLongClickRenameChecklist: () -> Unit = {},
     onDeleteChecklist: () -> Unit,
@@ -235,26 +258,57 @@ fun CapsuleProgressModule(
         }
     }
 
-    var isSettingsPanelOpen by remember { mutableStateOf(false) }
-    var activeSettingsTab by remember { mutableIntStateOf(0) } // 0 = 全域標籤, 1 = 清單標籤, 2 = 封存項目
-    var normalCardHeightDp by remember { mutableStateOf(126.dp) }
+    var settingsPhase by remember { mutableStateOf(SettingsPanelPhase.COLLAPSED) }
+    var isSettingsContentMounted by remember { mutableStateOf(false) }
+    var lastSettingsCardIndex by remember { mutableIntStateOf(0) }
+    val baseCardHeightPxHolder = remember {
+        IntArray(1) { with(density) { 126.dp.roundToPx() } }
+    }
     var isChildActionButtonPressed by remember { mutableStateOf(false) }
+
+    val containerExpandAnim = remember { Animatable(0f) }
+    val normalContentAlphaAnim = remember { Animatable(1f) }
+    val topRightButtonMorphAnim = remember { Animatable(0f) }
+    val headerLayerAnim = remember { Animatable(0f) }
+    val activeCardLayerAnim = remember { Animatable(0f) }
+    val neighborCardsLayerAnim = remember { Animatable(0f) }
+
+    val isSettingsPanelActive = settingsPhase != SettingsPanelPhase.COLLAPSED
+    val isSettingsInteractionOpen = settingsPhase == SettingsPanelPhase.EXPANDING || settingsPhase == SettingsPanelPhase.OPEN
     val currentIsChildActionButtonPressed by rememberUpdatedState(isChildActionButtonPressed)
-    val currentIsSettingsPanelOpen by rememberUpdatedState(isSettingsPanelOpen)
+    val currentIsSettingsPanelActive by rememberUpdatedState(isSettingsPanelActive)
     val currentOnSettingsPanelOpenChanged by rememberUpdatedState(onSettingsPanelOpenChanged)
 
-    val settingsExpandFraction by animateFloatAsState(
-        targetValue = if (isSettingsPanelOpen) 1f else 0f,
-        animationSpec = if (isReducedMotion) {
-            snap()
-        } else {
-            tween(durationMillis = 260, easing = FastOutSlowInEasing)
-        },
-        label = "infoCardSettingsExpand"
-    )
+    val cardNavSpringSpec = remember {
+        spring<Float>(
+            dampingRatio = 0.82f,
+            stiffness = 360f,
+            visibilityThreshold = 0.001f
+        )
+    }
+    val topRightMorphSpec = remember {
+        tween<Float>(
+            durationMillis = 450,
+            easing = FastOutSlowInEasing
+        )
+    }
+    val cardRevealSpringSpec = remember {
+        spring<Float>(
+            dampingRatio = 0.82f,
+            stiffness = 400f,
+            visibilityThreshold = 0.002f
+        )
+    }
+    val neighborRevealSpringSpec = remember {
+        spring<Float>(
+            dampingRatio = 0.82f,
+            stiffness = 360f,
+            visibilityThreshold = 0.002f
+        )
+    }
 
-    LaunchedEffect(isSettingsPanelOpen) {
-        currentOnSettingsPanelOpenChanged(isSettingsPanelOpen)
+    LaunchedEffect(isSettingsPanelActive) {
+        currentOnSettingsPanelOpenChanged(isSettingsPanelActive)
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -262,50 +316,272 @@ fun CapsuleProgressModule(
         }
     }
 
+    LaunchedEffect(settingsPhase, isReducedMotion) {
+        when (settingsPhase) {
+            SettingsPanelPhase.COLLAPSED -> {
+                isSettingsContentMounted = false
+                containerExpandAnim.snapTo(0f)
+                normalContentAlphaAnim.snapTo(1f)
+                topRightButtonMorphAnim.snapTo(0f)
+                headerLayerAnim.snapTo(0f)
+                activeCardLayerAnim.snapTo(0f)
+                neighborCardsLayerAnim.snapTo(0f)
+            }
+
+            SettingsPanelPhase.EXPANDING -> {
+                isSettingsContentMounted = true
+                if (isReducedMotion) {
+                    normalContentAlphaAnim.snapTo(0f)
+                    topRightButtonMorphAnim.snapTo(1f)
+                    containerExpandAnim.snapTo(1f)
+                    headerLayerAnim.snapTo(1f)
+                    activeCardLayerAnim.snapTo(1f)
+                    neighborCardsLayerAnim.snapTo(1f)
+                    settingsPhase = SettingsPanelPhase.OPEN
+                } else {
+                    coroutineScope {
+                        // 第一階段：原精簡資訊卡左側與下方淡出，右上角重置鈕與容器展開同步以右上角為錨點雙向縮放成關閉鈕
+                        launch {
+                            normalContentAlphaAnim.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing)
+                            )
+                        }
+                        val morphToCloseJob = launch {
+                            topRightButtonMorphAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = topRightMorphSpec
+                            )
+                        }
+                        val expandJob = launch {
+                            containerExpandAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = cardNavSpringSpec
+                            )
+                        }
+                        // 容器展開過大半（~70%）後，中間主卡與置中頁碼圓點先從容器內縮放浮現
+                        if (containerExpandAnim.value < 0.70f) {
+                            snapshotFlow { containerExpandAnim.value }.first { it >= 0.70f }
+                        }
+                        val headerJob = launch {
+                            headerLayerAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = cardRevealSpringSpec
+                            )
+                        }
+                        val centerCardJob = launch {
+                            activeCardLayerAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = cardRevealSpringSpec
+                            )
+                        }
+                        // 延遲 65ms：後方左右相鄰卡片自中間主卡後方橫向滑出微露邊緣
+                        delay(65L)
+                        val neighborCardsJob = launch {
+                            neighborCardsLayerAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = neighborRevealSpringSpec
+                            )
+                        }
+                        expandJob.join()
+                        morphToCloseJob.join()
+                        headerJob.join()
+                        centerCardJob.join()
+                        neighborCardsJob.join()
+                    }
+                    settingsPhase = SettingsPanelPhase.OPEN
+                }
+            }
+
+            SettingsPanelPhase.OPEN -> {
+                isSettingsContentMounted = true
+                normalContentAlphaAnim.snapTo(0f)
+                topRightButtonMorphAnim.snapTo(1f)
+                containerExpandAnim.snapTo(1f)
+                headerLayerAnim.snapTo(1f)
+                activeCardLayerAnim.snapTo(1f)
+                neighborCardsLayerAnim.snapTo(1f)
+            }
+
+            SettingsPanelPhase.COLLAPSING -> {
+                if (isReducedMotion) {
+                    headerLayerAnim.snapTo(0f)
+                    activeCardLayerAnim.snapTo(0f)
+                    neighborCardsLayerAnim.snapTo(0f)
+                    isSettingsContentMounted = false
+                    topRightButtonMorphAnim.snapTo(0f)
+                    containerExpandAnim.snapTo(0f)
+                    normalContentAlphaAnim.snapTo(1f)
+                    settingsPhase = SettingsPanelPhase.COLLAPSED
+                } else {
+                    // 嚴格反向第一階段：外層容器高度與右上角圓形關閉鈕維持鎖定，卡片依序退出容器（先收回後方兩側鄰卡，再收斂中間主卡與置中圓點）
+                    if (isSettingsContentMounted) {
+                        coroutineScope {
+                            val neighborExitJob = launch {
+                                if (neighborCardsLayerAnim.value > 0.001f) {
+                                    neighborCardsLayerAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                                    )
+                                } else {
+                                    neighborCardsLayerAnim.snapTo(0f)
+                                }
+                            }
+                            if (neighborCardsLayerAnim.value > 0.05f) {
+                                delay(35L)
+                            }
+                            val centerExitJob = launch {
+                                if (activeCardLayerAnim.value > 0.001f) {
+                                    activeCardLayerAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(durationMillis = 145, easing = FastOutSlowInEasing)
+                                    )
+                                } else {
+                                    activeCardLayerAnim.snapTo(0f)
+                                }
+                            }
+                            val headerExitJob = launch {
+                                if (headerLayerAnim.value > 0.001f) {
+                                    headerLayerAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(durationMillis = 125, easing = FastOutSlowInEasing)
+                                    )
+                                } else {
+                                    headerLayerAnim.snapTo(0f)
+                                }
+                            }
+                            neighborExitJob.join()
+                            centerExitJob.join()
+                            headerExitJob.join()
+                        }
+                    }
+                    headerLayerAnim.snapTo(0f)
+                    activeCardLayerAnim.snapTo(0f)
+                    neighborCardsLayerAnim.snapTo(0f)
+                    // 確保所有卡片 alpha == 0f 後才安全卸載，杜絕元素突然消失
+                    isSettingsContentMounted = false
+
+                    // 嚴格反向第二階段：外層清單資訊卡以物理彈簧平滑收回原高度，同步啟動 450ms 關閉鈕展開回重置鈕，後半段淡入原精簡內容
+                    coroutineScope {
+                        val morphBackJob = launch {
+                            topRightButtonMorphAnim.animateTo(
+                                targetValue = 0f,
+                                animationSpec = topRightMorphSpec
+                            )
+                        }
+                        val shrinkJob = launch {
+                            containerExpandAnim.animateTo(
+                                targetValue = 0f,
+                                animationSpec = cardNavSpringSpec
+                            )
+                        }
+                        if (containerExpandAnim.value > 0.50f) {
+                            snapshotFlow { containerExpandAnim.value }.first { it <= 0.50f }
+                        }
+                        val normalReturnJob = launch {
+                            normalContentAlphaAnim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                            )
+                        }
+                        shrinkJob.join()
+                        normalReturnJob.join()
+                        morphBackJob.join()
+                    }
+                    containerExpandAnim.snapTo(0f)
+                    normalContentAlphaAnim.snapTo(1f)
+                    topRightButtonMorphAnim.snapTo(0f)
+                    settingsPhase = SettingsPanelPhase.COLLAPSED
+                }
+            }
+        }
+    }
+
+    val openSettingsPanel: () -> Unit = {
+        if (settingsPhase == SettingsPanelPhase.COLLAPSED || settingsPhase == SettingsPanelPhase.COLLAPSING) {
+            settingsPhase = SettingsPanelPhase.EXPANDING
+        }
+    }
+
     val closeSettingsPanel: () -> Unit = {
         keyboardController?.hide()
         focusManager.clearFocus()
-        isSettingsPanelOpen = false
+        if (settingsPhase == SettingsPanelPhase.EXPANDING || settingsPhase == SettingsPanelPhase.OPEN) {
+            settingsPhase = SettingsPanelPhase.COLLAPSING
+        }
     }
 
-    BackHandler(enabled = isSettingsPanelOpen) {
+    BackHandler(enabled = isSettingsInteractionOpen) {
         closeSettingsPanel()
     }
 
     val openSettingsLongClickLabel = stringResource(R.string.a11y_open_info_card_settings)
+    val cardShape = remember { RoundedCornerShape(24.dp) }
+    val normalBorderColor = colorScheme.outlineVariant
+    val expandedBorderColor = colorScheme.primary.copy(alpha = 0.65f)
+    val cardCornerRadiusPx = with(density) { 24.dp.toPx() }
+    val minNaturalCardHeightPx = with(density) { 96.dp.roundToPx() }
+    val normalExitShiftPx = with(density) { 6.dp.toPx() }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .onSizeChanged { size ->
-                if (!currentIsSettingsPanelOpen && settingsExpandFraction <= 0.001f && size.height > 0) {
-                    val measuredDp = with(density) { size.height.toDp() }
-                    if (measuredDp >= 96.dp) {
-                        normalCardHeightDp = measuredDp
+            // 零重組外層高度插值：僅於 Layout 階段讀取 containerExpandAnim，同步 1:1 推動下方項目堆疊列表
+            .layout { measurable, constraints ->
+                val expand = containerExpandAnim.value.coerceAtLeast(0f)
+                if (!currentIsSettingsPanelActive && expand <= 0.0005f) {
+                    val placeable = measurable.measure(constraints)
+                    if (placeable.height >= minNaturalCardHeightPx) {
+                        baseCardHeightPxHolder[0] = placeable.height
+                    }
+                    layout(placeable.width, placeable.height) {
+                        placeable.placeRelative(0, 0)
+                    }
+                } else {
+                    val baseHeight = baseCardHeightPxHolder[0].coerceAtLeast(minNaturalCardHeightPx)
+                    val targetHeight = (baseHeight * (1f + expand)).roundToInt().coerceAtLeast(1)
+                    val clampedHeight = targetHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+                    val placeable = measurable.measure(
+                        constraints.copy(minHeight = clampedHeight, maxHeight = clampedHeight)
+                    )
+                    layout(placeable.width, clampedHeight) {
+                        placeable.placeRelative(0, 0)
                     }
                 }
             }
-            .then(
-                if (isSettingsPanelOpen || settingsExpandFraction > 0.001f) {
-                    // 展開／收合時平滑插值（1x ⇄ 2x 高度），同步逐幀將下方項目列表往下推與收回
-                    Modifier.height(normalCardHeightDp * (1f + settingsExpandFraction))
-                } else {
-                    Modifier
-                }
-            )
+            .clip(cardShape)
+            .clipToBounds()
+            // 零重組外框線過渡：於 Draw 階段讀取展開進度，避免逐幀觸發重組
+            .drawWithContent {
+                drawContent()
+                val expand = containerExpandAnim.value.coerceIn(0f, 1f)
+                val strokePx = lerp(1f, 1.5f, expand).dp.toPx()
+                val halfStroke = strokePx * 0.5f
+                val insetRadius = (cardCornerRadiusPx - halfStroke).coerceAtLeast(0f)
+                drawRoundRect(
+                    color = lerpColor(normalBorderColor, expandedBorderColor, expand),
+                    topLeft = Offset(halfStroke, halfStroke),
+                    size = Size(
+                        width = (size.width - strokePx).coerceAtLeast(0f),
+                        height = (size.height - strokePx).coerceAtLeast(0f)
+                    ),
+                    cornerRadius = CornerRadius(insetRadius, insetRadius),
+                    style = Stroke(width = strokePx)
+                )
+            }
             .semantics {
-                if (!isSettingsPanelOpen) {
+                if (!isSettingsPanelActive) {
                     customActions = listOf(
                         CustomAccessibilityAction(openSettingsLongClickLabel) {
-                            isSettingsPanelOpen = true
+                            openSettingsPanel()
                             true
                         }
                     )
                 }
             }
-            .pointerInput(isSettingsPanelOpen) {
-                if (isSettingsPanelOpen) return@pointerInput
+            .pointerInput(isSettingsPanelActive) {
+                if (isSettingsPanelActive) return@pointerInput
                 val touchSlop = viewConfig.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -316,11 +592,11 @@ fun CapsuleProgressModule(
                         if (
                             !cancelled &&
                             !currentIsChildActionButtonPressed &&
-                            !currentIsSettingsPanelOpen
+                            !currentIsSettingsPanelActive
                         ) {
                             fired = true
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            isSettingsPanelOpen = true
+                            openSettingsPanel()
                         }
                     }
                     try {
@@ -356,53 +632,66 @@ fun CapsuleProgressModule(
                 }
             }
             .testTag("capsule_progress_module"),
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         color = colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            width = if (isSettingsPanelOpen) 1.5.dp else 1.dp,
-            color = if (isSettingsPanelOpen) {
-                colorScheme.primary.copy(alpha = 0.65f)
-            } else {
-                colorScheme.outlineVariant
-            }
-        )
+        border = null
     ) {
-        AnimatedContent(
-            targetState = isSettingsPanelOpen,
-            transitionSpec = {
-                if (isReducedMotion) {
-                    fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
-                } else {
-                    fadeIn(animationSpec = tween(durationMillis = 200)) togetherWith
-                        fadeOut(animationSpec = tween(durationMillis = 160))
-                }
-            },
-            label = "infoCardSettingsTransition"
-        ) { expanded ->
-            if (!expanded) {
-                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .clipToBounds()
+        ) {
+            // 僅於完全展開靜止（OPEN）時卸載原精簡層，展開與收合過程全程預熱保留、零中途跳動
+            if (settingsPhase != SettingsPanelPhase.OPEN) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            val a = normalContentAlphaAnim.value.coerceIn(0f, 1f)
+                            alpha = a
+                            val s = lerp(0.97f, 1f, a)
+                            scaleX = s
+                            scaleY = s
+                            translationY = lerp(-normalExitShiftPx, 0f, a)
+                        }
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.Bottom) {
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            val defaultAllSetLabel = stringResource(R.string.progress_all_set)
+                            val customRemainingPrefix = displayConfig.remainingPrefix.trim()
+                            val summaryText = if (uncheckedCount == 0 && totalCount > 0) {
+                                displayConfig.resolveAllDoneLabel(defaultAllSetLabel)
+                            } else if (customRemainingPrefix.isNotEmpty()) {
+                                "$customRemainingPrefix $uncheckedCount"
+                            } else {
+                                stringResource(R.string.progress_left_count, uncheckedCount)
+                            }
                             Text(
-                                text = if (uncheckedCount == 0 && totalCount > 0) {
-                                    stringResource(R.string.progress_all_set)
-                                } else {
-                                    stringResource(R.string.progress_left_count, uncheckedCount)
-                                },
+                                text = summaryText,
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = accentColor,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = badgePulse.value
-                                    scaleY = badgePulse.value
-                                    transformOrigin = TransformOrigin(0f, 0.7f)
-                                }
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .graphicsLayer {
+                                        scaleX = badgePulse.value
+                                        scaleY = badgePulse.value
+                                        transformOrigin = TransformOrigin(0f, 0.7f)
+                                    }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -411,37 +700,13 @@ fun CapsuleProgressModule(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
                                 modifier = Modifier.padding(bottom = 4.dp)
                             )
                         }
-                        val hasCheckedItems = totalCount > uncheckedCount
-                        // 寬度精準對齊下方兩顆 40.dp 圓形按鈕 + 8.dp 間距 = 88.dp
-                        TactileButton(
-                            onClick = onReset,
-                            enabled = hasCheckedItems,
-                            modifier = Modifier
-                                .width(88.dp)
-                                .testTag("reset_checklist_button"),
-                            shape = RoundedCornerShape(50),
-                            containerColor = colorScheme.surfaceContainerHighest,
-                            contentColor = colorScheme.onSurface,
-                            disabledContainerColor = colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
-                            disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            onPressChanged = { pressed -> isChildActionButtonPressed = pressed }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.action_reset_all),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        // 右上角佔位（88dp x 40dp），確保與頂層雙向縮放重置／關閉鈕精準對齊不遮擋左側文字
+                        Spacer(modifier = Modifier.size(width = 88.dp, height = 40.dp))
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -687,545 +952,181 @@ fun CapsuleProgressModule(
                         }
                     }
                 }
-            } else {
+            }
+
+            if (isSettingsContentMounted) {
                 InfoCardSettingsPanelContent(
-                    activeTab = activeSettingsTab,
-                    onSelectTab = { nextTab ->
-                        keyboardController?.hide()
-                        focusManager.clearFocus()
-                        activeSettingsTab = nextTab
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
-                    onClose = closeSettingsPanel,
-                    globalTagPool = globalTagPool,
+                    checklistId = checklistId,
+                    initialCardIndex = lastSettingsCardIndex.coerceIn(0, 3),
+                    onActiveCardIndexChanged = { idx -> lastSettingsCardIndex = idx.coerceIn(0, 3) },
                     checklistTagPool = checklistTagPool,
                     onCreateTagInPool = onCreateTagInPool,
                     onDeleteTagFromPool = onDeleteTagFromPool,
+                    totalItemCount = totalCount,
                     archivedCount = archivedCount,
                     archivedItems = archivedItems,
                     onUnarchiveItem = onUnarchiveItem,
-                    onDeleteArchivedItemForever = onDeleteArchivedItemForever
+                    onDeleteArchivedItemForever = onDeleteArchivedItemForever,
+                    onImportFromClipboard = {
+                        onImportFromClipboard {
+                            closeSettingsPanel()
+                        }
+                    },
+                    onExportTextToClipboard = onExportTextToClipboard,
+                    onExportJsonToClipboard = onExportJsonToClipboard,
+                    onExportJsonToFile = onExportJsonToFile,
+                    displayConfig = displayConfig,
+                    onUpdateDisplayConfig = onUpdateDisplayConfig,
+                    onResetDisplayConfig = onResetDisplayConfig,
+                    headerRevealProvider = { headerLayerAnim.value },
+                    activeCardRevealProvider = { activeCardLayerAnim.value },
+                    neighborCardsRevealProvider = { neighborCardsLayerAnim.value },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        // 鎖定於 2x 目標高度，避免展開彈簧過衝或高度變化期間反覆重測內部輪播造成卡頓
+                        .layout { measurable, constraints ->
+                            val fixedHeight = (baseCardHeightPxHolder[0].coerceAtLeast(minNaturalCardHeightPx) * 2)
+                                .coerceAtLeast(1)
+                            val placeable = measurable.measure(
+                                constraints.copy(minHeight = fixedHeight, maxHeight = fixedHeight)
+                            )
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }
                 )
             }
-        }
-    }
-}
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun InfoCardSettingsPanelContent(
-    activeTab: Int,
-    onSelectTab: (Int) -> Unit,
-    onClose: () -> Unit,
-    globalTagPool: List<TagDefinition>,
-    checklistTagPool: List<TagDefinition>,
-    onCreateTagInPool: (name: String, iconKey: String, scope: TagScope) -> Unit,
-    onDeleteTagFromPool: (TagDefinition) -> Unit,
-    archivedCount: Int,
-    archivedItems: List<CheckItemEntity>,
-    onUnarchiveItem: (CheckItemEntity) -> Unit,
-    onDeleteArchivedItemForever: (CheckItemEntity) -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-
-    val currentTagScope = if (activeTab == 1) TagScope.CHECKLIST else TagScope.GLOBAL
-    val activeScopeTags = if (activeTab == 1) checklistTagPool else globalTagPool
-
-    var newTagName by remember { mutableStateOf("") }
-    var selectedIconKey by remember { mutableStateOf(TagCatalog.DEFAULT_ICON_KEY) }
-    val sanitizedNewName = TagCatalog.sanitizeTagName(newTagName)
-    val canCreateTag = sanitizedNewName.isNotEmpty()
-
-    val submitNewTag: () -> Unit = {
-        if (canCreateTag) {
-            onCreateTagInPool(sanitizedNewName, selectedIconKey, currentTagScope)
-            newTagName = ""
-            keyboardController?.hide()
-            focusManager.clearFocus()
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("info_card_settings_panel")
-    ) {
-        // 頂欄：並列三頁「全域標籤（實心圖示）／清單標籤（空心圖示）／封存」 + 右上角關閉按鈕
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState())
-            ) {
-                val isGlobalTab = activeTab == 0
-                TactileButton(
-                    onClick = { onSelectTab(0) },
-                    shape = RoundedCornerShape(50),
-                    containerColor = if (isGlobalTab) {
-                        colorScheme.primaryContainer
-                    } else {
-                        colorScheme.surfaceContainerHighest
-                    },
-                    contentColor = if (isGlobalTab) {
-                        colorScheme.onPrimaryContainer
-                    } else {
-                        colorScheme.onSurfaceVariant
-                    },
-                    border = BorderStroke(
-                        width = if (isGlobalTab) 1.5.dp else 1.dp,
-                        color = if (isGlobalTab) colorScheme.primary else colorScheme.outlineVariant
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                    modifier = Modifier.testTag("settings_tab_global_tags")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalOffer,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = stringResource(R.string.info_settings_tab_global_tags, globalTagPool.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isGlobalTab) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                val isChecklistTab = activeTab == 1
-                TactileButton(
-                    onClick = { onSelectTab(1) },
-                    shape = RoundedCornerShape(50),
-                    containerColor = if (isChecklistTab) {
-                        colorScheme.primaryContainer
-                    } else {
-                        colorScheme.surfaceContainerHighest
-                    },
-                    contentColor = if (isChecklistTab) {
-                        colorScheme.onPrimaryContainer
-                    } else {
-                        colorScheme.onSurfaceVariant
-                    },
-                    border = BorderStroke(
-                        width = if (isChecklistTab) 1.5.dp else 1.dp,
-                        color = if (isChecklistTab) colorScheme.primary else colorScheme.outlineVariant
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                    modifier = Modifier.testTag("settings_tab_checklist_tags")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.LocalOffer,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = stringResource(R.string.info_settings_tab_checklist_tags, checklistTagPool.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isChecklistTab) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                val isArchiveTab = activeTab == 2
-                TactileButton(
-                    onClick = { onSelectTab(2) },
-                    shape = RoundedCornerShape(50),
-                    containerColor = if (isArchiveTab) {
-                        colorScheme.primaryContainer
-                    } else {
-                        colorScheme.surfaceContainerHighest
-                    },
-                    contentColor = if (isArchiveTab) {
-                        colorScheme.onPrimaryContainer
-                    } else {
-                        colorScheme.onSurfaceVariant
-                    },
-                    border = BorderStroke(
-                        width = if (isArchiveTab) 1.5.dp else 1.dp,
-                        color = if (isArchiveTab) colorScheme.primary else colorScheme.outlineVariant
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                    modifier = Modifier.testTag("settings_tab_archived_items")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Archive,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = stringResource(R.string.info_settings_tab_archived_short, archivedCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isArchiveTab) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+            // 右上角單一變形膠囊按鈕：以原「資訊卡重置鈕」右上角為固定錨點，開關時同步水平 (88dp⇄30dp) 與垂直 (40dp⇄30dp) 平滑縮放切換
+            val hasCheckedItems = totalCount > uncheckedCount
+            val isCloseRole = isSettingsInteractionOpen
+            val morphButtonEnabled = isCloseRole || hasCheckedItems
+            val morphButtonLabel = stringResource(
+                if (isCloseRole) R.string.action_close else R.string.action_reset_all
+            )
+            val resetBtnWidthPx = with(density) { 88.dp.toPx() }
+            val resetBtnHeightPx = with(density) { 40.dp.toPx() }
+            val closeBtnSizePx = with(density) { 30.dp.toPx() }
+            val resetBgColor = if (hasCheckedItems) {
+                colorScheme.surfaceContainerHighest
+            } else {
+                colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
             }
+            val closeBgColor = colorScheme.surfaceContainerHighest
+            val closeBorderColor = colorScheme.outlineVariant
+            val morphStrokeWidthPx = with(density) { 1.dp.toPx() }
+            val morphShape = remember { RoundedCornerShape(50) }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
-            TactileIconButton(
-                onClick = onClose,
+            Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .testTag("close_info_card_settings_button"),
-                shape = CircleShape,
-                containerColor = colorScheme.surfaceContainerHighest,
-                contentColor = colorScheme.onSurfaceVariant,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                    .align(Alignment.TopEnd)
+                    .padding(top = 14.dp, end = 18.dp)
+                    .layout { measurable, _ ->
+                        val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                        val wPx = lerp(resetBtnWidthPx, closeBtnSizePx, m).roundToInt().coerceAtLeast(1)
+                        val hPx = lerp(resetBtnHeightPx, closeBtnSizePx, m).roundToInt().coerceAtLeast(1)
+                        val placeable = measurable.measure(Constraints.fixed(wPx, hPx))
+                        layout(wPx, hPx) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
+                    .clip(morphShape)
+                    .drawBehind {
+                        val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                        val bgColor = lerpColor(resetBgColor, closeBgColor, m)
+                        val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                        drawRoundRect(color = bgColor, cornerRadius = corner)
+                        if (m > 0.005f) {
+                            val half = morphStrokeWidthPx * 0.5f
+                            val insetRadius = (size.height * 0.5f - half).coerceAtLeast(0f)
+                            drawRoundRect(
+                                color = closeBorderColor.copy(alpha = closeBorderColor.alpha * m),
+                                topLeft = Offset(half, half),
+                                size = Size(
+                                    width = (size.width - morphStrokeWidthPx).coerceAtLeast(0f),
+                                    height = (size.height - morphStrokeWidthPx).coerceAtLeast(0f)
+                                ),
+                                cornerRadius = CornerRadius(insetRadius, insetRadius),
+                                style = Stroke(width = morphStrokeWidthPx)
+                            )
+                        }
+                    }
+                    .slideOutCancelClickable(
+                        enabled = morphButtonEnabled,
+                        shape = morphShape,
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onPressChanged = { pressed ->
+                            if (!currentIsSettingsPanelActive) {
+                                isChildActionButtonPressed = pressed
+                            }
+                        },
+                        onClick = {
+                            if (isCloseRole) {
+                                closeSettingsPanel()
+                            } else {
+                                onReset()
+                            }
+                        }
+                    )
+                    .semantics {
+                        contentDescription = morphButtonLabel
+                    }
+                    .testTag(if (isCloseRole) "close_info_card_settings_button" else "reset_checklist_button"),
+                contentAlignment = Alignment.Center
             ) {
+                val resetContentColor = if (hasCheckedItems) {
+                    colorScheme.onSurface
+                } else {
+                    colorScheme.onSurface.copy(alpha = 0.38f)
+                }
+                Row(
+                    modifier = Modifier
+                        .requiredSize(width = 88.dp, height = 40.dp)
+                        .clearAndSetSemantics { }
+                        .graphicsLayer {
+                            val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                            val fade = (1f - m / 0.48f).coerceIn(0f, 1f)
+                            alpha = fade
+                            val s = lerp(0.82f, 1f, fade)
+                            scaleX = s
+                            scaleY = s
+                        },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        tint = resetContentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.action_reset_all),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = resetContentColor,
+                        maxLines = 1
+                    )
+                }
+
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.action_close),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            if (activeTab == 0 || activeTab == 1) {
-                Column(
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // 新增標籤列：名稱輸入框 + 新增按鈕
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            color = colorScheme.surfaceContainerHighest,
-                            border = BorderStroke(1.dp, colorScheme.outlineVariant)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (newTagName.isEmpty()) {
-                                    Text(
-                                        text = stringResource(
-                                            if (currentTagScope == TagScope.GLOBAL) {
-                                                R.string.item_tags_new_global_placeholder
-                                            } else {
-                                                R.string.item_tags_new_checklist_placeholder
-                                            }
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                BasicTextField(
-                                    value = newTagName,
-                                    onValueChange = { newTagName = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = colorScheme.onSurface,
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    cursorBrush = SolidColor(colorScheme.primary),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { submitNewTag() }),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_new_tag_name_input")
-                                )
-                            }
+                        .size(16.dp)
+                        .clearAndSetSemantics { }
+                        .graphicsLayer {
+                            val m = topRightButtonMorphAnim.value.coerceIn(0f, 1f)
+                            val fade = ((m - 0.42f) / 0.53f).coerceIn(0f, 1f)
+                            alpha = fade
+                            val s = lerp(0.60f, 1f, fade)
+                            scaleX = s
+                            scaleY = s
+                            rotationZ = lerp(-90f, 0f, fade)
                         }
-
-                        TactileButton(
-                            onClick = submitNewTag,
-                            enabled = canCreateTag,
-                            shape = RoundedCornerShape(14.dp),
-                            containerColor = colorScheme.primary,
-                            contentColor = colorScheme.onPrimary,
-                            disabledContainerColor = colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
-                            disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .height(36.dp)
-                                .testTag("settings_create_tag_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = stringResource(R.string.action_create),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // 預設圖示挑選列（全域標籤顯示實心圖示；清單標籤顯示空心圖示）
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TagCatalog.PRESET_ICONS.forEach { option ->
-                            val isIconSelected = selectedIconKey == option.key
-                            TactileIconButton(
-                                onClick = {
-                                    selectedIconKey = option.key
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .testTag("settings_tag_icon_${option.key}"),
-                                shape = CircleShape,
-                                containerColor = if (isIconSelected) {
-                                    colorScheme.primaryContainer
-                                } else {
-                                    colorScheme.surfaceContainerHighest
-                                },
-                                contentColor = if (isIconSelected) {
-                                    colorScheme.onPrimaryContainer
-                                } else {
-                                    colorScheme.onSurfaceVariant
-                                },
-                                border = BorderStroke(
-                                    width = if (isIconSelected) 1.5.dp else 1.dp,
-                                    color = if (isIconSelected) colorScheme.primary else colorScheme.outlineVariant
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = option.iconFor(currentTagScope),
-                                    contentDescription = option.key,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // 當前分頁標籤列表（支援點擊右側刪除按鈕移除並連動清理項目）
-                    if (activeScopeTags.isEmpty()) {
-                        Text(
-                            text = stringResource(
-                                if (currentTagScope == TagScope.GLOBAL) {
-                                    R.string.settings_global_tags_empty_hint
-                                } else {
-                                    R.string.settings_checklist_tags_empty_hint
-                                }
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
-                    } else {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            activeScopeTags.forEach { tagDef ->
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = colorScheme.surfaceContainerHighest,
-                                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                                    modifier = Modifier.testTag("settings_pool_tag_${tagDef.storageToken}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = TagCatalog.resolveTagIcon(
-                                                iconKey = tagDef.iconKey,
-                                                scope = tagDef.scope
-                                            ),
-                                            contentDescription = null,
-                                            tint = colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = tagDef.name,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colorScheme.onSurface,
-                                            maxLines = 1
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        TactileIconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onDeleteTagFromPool(tagDef)
-                                            },
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .testTag("delete_pool_tag_${tagDef.storageToken}"),
-                                            shape = CircleShape,
-                                            containerColor = colorScheme.errorContainer.copy(alpha = 0.65f),
-                                            contentColor = colorScheme.onErrorContainer
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = stringResource(
-                                                    R.string.cd_delete_tag_from_pool,
-                                                    tagDef.name
-                                                ),
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // 封存項目內嵌檢視
-                if (archivedItems.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Archive,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.archived_items_empty_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.archived_items_empty_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        archivedItems.forEach { archivedItem ->
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("inline_archived_item_${archivedItem.id}")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = archivedItem.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        TactileIconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onUnarchiveItem(archivedItem)
-                                            },
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .testTag("inline_unarchive_${archivedItem.id}"),
-                                            shape = CircleShape,
-                                            containerColor = colorScheme.primaryContainer,
-                                            contentColor = colorScheme.onPrimaryContainer
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Unarchive,
-                                                contentDescription = stringResource(
-                                                    R.string.cd_unarchive_item,
-                                                    archivedItem.label
-                                                ),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                        TactileIconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onDeleteArchivedItemForever(archivedItem)
-                                            },
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .testTag("inline_delete_archived_${archivedItem.id}"),
-                                            shape = CircleShape,
-                                            containerColor = colorScheme.errorContainer.copy(alpha = 0.72f),
-                                            contentColor = colorScheme.onErrorContainer
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = stringResource(
-                                                    R.string.cd_delete_archived_item_forever,
-                                                    archivedItem.label
-                                                ),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                )
             }
         }
     }
@@ -1282,6 +1183,7 @@ fun CapsuleCheckItemRow(
     isEditing: Boolean = false,
     isFloatingDragged: Boolean = false,
     hasAutoRestore: Boolean = false,
+    displayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig(),
     tagPool: List<TagDefinition> = emptyList(),
     activeItemReminder: ReminderEntity? = null,
     onOpenItemReminder: () -> Unit = {},
@@ -1300,6 +1202,7 @@ fun CapsuleCheckItemRow(
     onCancelEdit: () -> Unit = {},
     onLongClickItemTags: () -> Unit = {},
     onArchive: () -> Unit = {},
+    onMigrate: (String) -> Unit = {},
     onDelete: () -> Unit = {},
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
@@ -1552,8 +1455,8 @@ fun CapsuleCheckItemRow(
     val checkedBadgeBgColor = colorScheme.surfaceContainerHighest
 
     val isDarkSurface = colorScheme.surface.luminance() < 0.5f
-    val statusCheckedLabel = stringResource(R.string.status_checked)
-    val statusUncheckedLabel = stringResource(R.string.status_unchecked)
+    val statusCheckedLabel = displayConfig.resolveCheckedLabel(stringResource(R.string.status_checked))
+    val statusUncheckedLabel = displayConfig.resolveUncheckedLabel(stringResource(R.string.status_unchecked))
     val markUncheckedActionLabel = stringResource(R.string.a11y_mark_unchecked)
     val markCheckedActionLabel = stringResource(R.string.a11y_mark_checked)
     val dragReorderDescription = stringResource(R.string.cd_drag_reorder_item, item.label)
@@ -1937,7 +1840,7 @@ fun CapsuleCheckItemRow(
                         )
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    // 左起：封存 (32.dp) → 確認(✓) (32.dp 精準對齊原鉛筆) → 取消(✗) (34.dp 對齊拖曳手把)；原標籤按鈕已整合至標籤狀態膠囊
+                    // 左起：封存 (32.dp，左移一格) → 遷移 (32.dp，原封存位) → 確認(✓) (32.dp 對齊原鉛筆) → 取消(✗) (34.dp 對齊拖曳手把)
                     TactileIconButton(
                         onClick = {
                             keyboardController?.hide()
@@ -1952,6 +1855,24 @@ fun CapsuleCheckItemRow(
                         Icon(
                             imageVector = Icons.Rounded.Archive,
                             contentDescription = stringResource(R.string.cd_archive_item),
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    TactileIconButton(
+                        onClick = {
+                            keyboardController?.hide()
+                            val draftLabel = editValue.text.trim().ifEmpty { item.label }
+                            onMigrate(draftLabel)
+                        },
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("migrate_item_button_${item.id}"),
+                        contentColor = colorScheme.onSurfaceVariant,
+                        onPressChanged = { pressed -> isChildButtonPressed = pressed }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
+                            contentDescription = stringResource(R.string.cd_migrate_item),
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -2129,19 +2050,37 @@ fun CapsuleCheckItemRow(
                                             tint = colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(13.5.dp)
                                         )
+                                        val uncheckedStyle = if (statusUncheckedLabel.length >= 4) {
+                                            MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                                        } else if (statusUncheckedLabel.length == 3) {
+                                            MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                                        } else {
+                                            MaterialTheme.typography.labelMedium
+                                        }
+                                        val checkedStyle = if (statusCheckedLabel.length >= 4) {
+                                            MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                                        } else if (statusCheckedLabel.length == 3) {
+                                            MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                                        } else {
+                                            MaterialTheme.typography.labelMedium
+                                        }
                                         Text(
                                             text = statusUncheckedLabel,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = uncheckedStyle,
                                             fontWeight = FontWeight.Bold,
                                             color = colorScheme.onTertiaryContainer,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = statusCheckedLabel,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = checkedStyle,
                                             fontWeight = FontWeight.Medium,
                                             color = colorScheme.onSurfaceVariant,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Icon(
                                             imageVector = when {
@@ -2159,9 +2098,15 @@ fun CapsuleCheckItemRow(
                                     }
                                 ) { badgeMeasurables, _ ->
                                     val checkPlaceable = badgeMeasurables[0].measure(badgeUnboundedConstraints)
-                                    val uncheckedTextPlaceable = badgeMeasurables[1].measure(badgeUnboundedConstraints)
-                                    val checkedTextPlaceable = badgeMeasurables[2].measure(badgeUnboundedConstraints)
                                     val bellPlaceable = badgeMeasurables[3].measure(badgeUnboundedConstraints)
+                                    val sidePaddingPx = with(density) { 8.dp.roundToPx() }
+                                    val maxLabelWidthPx = (
+                                        badgeWidthPx - maxOf(checkPlaceable.width, bellPlaceable.width) -
+                                            badgeIconGapPx.roundToInt() - sidePaddingPx
+                                        ).coerceAtLeast(1)
+                                    val labelConstraints = Constraints(maxWidth = maxLabelWidthPx)
+                                    val uncheckedTextPlaceable = badgeMeasurables[1].measure(labelConstraints)
+                                    val checkedTextPlaceable = badgeMeasurables[2].measure(labelConstraints)
 
                                     // 外層膠囊容器尺寸嚴格鎖定為 64.dp x 28.dp，整合待備鈴鐺與已備對勾雙向滑動轉場
                                     layout(badgeWidthPx, badgeHeightPx) {

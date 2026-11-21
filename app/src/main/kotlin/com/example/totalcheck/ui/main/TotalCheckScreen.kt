@@ -41,9 +41,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +83,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -89,14 +93,25 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -106,16 +121,21 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.parser.AppBackupCodec
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.repository.ReminderLongPressOutcome
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,6 +143,7 @@ import kotlin.math.roundToInt
 fun TotalCheckScreen(
     viewModel: MainViewModel,
     onToggleTheme: (originInRoot: Offset) -> Unit,
+    onToggleDynamicColor: (originInRoot: Offset) -> Unit,
     onPreCaptureTheme: () -> Unit,
     onCancelPreCaptureTheme: () -> Unit,
     isThemeTransitioning: Boolean,
@@ -143,13 +164,23 @@ fun TotalCheckScreen(
     val pendingScrollToChecklistId by viewModel.pendingScrollToChecklistId.collectAsStateWithLifecycle()
     val pendingAutoFocusInput by viewModel.pendingAutoFocusInput.collectAsStateWithLifecycle()
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val isDarkMode = themeConfig?.isDarkMode ?: true
     val useDynamicColor = themeConfig?.useDynamicColor ?: false
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
     val tagPool by viewModel.tagPool.collectAsStateWithLifecycle()
     val checklistTagPools by viewModel.checklistTagPools.collectAsStateWithLifecycle()
+    val checklistDisplayConfigs by viewModel.checklistDisplayConfigs.collectAsStateWithLifecycle()
+    val selectedChecklistId by viewModel.selectedChecklistId.collectAsStateWithLifecycle()
     val showUncheckedOnly = filterState.showUncheckedOnly
     val isStartupLoading by viewModel.isStartupLoading.collectAsStateWithLifecycle()
+    val clipboardManager = LocalClipboardManager.current
+
+    var isGlobalSettingsOpen by remember { mutableStateOf(false) }
+    var isGlobalSettingsMounted by remember { mutableStateOf(false) }
+    var globalSettingsAnchorInRoot by remember { mutableStateOf(Offset.Unspecified) }
+    val globalSettingsOpenProgress = remember { Animatable(0f) }
+    val globalSettingsSnackbarHostState = remember { SnackbarHostState() }
 
     val inputTextState = remember { mutableStateOf("") }
     var modalContent by remember { mutableStateOf<ChecklistModalContent?>(null) }
@@ -210,6 +241,71 @@ fun TotalCheckScreen(
         previousEditingItemId = editingItemId
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingExportJsonPayload by remember { mutableStateOf<String?>(null) }
+    val exportJsonFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val payload = pendingExportJsonPayload
+        pendingExportJsonPayload = null
+        if (uri == null || payload == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(payload)
+                    } ?: error("Cannot open output stream")
+                }.isSuccess
+            }
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = context.getString(
+                    if (saved) {
+                        R.string.snackbar_transfer_saved_json_file
+                    } else {
+                        R.string.snackbar_transfer_save_json_failed
+                    }
+                ),
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
+    val onExportChecklistJsonFileStable: (Long) -> Unit = remember(viewModel, exportJsonFileLauncher) {
+        { checklistId ->
+            val export = viewModel.buildChecklistFullJsonExport(checklistId)
+            if (export != null) {
+                pendingExportJsonPayload = export.second
+                exportJsonFileLauncher.launch(export.first)
+            }
+        }
+    }
+    var pendingAppBackupJsonPayload by remember { mutableStateOf<String?>(null) }
+    val exportAppBackupFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val payload = pendingAppBackupJsonPayload
+        pendingAppBackupJsonPayload = null
+        if (uri == null || payload == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(payload)
+                    } ?: error("Cannot open output stream")
+                }.isSuccess
+            }
+            globalSettingsSnackbarHostState.currentSnackbarData?.dismiss()
+            globalSettingsSnackbarHostState.showSnackbar(
+                message = context.getString(
+                    if (saved) {
+                        R.string.snackbar_app_backup_saved_file
+                    } else {
+                        R.string.snackbar_app_backup_save_failed
+                    }
+                ),
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
     var pendingQuickReminderAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val quickReminderPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -305,7 +401,7 @@ fun TotalCheckScreen(
     val navBarInsets = WindowInsets.navigationBars
     val isImeVisible = WindowInsets.isImeVisible
     val isImeVisibleState = rememberUpdatedState(isImeVisible)
-    val isModalPresent = isModalOpen || modalContent != null
+    val isModalPresent = isModalOpen || modalContent != null || isGlobalSettingsOpen || isGlobalSettingsMounted
     val shouldFreezeMainIme = isModalPresent || suppressMainImeUntilClosed || isHeaderOrCardInputActive
     val shouldFreezeMainImeState = rememberUpdatedState(shouldFreezeMainIme)
     val isModalPresentState = rememberUpdatedState(isModalPresent)
@@ -578,8 +674,9 @@ fun TotalCheckScreen(
     }
 
     CompositionLocalProvider(LocalKeyboardFocusVisible provides keyboardFocusController) {
+        Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .trackKeyboardFocusVisibility(keyboardFocusController),
             containerColor = colorScheme.surface,
@@ -596,10 +693,23 @@ fun TotalCheckScreen(
                 isDarkTheme = isDarkMode,
                 useDynamicColor = useDynamicColor,
                 isThemeTransitioning = isThemeTransitioning,
+                settingsRotationProgressProvider = { globalSettingsOpenProgress.value },
+                onSettingsAnchorPositioned = { center -> globalSettingsAnchorInRoot = center },
+                onOpenGlobalSettings = { origin ->
+                    commitActiveInlineEdit()
+                    suppressMainImeUntilClosed = true
+                    softwareKeyboardController?.hide()
+                    focusManager.clearFocus()
+                    if (origin.isSpecified) {
+                        globalSettingsAnchorInRoot = origin
+                    }
+                    isGlobalSettingsMounted = true
+                    isGlobalSettingsOpen = true
+                },
                 onToggleTheme = onToggleTheme,
+                onToggleDynamicColor = onToggleDynamicColor,
                 onPreCaptureTheme = onPreCaptureTheme,
-                onCancelPreCaptureTheme = onCancelPreCaptureTheme,
-                onToggleDynamicColor = { viewModel.toggleDynamicColor() }
+                onCancelPreCaptureTheme = onCancelPreCaptureTheme
             )
 
             Box(
@@ -999,6 +1109,8 @@ fun TotalCheckScreen(
                                                     }
                                                 }
                                         ) {
+                                            val checklistDisplayConfig = checklistDisplayConfigs[checklist.id]
+                                                ?: ChecklistDisplayConfig()
                                             ChecklistPageContent(
                                                 checklist = checklist,
                                                 stableItems = stableItems,
@@ -1012,6 +1124,7 @@ fun TotalCheckScreen(
                                                 filterState = filterState,
                                                 stableGlobalTagPool = stableGlobalTagPool,
                                                 stableChecklistTagPool = stableChecklistTagPool,
+                                                displayConfig = checklistDisplayConfig,
                                                 editingItemId = pageEditingItemId,
                                                 isActivePageProvider = isActivePageProvider,
                                                 isReducedMotion = isReducedMotion,
@@ -1033,7 +1146,8 @@ fun TotalCheckScreen(
                                                 onClearEditingIfMatches = onClearEditingIfMatchesStable,
                                                 onOpenModal = onOpenModalStable,
                                                 onReminderLongPress = triggerReminderLongPress,
-                                                onSettingsPanelOpenChanged = onSettingsPanelOpenChangedPage
+                                                onSettingsPanelOpenChanged = onSettingsPanelOpenChangedPage,
+                                                onExportChecklistJsonFile = onExportChecklistJsonFileStable
                                             )
                                         }
                                     }
@@ -1098,7 +1212,13 @@ fun TotalCheckScreen(
                     }
                 }
 
+                    val activeChecklistIdForQuickBar = selectedChecklistId ?: checklists.firstOrNull()?.id
+                    val activeQuickInputPlaceholder = activeChecklistIdForQuickBar
+                        ?.let { checklistDisplayConfigs[it]?.quickInputPlaceholder }
+                        .orEmpty()
                     QuickInputBarHost(
+                        activeChecklistId = activeChecklistIdForQuickBar,
+                        customPlaceholder = activeQuickInputPlaceholder,
                         inputTextState = inputTextState,
                         onValueChange = {
                             if (editingItemId == null) {
@@ -1110,6 +1230,26 @@ fun TotalCheckScreen(
                         onSubmit = {
                             if (isReadyForInput && editingItemId == null) {
                                 submitHolder.onSubmit?.invoke()
+                            }
+                        },
+                        onSaveCustomPlaceholder = { newPlaceholder ->
+                            val targetId = activeChecklistIdForQuickBar ?: return@QuickInputBarHost
+                            viewModel.updateChecklistQuickInputPlaceholder(targetId, newPlaceholder)
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    message = context.getString(R.string.snackbar_quick_input_placeholder_saved),
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                        },
+                        onClipboardEmpty = {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    message = context.getString(R.string.snackbar_quick_input_clipboard_empty),
+                                    duration = SnackbarDuration.Short
+                                )
                             }
                         },
                         imeInsets = imeInsets,
@@ -1294,6 +1434,35 @@ fun TotalCheckScreen(
                         closeModal(restoreFocus = true)
                         viewModel.selectFilterTag(selectedTagToken, checklistId)
                     },
+                    allChecklists = checklists,
+                    itemsByChecklist = itemsByChecklist,
+                    onConfirmMigrateItem = { item, targetChecklistId, updatedLabel ->
+                        closeModal(restoreFocus = false)
+                        viewModel.migrateItem(
+                            item = item,
+                            targetChecklistId = targetChecklistId,
+                            updatedLabel = updatedLabel
+                        ) { snapshot ->
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val result = snackbarHostState.showSnackbar(
+                                    message = context.getString(
+                                        R.string.snackbar_migrated_item,
+                                        snapshot.updatedLabel,
+                                        snapshot.targetChecklistName
+                                    ),
+                                    actionLabel = context.getString(R.string.action_undo),
+                                    duration = SnackbarDuration.Short
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    viewModel.undoMigrateItem(snapshot)
+                                }
+                            }
+                        }
+                    },
+                    onSwitchToCreateChecklist = {
+                        openModal(ChecklistModalContent.CreateChecklist, addChecklistFocusRequester)
+                    },
                     onExited = {
                         if (!isModalOpen) {
                             modalContent = null
@@ -1304,6 +1473,121 @@ fun TotalCheckScreen(
             }
         }
         }
+
+        if (isGlobalSettingsMounted) {
+            val totalActiveCount = remember(itemsByChecklist) {
+                itemsByChecklist.values.sumOf { it.size }
+            }
+            val totalArchivedCount = remember(archivedItemsByChecklist) {
+                archivedItemsByChecklist.values.sumOf { it.size }
+            }
+            GlobalSettingsModalOverlay(
+                isOpen = isGlobalSettingsOpen,
+                openProgress = globalSettingsOpenProgress,
+                anchorCenterInRoot = globalSettingsAnchorInRoot,
+                onRequestClose = {
+                    suppressMainImeUntilClosed = true
+                    isGlobalSettingsOpen = false
+                },
+                onExited = {
+                    if (!isGlobalSettingsOpen) {
+                        isGlobalSettingsMounted = false
+                    }
+                },
+                appLanguage = appLanguage,
+                onSelectAppLanguage = { lang ->
+                    viewModel.setAppLanguage(lang)
+                },
+                globalTagPool = tagPool,
+                onCreateGlobalTag = { name, iconKey ->
+                    viewModel.createTagInPool(
+                        name = name,
+                        iconKey = iconKey,
+                        scope = TagScope.GLOBAL
+                    ) { created ->
+                        scope.launch {
+                            globalSettingsSnackbarHostState.currentSnackbarData?.dismiss()
+                            globalSettingsSnackbarHostState.showSnackbar(
+                                message = context.getString(R.string.snackbar_created_pool_tag, created.name),
+                                duration = SnackbarDuration.Short
+                            )
+                        }
+                    }
+                },
+                onDeleteGlobalTag = { tagDef ->
+                    viewModel.deleteTagFromPool(tagDef) { snapshot ->
+                        scope.launch {
+                            globalSettingsSnackbarHostState.currentSnackbarData?.dismiss()
+                            val result = globalSettingsSnackbarHostState.showSnackbar(
+                                message = context.getString(R.string.snackbar_deleted_pool_tag, snapshot.tag.name),
+                                actionLabel = context.getString(R.string.action_undo),
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreDeletedTag(snapshot)
+                            }
+                        }
+                    }
+                },
+                totalChecklistCount = checklists.size,
+                totalActiveItemCount = totalActiveCount,
+                totalArchivedItemCount = totalArchivedCount,
+                totalReminderCount = reminders.size,
+                onExportBackupToFile = {
+                    viewModel.buildFullAppBackupExport { fileName, json ->
+                        pendingAppBackupJsonPayload = json
+                        exportAppBackupFileLauncher.launch(fileName)
+                    }
+                },
+                onCopyBackupJsonToClipboard = {
+                    viewModel.buildFullAppBackupExport { _, json ->
+                        clipboardManager.setText(AnnotatedString(json))
+                        scope.launch {
+                            globalSettingsSnackbarHostState.currentSnackbarData?.dismiss()
+                            globalSettingsSnackbarHostState.showSnackbar(
+                                message = context.getString(R.string.snackbar_app_backup_copied_json),
+                                duration = SnackbarDuration.Short
+                            )
+                        }
+                    }
+                },
+                onReadClipboardText = {
+                    clipboardManager.getText()?.text.orEmpty()
+                },
+                onParseBackupJson = { raw ->
+                    AppBackupCodec.parseAppBackupJson(raw)
+                },
+                onApplyAppBackup = { payload, overwriteExisting, applyPrefs, onCompleted ->
+                    val fallbackName = context.getString(R.string.transfer_default_imported_list_name)
+                    viewModel.applyAppBackup(
+                        payload = payload,
+                        overwriteExisting = overwriteExisting,
+                        applyPreferences = applyPrefs,
+                        fallbackChecklistName = fallbackName
+                    ) { outcome ->
+                        onCompleted(outcome)
+                        scope.launch {
+                            globalSettingsSnackbarHostState.currentSnackbarData?.dismiss()
+                            val msgRes = if (outcome.isOverwrite) {
+                                R.string.snackbar_app_backup_restored_overwrite
+                            } else {
+                                R.string.snackbar_app_backup_restored_merge
+                            }
+                            globalSettingsSnackbarHostState.showSnackbar(
+                                message = context.getString(
+                                    msgRes,
+                                    outcome.checklistCount,
+                                    outcome.activeItemCount + outcome.archivedItemCount
+                                ),
+                                duration = SnackbarDuration.Short
+                            )
+                        }
+                    }
+                },
+                snackbarHostState = globalSettingsSnackbarHostState
+            )
+        }
+        }
     }
 }
 
@@ -1312,18 +1596,25 @@ private fun TopAppHeaderBar(
     isDarkTheme: Boolean,
     useDynamicColor: Boolean,
     isThemeTransitioning: Boolean,
+    settingsRotationProgressProvider: () -> Float,
+    onSettingsAnchorPositioned: (centerInRoot: Offset) -> Unit,
+    onOpenGlobalSettings: (originInRoot: Offset) -> Unit,
     onToggleTheme: (originInRoot: Offset) -> Unit,
+    onToggleDynamicColor: (originInRoot: Offset) -> Unit,
     onPreCaptureTheme: () -> Unit,
-    onCancelPreCaptureTheme: () -> Unit,
-    onToggleDynamicColor: () -> Unit
+    onCancelPreCaptureTheme: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val isReducedMotion = LocalReducedMotion.current
+    var settingsButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var themeButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
+    // end = 12.dp 搭配 40.dp 主題鈕，與下方清單頁籤列最右側 40.dp 頁籤新增鈕（end = 12.dp）完全同軸對齊
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1331,29 +1622,44 @@ private fun TopAppHeaderBar(
             text = stringResource(R.string.header_brand_title),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
-            color = colorScheme.onSurface
+            color = colorScheme.onSurface,
+            modifier = Modifier.testTag("header_brand_title")
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TactileIconButton(
-                onClick = onToggleDynamicColor,
-                modifier = Modifier.size(42.dp),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val origin = settingsButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
+                        ?: Offset.Unspecified
+                    onOpenGlobalSettings(origin)
+                },
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("global_settings_button")
+                    .onGloballyPositioned { coords ->
+                        settingsButtonCoords = coords
+                        if (coords.isAttached) {
+                            onSettingsAnchorPositioned(coords.boundsInRoot().center)
+                        }
+                    },
                 shape = RoundedCornerShape(16.dp),
-                containerColor = if (useDynamicColor) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
-                contentColor = if (useDynamicColor) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (useDynamicColor) colorScheme.primary else colorScheme.outlineVariant
-                )
+                containerColor = colorScheme.surfaceContainerHigh,
+                contentColor = colorScheme.onSurfaceVariant,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Palette,
-                    contentDescription = stringResource(
-                        if (useDynamicColor) R.string.cd_disable_dynamic_color else R.string.cd_enable_dynamic_color
-                    ),
-                    modifier = Modifier.size(20.dp)
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.cd_global_settings),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            if (!isReducedMotion) {
+                                rotationZ = settingsRotationProgressProvider().coerceIn(0f, 1f) * 120f
+                            }
+                        }
                 )
             }
 
@@ -1371,8 +1677,22 @@ private fun TopAppHeaderBar(
                         ?: Offset.Unspecified
                     onToggleTheme(origin)
                 },
+                onLongClickLabel = stringResource(
+                    if (useDynamicColor) R.string.cd_disable_dynamic_color else R.string.cd_enable_dynamic_color
+                ),
+                onLongClickWithLocalOffset = { localPos ->
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val coords = themeButtonCoords?.takeIf { it.isAttached }
+                    val origin = when {
+                        coords != null && localPos.isSpecified -> coords.localToRoot(localPos)
+                        coords != null -> coords.boundsInRoot().center
+                        else -> Offset.Unspecified
+                    }
+                    onToggleDynamicColor(origin)
+                },
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
+                    .testTag("theme_toggle_button")
                     .onGloballyPositioned { themeButtonCoords = it },
                 shape = RoundedCornerShape(16.dp),
                 containerColor = colorScheme.surfaceContainerHigh,
@@ -1400,10 +1720,14 @@ private class ChecklistPageViewModelHolder(val viewModel: MainViewModel)
 
 @Composable
 private fun QuickInputBarHost(
+    activeChecklistId: Long?,
+    customPlaceholder: String,
     inputTextState: MutableState<String>,
     onValueChange: (String) -> Unit,
     canSubmit: Boolean,
     onSubmit: () -> Unit,
+    onSaveCustomPlaceholder: (String) -> Unit,
+    onClipboardEmpty: () -> Unit,
     imeInsets: WindowInsets,
     navBarInsets: WindowInsets,
     shouldFreezeImeProvider: () -> Boolean,
@@ -1414,10 +1738,14 @@ private fun QuickInputBarHost(
     modifier: Modifier = Modifier
 ) {
     QuickInputBar(
+        activeChecklistId = activeChecklistId,
+        customPlaceholder = customPlaceholder,
         value = inputTextState.value,
         onValueChange = onValueChange,
         canSubmit = canSubmit,
         onSubmit = onSubmit,
+        onSaveCustomPlaceholder = onSaveCustomPlaceholder,
+        onClipboardEmpty = onClipboardEmpty,
         imeInsets = imeInsets,
         navBarInsets = navBarInsets,
         shouldFreezeImeProvider = shouldFreezeImeProvider,
@@ -1443,6 +1771,7 @@ private fun ChecklistPageContent(
     filterState: ChecklistFilterState,
     stableGlobalTagPool: ImmutableList<TagDefinition>,
     stableChecklistTagPool: ImmutableList<TagDefinition>,
+    displayConfig: ChecklistDisplayConfig,
     editingItemId: Long?,
     isActivePageProvider: () -> Boolean,
     isReducedMotion: Boolean,
@@ -1464,12 +1793,14 @@ private fun ChecklistPageContent(
     onClearEditingIfMatches: (Long) -> Unit,
     onOpenModal: (ChecklistModalContent, FocusRequester?) -> Unit,
     onReminderLongPress: (Long, Long?, Boolean) -> Unit,
-    onSettingsPanelOpenChanged: (Boolean) -> Unit
+    onSettingsPanelOpenChanged: (Boolean) -> Unit,
+    onExportChecklistJsonFile: (Long) -> Unit
 ) {
     val items = stableItems.items
     val archivedItems = stableArchivedItems.items
     val globalTagPool = stableGlobalTagPool.items
     val checklistTagPool = stableChecklistTagPool.items
+    val clipboardManager = LocalClipboardManager.current
     val mergedAvailableTags = remember(globalTagPool, checklistTagPool) {
         globalTagPool + checklistTagPool
     }
@@ -1870,6 +2201,13 @@ private fun ChecklistPageContent(
                 filterState = filterState,
                 globalTagPool = globalTagPool,
                 checklistTagPool = checklistTagPool,
+                displayConfig = displayConfig,
+                onUpdateDisplayConfig = { updated ->
+                    viewModel.updateChecklistDisplayConfig(checklist.id, updated)
+                },
+                onResetDisplayConfig = {
+                    viewModel.resetChecklistDisplayConfig(checklist.id)
+                },
                 onToggleFilter = { viewModel.toggleFilterUncheckedOnly() },
                 onLongClickFilter = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1995,6 +2333,91 @@ private fun ChecklistPageContent(
                             }
                         }
                     }
+                },
+                onImportFromClipboard = { onCreatedNewChecklist ->
+                    val rawClipboard = clipboardManager.getText()?.text.orEmpty()
+                    val fallbackName = context.getString(R.string.transfer_default_imported_list_name)
+                    viewModel.importFromClipboardText(
+                        targetChecklistId = checklist.id,
+                        rawText = rawClipboard,
+                        fallbackChecklistName = fallbackName
+                    ) { outcome ->
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            when (outcome) {
+                                is ClipboardImportOutcome.EmptyClipboard -> {
+                                    snackbarHostState.showSnackbar(
+                                        message = context.getString(R.string.snackbar_transfer_clipboard_empty),
+                                        duration = SnackbarDuration.Short
+                                    )
+                                }
+
+                                is ClipboardImportOutcome.InvalidJson -> {
+                                    snackbarHostState.showSnackbar(
+                                        message = context.getString(R.string.snackbar_transfer_invalid_json),
+                                        duration = SnackbarDuration.Short
+                                    )
+                                }
+
+                                is ClipboardImportOutcome.AppendedItems -> {
+                                    val result = snackbarHostState.showSnackbar(
+                                        message = context.getString(
+                                            R.string.snackbar_transfer_appended_items,
+                                            outcome.count
+                                        ),
+                                        actionLabel = context.getString(R.string.action_undo),
+                                        duration = SnackbarDuration.Short
+                                    )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        viewModel.undoBulkImportedItems(outcome.insertedItemIds)
+                                    }
+                                }
+
+                                is ClipboardImportOutcome.CreatedChecklistFromJson -> {
+                                    onCreatedNewChecklist()
+                                    snackbarHostState.showSnackbar(
+                                        message = context.getString(
+                                            R.string.snackbar_transfer_created_json_checklist,
+                                            outcome.checklistName,
+                                            outcome.activeItemCount,
+                                            outcome.archivedItemCount,
+                                            outcome.reminderCount
+                                        ),
+                                        duration = SnackbarDuration.Short
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                onExportTextToClipboard = {
+                    val text = viewModel.buildChecklistTextExport(checklist.id)
+                    if (text != null) {
+                        clipboardManager.setText(AnnotatedString(text))
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                message = context.getString(R.string.snackbar_transfer_copied_text),
+                                duration = SnackbarDuration.Short
+                            )
+                        }
+                    }
+                },
+                onExportJsonToClipboard = {
+                    val export = viewModel.buildChecklistFullJsonExport(checklist.id)
+                    if (export != null) {
+                        clipboardManager.setText(AnnotatedString(export.second))
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                message = context.getString(R.string.snackbar_transfer_copied_json),
+                                duration = SnackbarDuration.Short
+                            )
+                        }
+                    }
+                },
+                onExportJsonToFile = {
+                    onExportChecklistJsonFile(checklist.id)
                 },
                 activeChecklistReminder = checklistReminder,
                 hasAnyActiveItemReminder = hasAnyActiveItemReminder,
@@ -2384,6 +2807,7 @@ private fun ChecklistPageContent(
                             },
                             isEditing = editingItemId == item.id,
                             hasAutoRestore = itemAutoRestore?.isEnabled == true,
+                            displayConfig = displayConfig,
                             tagPool = mergedAvailableTags,
                             activeItemReminder = itemReminder,
                             onOpenItemReminder = {
@@ -2488,6 +2912,21 @@ private fun ChecklistPageContent(
                                     }
                                 }
                             },
+                            onMigrate = { draftLabel ->
+                                stagingJobs.remove(item.id)?.cancel()
+                                stagingCheckedItemIds = stagingCheckedItemIds - item.id
+                                preEditScrollOffsetHolder.value = -1f
+                                onFinishEditForArchive()
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenModal(
+                                    ChecklistModalContent.MigrateItem(
+                                        item = item,
+                                        pendingLabel = draftLabel,
+                                        sourceChecklistId = checklist.id
+                                    ),
+                                    null
+                                )
+                            },
                             onDelete = {
                                 consecutiveDeleteTracker.recordDeleteCompleted()
                                 stagingJobs.remove(item.id)?.cancel()
@@ -2550,6 +2989,7 @@ private fun ChecklistPageContent(
                         isEditing = false,
                         isFloatingDragged = !isSettlingDrop,
                         hasAutoRestore = itemAutoRestoresById[draggedItem.id]?.isEnabled == true,
+                        displayConfig = displayConfig,
                         tagPool = mergedAvailableTags,
                         activeItemReminder = itemRemindersById[draggedItem.id],
                         modifier = Modifier
@@ -2587,10 +3027,14 @@ private fun ChecklistPageContent(
 
 @Composable
 private fun QuickInputBar(
+    activeChecklistId: Long?,
+    customPlaceholder: String,
     value: String,
     onValueChange: (String) -> Unit,
     canSubmit: Boolean,
     onSubmit: () -> Unit,
+    onSaveCustomPlaceholder: (String) -> Unit,
+    onClipboardEmpty: () -> Unit,
     imeInsets: WindowInsets,
     navBarInsets: WindowInsets,
     shouldFreezeImeProvider: () -> Boolean,
@@ -2602,7 +3046,84 @@ private fun QuickInputBar(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val clipboardManager = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val viewConfig = LocalViewConfiguration.current
+    val scope = rememberCoroutineScope()
     val bodyHeightHolder = remember { FloatValueHolder(0f) }
+
+    var isEditingPlaceholder by remember { mutableStateOf(false) }
+    var placeholderDraft by remember { mutableStateOf(TextFieldValue("")) }
+    var isNormalFieldFocused by remember { mutableStateOf(false) }
+    val placeholderFocusRequester = remember { FocusRequester() }
+
+    val currentCustomPlaceholder by rememberUpdatedState(customPlaceholder)
+    val currentCanSubmit by rememberUpdatedState(canSubmit)
+    val currentActiveChecklistId by rememberUpdatedState(activeChecklistId)
+    val currentIsEditingPlaceholder by rememberUpdatedState(isEditingPlaceholder)
+    val currentIsNormalFieldFocused by rememberUpdatedState(isNormalFieldFocused)
+
+    // 切換清單時立即退出原地提示文字編輯，避免草稿誤存至其他清單
+    LaunchedEffect(activeChecklistId) {
+        if (isEditingPlaceholder) {
+            isEditingPlaceholder = false
+            keyboardController?.hide()
+            focusManager.clearFocus()
+        }
+    }
+
+    LaunchedEffect(isEditingPlaceholder) {
+        if (isEditingPlaceholder) {
+            onInputFocused()
+            runCatching {
+                placeholderFocusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        }
+    }
+
+    val enterPlaceholderEditMode = remember {
+        {
+            if (currentCanSubmit && currentActiveChecklistId != null && !currentIsEditingPlaceholder) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                val initial = currentCustomPlaceholder
+                placeholderDraft = TextFieldValue(
+                    text = initial,
+                    selection = TextRange(initial.length)
+                )
+                isEditingPlaceholder = true
+            }
+        }
+    }
+
+    val cancelPlaceholderEdit = {
+        isEditingPlaceholder = false
+        keyboardController?.hide()
+        focusManager.clearFocus()
+    }
+
+    val commitPlaceholderEdit = {
+        val clean = ChecklistDisplayConfig.sanitizeField(
+            raw = placeholderDraft.text,
+            maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN
+        )
+        isEditingPlaceholder = false
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onSaveCustomPlaceholder(clean)
+    }
+
+    BackHandler(enabled = isEditingPlaceholder) {
+        cancelPlaceholderEdit()
+    }
+
+    val defaultPlaceholder = stringResource(R.string.quick_add_placeholder)
+    val resolvedPlaceholder = customPlaceholder.trim().ifEmpty { defaultPlaceholder }
+    val editPlaceholderA11yLabel = stringResource(R.string.cd_edit_quick_input_placeholder)
+    val pasteExclusionWidthPx = with(density) { 52.dp.toPx() }
 
     // 將導覽列靜態底部留白維持於 Surface 內，並於 GPU graphicsLayer 階段讀取 IME 高度，確保 1:1 上移與返回下移歸位且 0 Layout Placement
     Surface(
@@ -2642,41 +3163,271 @@ private fun QuickInputBar(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(inputFocusRequester)
-                            .onFocusChanged { if (it.isFocused) onInputFocused() },
-                        placeholder = { Text(stringResource(R.string.quick_add_placeholder)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = colorScheme.surfaceContainerHigh,
-                            focusedBorderColor = colorScheme.primary,
-                            unfocusedBorderColor = colorScheme.outlineVariant
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            if (canSubmit) onSubmit()
-                        })
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    TactileIconButton(
-                        onClick = onSubmit,
-                        enabled = canSubmit && value.isNotBlank(),
-                        modifier = Modifier.size(48.dp),
-                        containerColor = colorScheme.primary,
-                        contentColor = colorScheme.onPrimary,
-                        disabledContainerColor = colorScheme.onSurface.copy(alpha = 0.12f),
-                        disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = stringResource(R.string.cd_add_item)
+                    if (isEditingPlaceholder) {
+                        OutlinedTextField(
+                            value = placeholderDraft,
+                            onValueChange = { next ->
+                                val sanitized = ChecklistDisplayConfig.sanitizeSingleLineInput(
+                                    raw = next.text,
+                                    maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN
+                                )
+                                placeholderDraft = if (sanitized == next.text) {
+                                    next
+                                } else {
+                                    next.copy(
+                                        text = sanitized,
+                                        selection = TextRange(
+                                            next.selection.start.coerceAtMost(sanitized.length),
+                                            next.selection.end.coerceAtMost(sanitized.length)
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(placeholderFocusRequester)
+                                .onFocusChanged { if (it.isFocused) onInputFocused() }
+                                .testTag("quick_input_placeholder_edit_field"),
+                            leadingIcon = {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colorScheme.tertiaryContainer,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.quick_input_edit_placeholder_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
+                            },
+                            trailingIcon = if (placeholderDraft.text.isNotEmpty()) {
+                                {
+                                    TactileIconButton(
+                                        onClick = { placeholderDraft = TextFieldValue("") },
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .testTag("clear_quick_input_placeholder_button"),
+                                        shape = CircleShape,
+                                        contentColor = colorScheme.onSurfaceVariant
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.cd_clear_text),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.quick_input_edit_placeholder_hint),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colorScheme.surfaceContainerHigh,
+                                unfocusedContainerColor = colorScheme.surfaceContainerHigh,
+                                focusedBorderColor = colorScheme.tertiary,
+                                unfocusedBorderColor = colorScheme.tertiary.copy(alpha = 0.72f)
+                            ),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { commitPlaceholderEdit() })
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TactileIconButton(
+                            onClick = commitPlaceholderEdit,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("save_quick_input_placeholder_button"),
+                            containerColor = colorScheme.tertiary,
+                            contentColor = colorScheme.onTertiary
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = stringResource(R.string.cd_save_quick_input_placeholder),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TactileIconButton(
+                            onClick = cancelPlaceholderEdit,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("cancel_quick_input_placeholder_button"),
+                            containerColor = colorScheme.surfaceContainerHighest,
+                            contentColor = colorScheme.onSurfaceVariant
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_cancel_quick_input_placeholder),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    if (canSubmit && activeChecklistId != null) {
+                                        customActions = listOf(
+                                            CustomAccessibilityAction(editPlaceholderA11yLabel) {
+                                                enterPlaceholderEditMode()
+                                                true
+                                            }
+                                        )
+                                    }
+                                }
+                                .pointerInput(Unit) {
+                                    val touchSlop = viewConfig.touchSlop
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial
+                                        )
+                                        if (
+                                            !currentCanSubmit ||
+                                            currentActiveChecklistId == null ||
+                                            currentIsEditingPlaceholder ||
+                                            currentIsNormalFieldFocused ||
+                                            down.position.x >= size.width - pasteExclusionWidthPx
+                                        ) {
+                                            return@awaitEachGesture
+                                        }
+                                        var triggered = false
+                                        var cancelled = false
+                                        val holdJob = scope.launch {
+                                            delay(420L)
+                                            if (
+                                                !cancelled &&
+                                                currentCanSubmit &&
+                                                currentActiveChecklistId != null &&
+                                                !currentIsEditingPlaceholder &&
+                                                !currentIsNormalFieldFocused
+                                            ) {
+                                                triggered = true
+                                                enterPlaceholderEditMode()
+                                            }
+                                        }
+                                        try {
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null) {
+                                                    cancelled = true
+                                                    break
+                                                }
+                                                if (triggered) {
+                                                    change.consume()
+                                                    if (!change.pressed) break
+                                                    continue
+                                                }
+                                                if (!change.pressed) {
+                                                    cancelled = true
+                                                    break
+                                                }
+                                                val dist = hypot(
+                                                    change.position.x - down.position.x,
+                                                    change.position.y - down.position.y
+                                                )
+                                                if (dist > touchSlop) {
+                                                    cancelled = true
+                                                    break
+                                                }
+                                            }
+                                        } finally {
+                                            holdJob.cancel()
+                                        }
+                                    }
+                                }
+                        ) {
+                            OutlinedTextField(
+                                value = value,
+                                onValueChange = onValueChange,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(inputFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        isNormalFieldFocused = focusState.isFocused
+                                        if (focusState.isFocused) onInputFocused()
+                                    }
+                                    .testTag("quick_input_text_field"),
+                                placeholder = {
+                                    Text(
+                                        text = resolvedPlaceholder,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                trailingIcon = {
+                                    TactileIconButton(
+                                        onClick = {
+                                            if (!canSubmit) return@TactileIconButton
+                                            val rawText = clipboardManager.getText()?.text.orEmpty()
+                                            val singleLine = rawText
+                                                .replace(Regex("""[\r\n\t]+"""), " ")
+                                                .replace(Regex(""" {2,}"""), " ")
+                                                .trim()
+                                            if (singleLine.isEmpty()) {
+                                                onClipboardEmpty()
+                                            } else {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onValueChange(singleLine)
+                                            }
+                                        },
+                                        enabled = canSubmit,
+                                        modifier = Modifier
+                                            .padding(end = 4.dp)
+                                            .size(36.dp)
+                                            .testTag("quick_input_paste_button"),
+                                        shape = CircleShape,
+                                        contentColor = colorScheme.onSurfaceVariant
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentPaste,
+                                            contentDescription = stringResource(R.string.cd_paste_to_input),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = colorScheme.surfaceContainerHigh,
+                                    unfocusedContainerColor = colorScheme.surfaceContainerHigh,
+                                    focusedBorderColor = colorScheme.primary,
+                                    unfocusedBorderColor = colorScheme.outlineVariant
+                                ),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = {
+                                    if (canSubmit) onSubmit()
+                                })
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        TactileIconButton(
+                            onClick = onSubmit,
+                            enabled = canSubmit && value.isNotBlank(),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("quick_input_submit_button"),
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary,
+                            disabledContainerColor = colorScheme.onSurface.copy(alpha = 0.12f),
+                            disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = stringResource(R.string.cd_add_item)
+                            )
+                        }
                     }
                 }
             }

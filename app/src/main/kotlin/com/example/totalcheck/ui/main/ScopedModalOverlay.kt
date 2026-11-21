@@ -56,9 +56,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -175,6 +178,11 @@ internal sealed interface ChecklistModalContent {
         val activeTagToken: String?,
         val checklistId: Long,
     ) : ChecklistModalContent
+    data class MigrateItem(
+        val item: CheckItemEntity,
+        val pendingLabel: String,
+        val sourceChecklistId: Long,
+    ) : ChecklistModalContent
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -220,6 +228,10 @@ internal fun ScopedModalHost(
         tags: List<String>,
     ) -> Unit = { _, _, _, _ -> },
     onSelectFilterTag: (tagToken: String?, checklistId: Long) -> Unit = { _, _ -> },
+    allChecklists: List<ChecklistEntity> = emptyList(),
+    itemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
+    onConfirmMigrateItem: (item: CheckItemEntity, targetChecklistId: Long, updatedLabel: String) -> Unit = { _, _, _ -> },
+    onSwitchToCreateChecklist: () -> Unit = {},
     onExited: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1803,6 +1815,178 @@ internal fun ScopedModalHost(
                         }
                     }
                 }
+
+                is ChecklistModalContent.MigrateItem -> {
+                    val targetItem = modalContent.item
+                    val pendingLabel = modalContent.pendingLabel.trim().ifEmpty { targetItem.label }
+                    val sourceChecklistId = modalContent.sourceChecklistId
+                    val otherChecklists = remember(allChecklists, sourceChecklistId) {
+                        allChecklists.filter { it.id != sourceChecklistId }
+                    }
+                    ModalPanelContainer(
+                        panelProgressProvider = { panelProgress.value },
+                        translateYPx = translateYPx,
+                        isReducedMotion = isReducedMotion,
+                        hasTextInput = false,
+                        confirmEnabled = otherChecklists.isEmpty(),
+                        animateSize = true,
+                        primaryFocus = primaryFocus,
+                        cancelFocus = cancelFocus,
+                        confirmFocus = confirmFocus,
+                        onDismissRequest = dismissImeOrCloseModal,
+                        headerContent = {
+                            Text(
+                                text = stringResource(R.string.dialog_migrate_item_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = colorScheme.primaryContainer.copy(alpha = 0.72f)
+                            ) {
+                                Text(
+                                    text = pendingLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                            if (otherChecklists.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(R.string.dialog_migrate_item_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                        },
+                        footerContent = { onFocusIndexChanged ->
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TactileButton(
+                                    onClick = { if (isOpen) onRequestClose(true) },
+                                    shape = RoundedCornerShape(50),
+                                    containerColor = colorScheme.surfaceContainerHighest,
+                                    contentColor = colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .focusRequester(cancelFocus)
+                                        .onFocusChanged { if (it.isFocused) onFocusIndexChanged(0) }
+                                        .testTag("migrate_modal_close_button")
+                                ) {
+                                    Text(stringResource(R.string.action_close))
+                                }
+                                if (otherChecklists.isEmpty()) {
+                                    TactileButton(
+                                        onClick = {
+                                            if (isOpen) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSwitchToCreateChecklist()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        containerColor = colorScheme.primary,
+                                        contentColor = colorScheme.onPrimary,
+                                        modifier = Modifier
+                                            .focusRequester(confirmFocus)
+                                            .onFocusChanged { if (it.isFocused) onFocusIndexChanged(1) }
+                                            .testTag("migrate_modal_create_checklist_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(stringResource(R.string.action_create_new_checklist))
+                                    }
+                                }
+                            }
+                        }
+                    ) { _ ->
+                        if (otherChecklists.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("migrate_modal_empty_state")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colorScheme.secondaryContainer,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
+                                                contentDescription = null,
+                                                tint = colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.dialog_migrate_item_empty_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.dialog_migrate_item_empty_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 300.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                otherChecklists.forEach { targetChecklist ->
+                                    val count = itemsByChecklist[targetChecklist.id]?.size ?: 0
+                                    MigrateTargetChecklistRow(
+                                        name = targetChecklist.name,
+                                        itemCount = count,
+                                        testTag = "migrate_target_checklist_${targetChecklist.id}",
+                                        onClick = {
+                                            if (isOpen) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onConfirmMigrateItem(
+                                                    targetItem,
+                                                    targetChecklist.id,
+                                                    pendingLabel
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2265,6 +2449,74 @@ private fun FilterTagOptionRow(
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MigrateTargetChecklistRow(
+    name: String,
+    itemCount: Int,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+            .slideOutCancelClickable(
+                shape = RoundedCornerShape(16.dp),
+                role = Role.Button,
+                onClick = onClick
+            ),
+        shape = RoundedCornerShape(16.dp),
+        color = colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = 1.dp,
+            color = colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Checklist,
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colorScheme.surfaceContainerHighest
+            ) {
+                Text(
+                    text = stringResource(R.string.migrate_item_target_count, itemCount),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
