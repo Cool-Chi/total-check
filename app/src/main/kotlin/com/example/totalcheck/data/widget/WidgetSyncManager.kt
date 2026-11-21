@@ -9,6 +9,7 @@ import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.preferences.WidgetPreferences
@@ -58,6 +59,7 @@ data class WidgetUiSnapshot(
     val widgetStates: Map<Int, WidgetInstanceState> = emptyMap(),
     val themeConfig: ThemeConfig = ThemeConfig(isDarkMode = true, useDynamicColor = false),
     val remindersByChecklist: Map<Long, WidgetReminderSummary> = emptyMap(),
+    val displayConfigsByChecklist: Map<Long, ChecklistDisplayConfig> = emptyMap(),
 ) {
     fun stateForWidget(appWidgetId: Int): WidgetInstanceState =
         widgetStates[appWidgetId] ?: WidgetInstanceState()
@@ -72,6 +74,9 @@ data class WidgetUiSnapshot(
 
     fun reminderSummaryForChecklist(checklistId: Long): WidgetReminderSummary =
         remindersByChecklist[checklistId] ?: WidgetReminderSummary()
+
+    fun displayConfigForChecklist(checklistId: Long): ChecklistDisplayConfig =
+        displayConfigsByChecklist[checklistId] ?: ChecklistDisplayConfig()
 }
 
 object WidgetSyncManager {
@@ -647,14 +652,22 @@ object WidgetSyncManager {
             ChecklistRepository(appContext, dao, reminderDao).seedInitialDataIfNeeded()
         }
         val activeWidgetIds = getAllActiveWidgetIds(appContext)
-        val (checklists, prefsByWidget, allItems, loadedThemeConfig, enabledReminders) = dbWriteMutex.withLock {
+        val (checklists, prefsByWidget, allItems, loadedThemeConfig, enabledReminders, loadedDisplayConfigs) = dbWriteMutex.withLock {
             val loadedChecklists = dao.getAllChecklists()
             val loadedPrefs = prefsRepo.readAllWidgetStates(activeWidgetIds)
             val loadedItems = dao.getAllItems().filter { !it.isArchived }
             val diskThemeConfig = prefsRepo.themeConfig.first()
             val loadedReminders = reminderDao.getEnabledReminders()
                 .filter { it.scheduleKind == ReminderEntity.KIND_REMINDER }
-            SnapshotLoadTuple(loadedChecklists, loadedPrefs, loadedItems, diskThemeConfig, loadedReminders)
+            val diskDisplayConfigs = prefsRepo.readAllChecklistDisplayConfigs()
+            SnapshotLoadTuple(
+                checklists = loadedChecklists,
+                prefsByWidget = loadedPrefs,
+                allItems = loadedItems,
+                themeConfig = diskThemeConfig,
+                enabledReminders = loadedReminders,
+                displayConfigsByChecklist = diskDisplayConfigs,
+            )
         }
         val pendingOverride = overrideThemeConfig
         val effectiveThemeConfig = if (pendingOverride != null) {
@@ -698,6 +711,7 @@ object WidgetSyncManager {
             widgetStates = states,
             themeConfig = effectiveThemeConfig,
             remindersByChecklist = remindersByChecklist,
+            displayConfigsByChecklist = loadedDisplayConfigs,
         )
     }
 
@@ -719,5 +733,6 @@ object WidgetSyncManager {
         val allItems: List<CheckItemEntity>,
         val themeConfig: ThemeConfig,
         val enabledReminders: List<ReminderEntity>,
+        val displayConfigsByChecklist: Map<Long, ChecklistDisplayConfig>,
     )
 }

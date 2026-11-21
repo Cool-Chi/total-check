@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.totalcheck.data.parser.AppBackupPreferences
 import com.example.totalcheck.data.widget.WidgetSyncManager
 import com.example.totalcheck.ui.main.TagCatalog
 import com.example.totalcheck.ui.main.TagDefinition
@@ -31,6 +32,14 @@ data class WidgetPreferences(
     val resetConfirmUntilMillis: Long = 0L
 )
 
+data class AppPreferencesSnapshot(
+    val themeConfig: ThemeConfig,
+    val appLanguage: AppLanguage,
+    val globalTags: List<TagDefinition>,
+    val checklistTagPools: Map<Long, List<TagDefinition>>,
+    val checklistDisplayConfigs: Map<Long, ChecklistDisplayConfig>
+)
+
 class UserPreferencesRepository(context: Context) {
 
     private val appContext = context.applicationContext
@@ -47,6 +56,15 @@ class UserPreferencesRepository(context: Context) {
 
     val useDynamicColor: Flow<Boolean> = themeConfig.map { it.useDynamicColor }
 
+    val appLanguage: Flow<AppLanguage> = dataStore.data.map { prefs ->
+        val stored = prefs[KEY_APP_LANGUAGE]
+        if (stored != null) {
+            AppLanguage.fromStorageCode(stored)
+        } else {
+            AppLanguageManager.readCachedLanguage(appContext)
+        }
+    }
+
     /** 全域標籤池（跨清單共用，預設內建實心五角星「重要」標籤） */
     val tagPool: Flow<List<TagDefinition>> = dataStore.data.map { prefs ->
         TagCatalog.deserializeTagPool(
@@ -59,6 +77,11 @@ class UserPreferencesRepository(context: Context) {
     /** 清單標籤池（依 checklistId 隔離，僅在該清單內生效） */
     val checklistTagPools: Flow<Map<Long, List<TagDefinition>>> = dataStore.data.map { prefs ->
         TagCatalog.deserializeChecklistTagsMap(prefs[KEY_CHECKLIST_TAG_POOLS_JSON])
+    }
+
+    /** 單一清單自訂顯示文字設定（狀態標籤、進度文案與底部輸入提示，依 checklistId 隔離） */
+    val checklistDisplayConfigs: Flow<Map<Long, ChecklistDisplayConfig>> = dataStore.data.map { prefs ->
+        ChecklistDisplayConfig.deserializeMap(prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
     }
 
     suspend fun addOrUpdateTag(tag: TagDefinition) {
@@ -201,6 +224,118 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
+    suspend fun setChecklistTagPool(checklistId: Long, tags: List<TagDefinition>) {
+        if (checklistId <= 0L) return
+        val normalized = tags.mapNotNull { tag ->
+            val cleanName = TagCatalog.sanitizeTagName(tag.name)
+            if (cleanName.isEmpty()) {
+                null
+            } else {
+                tag.copy(
+                    name = cleanName,
+                    iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+                    scope = TagScope.CHECKLIST
+                )
+            }
+        }
+        dataStore.edit { prefs ->
+            val map = TagCatalog.deserializeChecklistTagsMap(prefs[KEY_CHECKLIST_TAG_POOLS_JSON])
+                .toMutableMap()
+            if (normalized.isEmpty()) {
+                map.remove(checklistId)
+            } else {
+                map[checklistId] = normalized
+            }
+            prefs[KEY_CHECKLIST_TAG_POOLS_JSON] = TagCatalog.serializeChecklistTagsMap(map)
+        }
+    }
+
+    suspend fun ensureGlobalTagsExist(tags: List<TagDefinition>) {
+        if (tags.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = TagCatalog.deserializeTagPool(
+                rawJson = prefs[KEY_TAG_POOL_JSON],
+                scope = TagScope.GLOBAL,
+                useDefaultSeedWhenMissing = true
+            ).toMutableList()
+            val existingNames = current.mapTo(HashSet()) { it.name }
+            var changed = false
+            for (tag in tags) {
+                val cleanName = TagCatalog.sanitizeTagName(tag.name)
+                if (cleanName.isEmpty() || !existingNames.add(cleanName)) continue
+                current.add(
+                    TagDefinition(
+                        name = cleanName,
+                        iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+                        scope = TagScope.GLOBAL
+                    )
+                )
+                changed = true
+            }
+            if (changed) {
+                prefs[KEY_TAG_POOL_JSON] = TagCatalog.serializeTagPool(current)
+            }
+        }
+    }
+
+    suspend fun readAllChecklistDisplayConfigs(): Map<Long, ChecklistDisplayConfig> {
+        val prefs = dataStore.data.first()
+        return ChecklistDisplayConfig.deserializeMap(prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
+    }
+
+    suspend fun setChecklistDisplayConfig(checklistId: Long, config: ChecklistDisplayConfig) {
+        if (checklistId <= 0L) return
+        val clean = config.normalized()
+        dataStore.edit { prefs ->
+            val map = ChecklistDisplayConfig.deserializeMap(prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
+                .toMutableMap()
+            if (clean.isDefault) {
+                map.remove(checklistId)
+            } else {
+                map[checklistId] = clean
+            }
+            prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON] = ChecklistDisplayConfig.serializeMap(map)
+        }
+        WidgetSyncManager.notifyDataChanged(appContext)
+    }
+
+    suspend fun updateChecklistQuickInputPlaceholder(checklistId: Long, placeholder: String) {
+        if (checklistId <= 0L) return
+        val cleanPlaceholder = ChecklistDisplayConfig.sanitizeField(
+            raw = placeholder,
+            maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN
+        )
+        dataStore.edit { prefs ->
+            val map = ChecklistDisplayConfig.deserializeMap(prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
+                .toMutableMap()
+            val current = map[checklistId] ?: ChecklistDisplayConfig()
+            val updated = current.copy(quickInputPlaceholder = cleanPlaceholder).normalized()
+            if (updated.isDefault) {
+                map.remove(checklistId)
+            } else {
+                map[checklistId] = updated
+            }
+            prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON] = ChecklistDisplayConfig.serializeMap(map)
+        }
+    }
+
+    suspend fun removeChecklistDisplayConfig(checklistId: Long): ChecklistDisplayConfig? {
+        if (checklistId <= 0L) return null
+        var removed: ChecklistDisplayConfig? = null
+        dataStore.edit { prefs ->
+            val map = ChecklistDisplayConfig.deserializeMap(prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
+                .toMutableMap()
+            removed = map.remove(checklistId)
+            if (removed != null) {
+                prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON] = ChecklistDisplayConfig.serializeMap(map)
+            }
+        }
+        if (removed != null) {
+            WidgetSyncManager.notifyDataChanged(appContext)
+        }
+        return removed
+    }
+
     suspend fun setDarkMode(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_IS_DARK_MODE] = enabled
@@ -211,6 +346,108 @@ class UserPreferencesRepository(context: Context) {
     suspend fun setUseDynamicColor(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_USE_DYNAMIC_COLOR] = enabled
+        }
+        WidgetSyncManager.notifyDataChanged(appContext)
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        AppLanguageManager.writeCachedLanguage(appContext, language)
+        dataStore.edit { prefs ->
+            prefs[KEY_APP_LANGUAGE] = language.storageCode
+        }
+        WidgetSyncManager.notifyDataChanged(appContext)
+    }
+
+    suspend fun readAllPreferencesSnapshot(): AppPreferencesSnapshot {
+        val prefs = dataStore.data.first()
+        val theme = ThemeConfig(
+            isDarkMode = prefs[KEY_IS_DARK_MODE] ?: true,
+            useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false
+        )
+        val language = prefs[KEY_APP_LANGUAGE]?.let { AppLanguage.fromStorageCode(it) }
+            ?: AppLanguageManager.readCachedLanguage(appContext)
+        val globalTags = TagCatalog.deserializeTagPool(
+            rawJson = prefs[KEY_TAG_POOL_JSON],
+            scope = TagScope.GLOBAL,
+            useDefaultSeedWhenMissing = true
+        )
+        val checklistTags = TagCatalog.deserializeChecklistTagsMap(prefs[KEY_CHECKLIST_TAG_POOLS_JSON])
+        val displayConfigs = ChecklistDisplayConfig.deserializeMap(prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
+        return AppPreferencesSnapshot(
+            themeConfig = theme,
+            appLanguage = language,
+            globalTags = globalTags,
+            checklistTagPools = checklistTags,
+            checklistDisplayConfigs = displayConfigs
+        )
+    }
+
+    suspend fun replaceAllGlobalTags(tags: List<TagDefinition>) {
+        val normalized = ArrayList<TagDefinition>(tags.size)
+        val seen = HashSet<String>(tags.size)
+        for (tag in tags) {
+            val cleanName = TagCatalog.sanitizeTagName(tag.name)
+            if (cleanName.isEmpty() || !seen.add(cleanName)) continue
+            normalized.add(
+                TagDefinition(
+                    name = cleanName,
+                    iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+                    scope = TagScope.GLOBAL
+                )
+            )
+        }
+        dataStore.edit { prefs ->
+            prefs[KEY_TAG_POOL_JSON] = TagCatalog.serializeTagPool(normalized)
+        }
+    }
+
+    suspend fun replaceAllChecklistTagPools(poolsByChecklist: Map<Long, List<TagDefinition>>) {
+        val cleanMap = LinkedHashMap<Long, List<TagDefinition>>()
+        for ((checklistId, tags) in poolsByChecklist) {
+            if (checklistId <= 0L) continue
+            val seen = HashSet<String>()
+            val normalized = tags.mapNotNull { tag ->
+                val cleanName = TagCatalog.sanitizeTagName(tag.name)
+                if (cleanName.isEmpty() || !seen.add(cleanName)) {
+                    null
+                } else {
+                    TagDefinition(
+                        name = cleanName,
+                        iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+                        scope = TagScope.CHECKLIST
+                    )
+                }
+            }
+            if (normalized.isNotEmpty()) {
+                cleanMap[checklistId] = normalized
+            }
+        }
+        dataStore.edit { prefs ->
+            prefs[KEY_CHECKLIST_TAG_POOLS_JSON] = TagCatalog.serializeChecklistTagsMap(cleanMap)
+        }
+    }
+
+    suspend fun replaceAllChecklistDisplayConfigs(configsByChecklist: Map<Long, ChecklistDisplayConfig>) {
+        val cleanMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
+        for ((checklistId, config) in configsByChecklist) {
+            if (checklistId <= 0L) continue
+            val normalized = config.normalized()
+            if (!normalized.isDefault) {
+                cleanMap[checklistId] = normalized
+            }
+        }
+        dataStore.edit { prefs ->
+            prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON] = ChecklistDisplayConfig.serializeMap(cleanMap)
+        }
+        WidgetSyncManager.notifyDataChanged(appContext)
+    }
+
+    suspend fun applyBackupPreferences(backupPrefs: AppBackupPreferences) {
+        AppLanguageManager.writeCachedLanguage(appContext, backupPrefs.appLanguage)
+        dataStore.edit { prefs ->
+            prefs[KEY_IS_DARK_MODE] = backupPrefs.isDarkMode
+            prefs[KEY_USE_DYNAMIC_COLOR] = backupPrefs.useDynamicColor
+            prefs[KEY_APP_LANGUAGE] = backupPrefs.appLanguage.storageCode
         }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
@@ -265,8 +502,10 @@ class UserPreferencesRepository(context: Context) {
     private companion object {
         val KEY_IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
+        val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         val KEY_TAG_POOL_JSON = stringPreferencesKey("tag_pool_json")
         val KEY_CHECKLIST_TAG_POOLS_JSON = stringPreferencesKey("checklist_tag_pools_json")
+        val KEY_CHECKLIST_DISPLAY_CONFIGS_JSON = stringPreferencesKey("checklist_display_configs_json")
 
         fun keySelectedChecklist(appWidgetId: Int) =
             longPreferencesKey("widget_selected_checklist_$appWidgetId")

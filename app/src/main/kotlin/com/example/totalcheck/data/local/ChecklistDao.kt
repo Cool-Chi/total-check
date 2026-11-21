@@ -45,6 +45,9 @@ interface ChecklistDao {
     @Query("SELECT MIN(sortOrder) FROM check_items WHERE checklistId = :checklistId")
     suspend fun getMinItemSortOrder(checklistId: Long): Int?
 
+    @Query("SELECT MAX(sortOrder) FROM check_items WHERE checklistId = :checklistId")
+    suspend fun getMaxItemSortOrder(checklistId: Long): Int?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChecklist(checklist: ChecklistEntity): Long
 
@@ -65,6 +68,9 @@ interface ChecklistDao {
 
     @Delete
     suspend fun deleteChecklist(checklist: ChecklistEntity)
+
+    @Query("DELETE FROM checklists")
+    suspend fun deleteAllChecklists()
 
     @Transaction
     suspend fun restoreChecklistWithItems(
@@ -94,6 +100,12 @@ interface ChecklistDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItems(items: List<CheckItemEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertItemsReturningIds(items: List<CheckItemEntity>): List<Long>
+
+    @Query("DELETE FROM check_items WHERE id IN (:itemIds)")
+    suspend fun deleteItemsByIds(itemIds: List<Long>)
 
     @Update
     suspend fun updateItem(item: CheckItemEntity)

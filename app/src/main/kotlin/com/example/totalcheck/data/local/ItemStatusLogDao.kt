@@ -26,4 +26,7 @@ interface ItemStatusLogDao {
 
     @Query("SELECT * FROM item_status_logs ORDER BY occurredAt DESC, id DESC LIMIT :limit")
     suspend fun getRecentLogs(limit: Int = 100): List<ItemStatusLogEntity>
+
+    @Query("DELETE FROM item_status_logs")
+    suspend fun deleteAllLogs()
 }

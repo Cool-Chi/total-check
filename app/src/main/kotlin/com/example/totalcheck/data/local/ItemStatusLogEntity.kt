@@ -47,5 +47,6 @@ data class ItemStatusLogEntity(
         const val RESET = "RESET"
         const val SCHEDULE_UPDATED = "SCHEDULE_UPDATED"
         const val TAGS_UPDATED = "TAGS_UPDATED"
+        const val MIGRATED = "MIGRATED"
     }
 }
