@@ -11,6 +11,7 @@
 - **最高優先級約束 — 部署與驗證邊界**：每次修改程式碼後，Agent 僅執行以下兩項指令將應用部署至實機並結束任務，**嚴禁自行呼叫 `android screen`、`android layout` 或任何 UI 自動化點擊/輸入測試**，統一交由使用者在側邊欄鏡像螢幕手動驗證：
   1. `.\gradlew :app:installDebug` 編譯並安裝至實機。
   2. `adb shell am start -n com.example.totalcheck/.MainActivity` 啟動應用。
+- **雲端硬碟 APK 分發與保留策略（僅 Antigravity 開發適用）**：需要提供使用者可安裝測試之正式發行版時，編譯已簽章 Release APK（`.\gradlew :app:assembleRelease`，產物位於 `app/build/outputs/apk/release/app-release.apk`），更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至使用者 Google Drive 根目錄；每次上傳後檢查根目錄中符合 `TotalCheck-*.apk` 的檔案，僅保留最新 **3** 份，其餘較舊版本移至垃圾桶（Trash）。
 
 ## 3. 技術棧與開發紅線 (Hard Constraints)
 1. **純離線架構**：`AndroidManifest.xml` **嚴禁**宣告 `android.permission.INTERNET` 或引入任何網路請求套件。M9 智慧提醒系統僅允許宣告本地排程與通知所需之系統權限（`POST_NOTIFICATIONS`、`SCHEDULE_EXACT_ALARM`、`USE_EXACT_ALARM`、`RECEIVE_BOOT_COMPLETED`、`VIBRATE`）。

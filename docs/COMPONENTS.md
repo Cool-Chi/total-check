@@ -34,16 +34,16 @@
 
 | 編號 | 正式名稱 | 程式碼元件 / `testTag` | 畫面位置與功能簡述 |
 | --- | --- | --- | --- |
-| `UI-11` | **清單資訊卡** | `CapsuleProgressModule` | **清單頁籤列**下方的主狀態卡片；長按非按鈕區 `350ms` 以兩段式卡片展開導航動效（`spring(0.82f, 360f)`）將高度 `1x ⇄ 2x` 平滑翻倍展開**資訊卡設定面板** |
+| `UI-11` | **清單資訊卡** | `CapsuleProgressModule` | **清單頁籤列**下方的主狀態卡片；長按非按鈕區經 `80ms` 緩衝＋`420ms` 漸進震動與外框漸變主色藍並微下沉至 `0.985f` 後，以單軸連續物理彈簧（`spring(0.86f, 270f)`）無縫 `1x ⇄ 2x (+16.dp)` 展開**資訊卡設定面板**；關閉時直接鏡像收合、無持續震動 |
 | `UI-12` | **資訊卡進度摘要** | `CapsuleProgressModule` | **清單資訊卡**左上角「尚缺 X / 共 Y 項」或「已備齊」狀態文字（支援各清單透過**設定面板設定區**自訂「尚缺前綴」與「全完成」文字） |
 | `UI-13` | **資訊卡進度條** | `CapsuleProgressModule` | **清單資訊卡**中段具備過衝彈簧效果的水平進度條 |
-| `UI-14` | **資訊卡重置鈕** | `CapsuleProgressModule` (`reset_checklist_button` / `close_info_card_settings_button`) | **清單資訊卡**右上角「重置」膠囊按鈕（`88.dp × 40.dp`），開關設定面板時以右上角為固定錨點採約 `450ms` 平滑變形動畫（`FastOutSlowInEasing`）與 `30.dp` 圓形關閉鈕（`✕`）雙向縮放切換 |
+| `UI-14` | **資訊卡重置鈕** | `CapsuleProgressModule` (`reset_checklist_button` / `close_info_card_settings_button`) | **清單資訊卡**右上角「重置」膠囊按鈕（`88.dp × 40.dp`，固定於 `top = 14.dp, end = 18.dp`；`slideOutCancelClickable` 置於繪製層外以確保按壓下沉時背景整體同步縮放無淺色外圈），開關設定面板時以右上角為固定錨點與展開進度連續同步變形（`88×40dp ⇄ 30×30dp`）切換為圓形關閉鈕（`✕`） |
 | `UI-15` | **資訊卡篩選鈕** | `CapsuleProgressModule` (`filter_unchecked_button`) | **清單資訊卡**左下 `40.dp` 圓鈕；短按切換「只看未帶」，長按開啟**標籤篩選彈窗**（選定後動態替換為對應實心／空心標籤圖示） |
 | `UI-16` | **資訊卡提醒鈕** | `CapsuleProgressModule` (`checklist_reminder_button`) | **清單資訊卡**右下 `40.dp` 圓鈕（左 1）；清單啟用提醒時藍色高亮，僅清單內有項目啟用提醒時維持中性底色並自動轉為實心鈴鐺 |
 | `UI-17` | **資訊卡編輯鈕** | `CapsuleProgressModule` (`rename_checklist_button`) | **清單資訊卡**右下 `40.dp` 圓鈕（左 2，鉛筆）；短按開啟**清單改名彈窗**，長按預留資訊卡版面配置擴充接口 |
 | `UI-18` | **資訊卡刪除鈕** | `CapsuleProgressModule` (`delete_checklist_button`) | **清單資訊卡**右下 `40.dp` 圓鈕（最右，垃圾桶）；開啟**清單刪除彈窗** |
-| `UI-19` | **資訊卡設定面板** | `InfoCardSettingsPanelContent` | 長按**清單資訊卡**兩段式零重組展開並 1:1 向下推移**項目堆疊列表**之內嵌 4 卡片輪播面板（維持 2 倍高度、左右 `56.dp` 邊距使中央卡片水平完全避開右上角關閉鈕，同時頂部上移釋放垂直空間，並嚴格禁止卡片內部左右滑動導覽） |
-| `UI-20` | **設定面板頂部標題列** | `InfoCardSettingsPanelContent` (`info_settings_page_indicators` / `close_info_card_settings_button`) | **資訊卡設定面板**精簡頂部細條頁碼區（`14.dp` 高、無標題文字）：置中 4 顆動態頁碼圓點指示器，並於右上角保留透過 `450ms` 變形切換而來之 `30.dp` 關閉按鈕（`✕`） |
+| `UI-19` | **資訊卡設定面板** | `InfoCardSettingsPanelContent` | 長按**清單資訊卡**由單軸 `smoothstep` 重疊溶轉無縫展開並 1:1 向下推移**項目堆疊列表**之內嵌 4 卡片中心聚焦（Center-focus Scaling）輪播面板（輪播起始於 `Y = 48.dp`，徹底低於右上角關閉鈕下緣 `44.dp`；依容器真實可見中心以 `smoothstep` 映射 `X:0.90f / Y:0.86f` 縮放、`alpha 0.84f` 與 Draw 階段漸層框線強化，底緣軸心 `0.90f` 並下移 `4.dp`，視覺焦點與 `settledPage` 業務選擇解耦；點擊側卡可直接聚焦，且已移除各卡片頂部副標小字） |
+| `UI-20` | **設定面板頂部標題列** | `LiquidSettingsPageIndicator` (`info_settings_page_indicators` / `close_info_card_settings_button`) | **資訊卡設定面板**頂部液態極簡圖示指示條（`22.dp` 高，與固定原位之關閉鈕 `✕` 垂直同軸齊平）：底層為 4 格極簡小圖示、中層為跟手預拉伸＋非對稱雙彈簧驅動之主色液態膠囊、頂層以 `clipPath` 像素級裁切無極切換為 `onPrimary` 極簡圓點 |
 | `UI-21` | **設定面板標籤管理區** | `TagScopeSettingsCard` (`settings_card_checklist_tags`) | 清單標籤（空心圖示）專屬矩形卡片（全域標籤已遷移至**全域設定面板**），採用固定 6 格非滑動液態圖示列（前 5 格系統固定常用圖示＋第 6 格「⋯」氣泡浮窗格選取更多圖示，選用非預設圖示時直接於第 6 格高亮顯示）與可垂直捲動之標籤晶片池 |
 | `UI-22` | **設定面板封存區** | `ArchivedItemsSettingsCard` (`settings_card_archived_items`) | 封存項目矩形卡片，內含標頭與可垂直捲動之封存項目列表（已完成項以刪除線＋淡化字色標示狀態，並提供單項還原與永久刪除按鈕） |
 | `UI-22b` | **設定面板匯入匯出區** | `ImportExportSettingsCard` (`settings_card_import_export`) | 匯入與匯出矩形卡片，支援剪貼簿自動辨識批量匯入（純文字追加／完整清單 JSON 新建）以及複製文字、複製完整 JSON 與儲存 JSON 檔案 |
@@ -95,7 +95,7 @@
 | `UI-46` | **標籤篩選彈窗** | `ChecklistModalContent.SelectFilterTag` | 長按**資訊卡篩選鈕**開啟的單一標籤篩選彈窗（含「全部項目」清除選項） |
 | `UI-47` | **獨立封存彈窗** | `ChecklistModalContent.ArchivedItems` | 獨立彈窗版封存檢視器（日常入口已整合至**資訊卡設定面板**之**設定面板封存區**） |
 | `UI-47b` | **項目遷移彈窗** | `ChecklistModalContent.MigrateItem` | 點擊**項目編輯工具列**之遷移鈕開啟的目標清單選擇彈窗（自動移除不相符標籤、保留提醒排程並支援復原；僅單一清單時引導建立新清單） |
-| `UI-47c` | **全域設定面板** | `GlobalSettingsModalOverlay` (`global_settings_modal_sheet`) | 點擊**頂欄設定鈕**自按鈕座標錨點平滑縮放展開並幾乎佔滿螢幕之單頁分組膠囊彈窗，內含應用程式語言切換（跟隨系統／繁體中文／English）、全域標籤管理（固定 6 格非滑動實心圖示列＋氣泡浮窗）與全量設定／資料 JSON 備份匯出及摘要確認匯入（支援合併匯入與兩段式確認覆蓋還原） |
+| `UI-47c` | **全域設定面板** | `GlobalSettingsModalOverlay` (`global_settings_modal_sheet`) | 點擊**頂欄設定鈕**自按鈕座標錨點平滑縮放展開、頂部保留 `62.dp` 間距以維持**頂欄設定鈕**清楚可見之單頁分組膠囊彈窗（標題列精簡保留主文字與關閉鈕，且各分組卡片均移除右上角副標小字）；內含應用程式語言切換（跟隨系統／繁體中文／English）、全域標籤管理（固定 6 格非滑動實心圖示列＋氣泡浮窗）與全量設定／資料 JSON 備份匯出及摘要確認匯入（支援合併匯入與兩段式確認覆蓋還原） |
 
 ---
 
