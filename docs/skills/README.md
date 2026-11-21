@@ -1,6 +1,6 @@
 # 動效技能庫索引（Compose Motion Skills）
 
-由 Total Check 專案內建 Jetpack Compose 動效逆向提煉與擴充，共 15 個去業務耦合、可跨專案複用的 `SKILL.md`。格式參考 [advanced-interaction-design](../advanced-interaction-design/SKILL.md)。
+由 Total Check 專案內建 Jetpack Compose 動效逆向提煉與擴充，共 18 個去業務耦合、可跨專案複用的 `SKILL.md`。格式參考 [advanced-interaction-design](../advanced-interaction-design/SKILL.md)。
 
 | # | 技能名稱 | 檔案路徑 | 核心物理參數摘要 | 適用場景 |
 | :-: | :--- | :--- | :--- | :--- |
@@ -19,6 +19,9 @@
 | 13 | Neighbor Ripple Wave<br>鄰近項目波紋連動 | [neighbor-ripple-wave](neighbor-ripple-wave/SKILL.md) | 層延遲 `35ms`；持續 `320ms`；衰減 `exp(−0.48(d−1))`；最大距離 `9`；同時 `3` 波；推移 `6.dp` | 勾選/開關列表的連動回饋 |
 | 14 | Magnetic Attraction<br>磁吸效果 | [magnetic-attraction](magnetic-attraction/SKILL.md) | 遲滯半徑 `enter`/`exit=1.25×`；權重 `(1−d/r)^1.6`；混合後 `ζ0.85/k520` 阻尼追隨；`w≥0.35` 提交 | 拖放目標、吸附槽位、對齊輔助 |
 | 15 | Scoped Modal Transition<br>局部作用域模態彈窗 | [scoped-modal-transition](scoped-modal-transition/SKILL.md) | 遮罩 `180ms` Linear；面板 `220ms` 貝茲（`0.98f` + `8.dp`）；退場 `150ms`；焦點陷阱 | 卡片內嵌確認窗、局部設定彈窗 |
+| 16 | Progressive Hold Card Expansion<br>漸進蓄力與單軸無縫卡片展開 | [progressive-hold-card-expansion](progressive-hold-card-expansion/SKILL.md) | `80ms` 緩衝 + `420ms` 蓄力；8 階低頻震動漸強（`72→34ms`）；`0.985f` 下沉＋藍框；單軸 `p` `smoothstep` 無縫展收 | 長按展開內嵌設定卡片、雙態容器轉換 |
+| 17 | Liquid Icon-to-Dot Pager Indicator<br>液態圖示⇄圓點無極切換指示條 | [liquid-icon-dot-pager-indicator](liquid-icon-dot-pager-indicator/SKILL.md) | 三層架構（極簡圖示 → 不透明主色膠囊 → `clipPath` 6dp 圓點）；`ζ0.82/k550`・`ζ0.88/k380`；Draw 期跟手預拉伸 | 高密度輪播分頁、頂部極簡圖示導覽條 |
+| 18 | Center-focus Scaling<br>中心聚焦縮放 | [center-focus-scaling](center-focus-scaling/SKILL.md) | `layoutInfo` 容器中心距＋`smoothstep`；縮放 `X:0.90/Y:0.86`、`alpha 0.84`；`pivotY 0.90`；Draw 框線、`settledPage` 解耦 | 卡片瀏覽、設定輪播、媒體選擇流 |
 
 ## 通用約定
 
