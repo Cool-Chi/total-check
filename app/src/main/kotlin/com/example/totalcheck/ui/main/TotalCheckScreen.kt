@@ -89,11 +89,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -101,17 +97,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -174,7 +160,6 @@ fun TotalCheckScreen(
     val selectedChecklistId by viewModel.selectedChecklistId.collectAsStateWithLifecycle()
     val showUncheckedOnly = filterState.showUncheckedOnly
     val isStartupLoading by viewModel.isStartupLoading.collectAsStateWithLifecycle()
-    val clipboardManager = LocalClipboardManager.current
 
     var isGlobalSettingsOpen by remember { mutableStateOf(false) }
     var isGlobalSettingsMounted by remember { mutableStateOf(false) }
@@ -190,7 +175,6 @@ fun TotalCheckScreen(
     val quickInputFocusRequester = remember { FocusRequester() }
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
     val addChecklistFocusRequester = remember { FocusRequester() }
-    val archiveFocusRequesters = remember { HashMap<Long, FocusRequester>() }
     val reminderFocusRequesters = remember { HashMap<Long, FocusRequester>() }
     val renameFocusRequesters = remember { HashMap<Long, FocusRequester>() }
     val deleteFocusRequesters = remember { HashMap<Long, FocusRequester>() }
@@ -1028,9 +1012,6 @@ fun TotalCheckScreen(
                                                 }
                                             }
                                         }
-                                        val archiveBtnFocus = remember(checklist.id) {
-                                            archiveFocusRequesters.getOrPut(checklist.id) { FocusRequester() }
-                                        }
                                         val reminderBtnFocus = remember(checklist.id) {
                                             reminderFocusRequesters.getOrPut(checklist.id) { FocusRequester() }
                                         }
@@ -1134,7 +1115,6 @@ fun TotalCheckScreen(
                                                 observedImeHeightPxProvider = { observedImeHeightHolder.value },
                                                 bottomOverlayInsetPxProvider = bottomOverlayInsetPxProvider,
                                                 baseBottomOverlayInsetPxProvider = baseBottomOverlayInsetPxProvider,
-                                                archiveButtonFocusRequester = archiveBtnFocus,
                                                 reminderButtonFocusRequester = reminderBtnFocus,
                                                 renameButtonFocusRequester = renameBtnFocus,
                                                 deleteButtonFocusRequester = deleteBtnFocus,
@@ -1395,35 +1375,6 @@ fun TotalCheckScreen(
                             )
                         }
                     },
-                    archivedItemsByChecklist = archivedItemsByChecklist,
-                    onUnarchiveItem = { item ->
-                        viewModel.unarchiveItem(item) { restored ->
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = context.getString(
-                                        R.string.snackbar_unarchived_item,
-                                        restored.label
-                                    ),
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
-                        }
-                    },
-                    onDeleteArchivedItemForever = { item ->
-                        viewModel.deleteItem(item) { deleted ->
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = context.getString(
-                                        R.string.snackbar_deleted_archived_item,
-                                        deleted.label
-                                    ),
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
-                        }
-                    },
                     globalTagPool = tagPool,
                     checklistTagPools = checklistTagPools,
                     onSaveItemTags = { checklistId, itemId, previousTags, tags ->
@@ -1541,7 +1492,7 @@ fun TotalCheckScreen(
                 },
                 onCopyBackupJsonToClipboard = {
                     viewModel.buildFullAppBackupExport { _, json ->
-                        clipboardManager.setText(AnnotatedString(json))
+                        ClipboardHelper.setText(context, json)
                         scope.launch {
                             globalSettingsSnackbarHostState.currentSnackbarData?.dismiss()
                             globalSettingsSnackbarHostState.showSnackbar(
@@ -1552,7 +1503,7 @@ fun TotalCheckScreen(
                     }
                 },
                 onReadClipboardText = {
-                    clipboardManager.getText()?.text.orEmpty()
+                    ClipboardHelper.getText(context)
                 },
                 onParseBackupJson = { raw ->
                     AppBackupCodec.parseAppBackupJson(raw)
@@ -1591,171 +1542,12 @@ fun TotalCheckScreen(
     }
 }
 
-@Composable
-private fun TopAppHeaderBar(
-    isDarkTheme: Boolean,
-    useDynamicColor: Boolean,
-    isThemeTransitioning: Boolean,
-    settingsRotationProgressProvider: () -> Float,
-    onSettingsAnchorPositioned: (centerInRoot: Offset) -> Unit,
-    onOpenGlobalSettings: (originInRoot: Offset) -> Unit,
-    onToggleTheme: (originInRoot: Offset) -> Unit,
-    onToggleDynamicColor: (originInRoot: Offset) -> Unit,
-    onPreCaptureTheme: () -> Unit,
-    onCancelPreCaptureTheme: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    val isReducedMotion = LocalReducedMotion.current
-    var settingsButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var themeButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-
-    // end = 12.dp 搭配 40.dp 主題鈕，與下方清單頁籤列最右側 40.dp 頁籤新增鈕（end = 12.dp）完全同軸對齊
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = stringResource(R.string.header_brand_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.ExtraBold,
-            color = colorScheme.onSurface,
-            modifier = Modifier.testTag("header_brand_title")
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TactileIconButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val origin = settingsButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
-                        ?: Offset.Unspecified
-                    onOpenGlobalSettings(origin)
-                },
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("global_settings_button")
-                    .onGloballyPositioned { coords ->
-                        settingsButtonCoords = coords
-                        if (coords.isAttached) {
-                            onSettingsAnchorPositioned(coords.boundsInRoot().center)
-                        }
-                    },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = colorScheme.surfaceContainerHigh,
-                contentColor = colorScheme.onSurfaceVariant,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.cd_global_settings),
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer {
-                            if (!isReducedMotion) {
-                                rotationZ = settingsRotationProgressProvider().coerceIn(0f, 1f) * 120f
-                            }
-                        }
-                )
-            }
-
-            TactileIconButton(
-                onClick = {
-                    val origin = themeButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
-                        ?: Offset.Unspecified
-                    onToggleTheme(origin)
-                },
-                onPressDown = onPreCaptureTheme,
-                onPressCancelled = onCancelPreCaptureTheme,
-                onClickWithLocalOffset = { localPos ->
-                    val origin = themeButtonCoords?.takeIf { it.isAttached }?.localToRoot(localPos)
-                        ?: themeButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
-                        ?: Offset.Unspecified
-                    onToggleTheme(origin)
-                },
-                onLongClickLabel = stringResource(
-                    if (useDynamicColor) R.string.cd_disable_dynamic_color else R.string.cd_enable_dynamic_color
-                ),
-                onLongClickWithLocalOffset = { localPos ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    val coords = themeButtonCoords?.takeIf { it.isAttached }
-                    val origin = when {
-                        coords != null && localPos.isSpecified -> coords.localToRoot(localPos)
-                        coords != null -> coords.boundsInRoot().center
-                        else -> Offset.Unspecified
-                    }
-                    onToggleDynamicColor(origin)
-                },
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("theme_toggle_button")
-                    .onGloballyPositioned { themeButtonCoords = it },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = colorScheme.surfaceContainerHigh,
-                contentColor = colorScheme.primary,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
-            ) {
-                Icon(
-                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                    contentDescription = stringResource(
-                        if (isDarkTheme) R.string.cd_switch_to_light_mode else R.string.cd_switch_to_dark_mode
-                    ),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-}
-
 private class TabScrollJobHolder(var job: Job? = null)
 
 private class VisibleListTopTracker(var size: Int, var firstId: Long?)
 
 @Stable
 private class ChecklistPageViewModelHolder(val viewModel: MainViewModel)
-
-@Composable
-private fun QuickInputBarHost(
-    activeChecklistId: Long?,
-    customPlaceholder: String,
-    inputTextState: MutableState<String>,
-    onValueChange: (String) -> Unit,
-    canSubmit: Boolean,
-    onSubmit: () -> Unit,
-    onSaveCustomPlaceholder: (String) -> Unit,
-    onClipboardEmpty: () -> Unit,
-    imeInsets: WindowInsets,
-    navBarInsets: WindowInsets,
-    shouldFreezeImeProvider: () -> Boolean,
-    hideProgressProvider: () -> Float,
-    onBodyHeightChanged: (Float) -> Unit,
-    onInputFocused: () -> Unit,
-    inputFocusRequester: FocusRequester,
-    modifier: Modifier = Modifier
-) {
-    QuickInputBar(
-        activeChecklistId = activeChecklistId,
-        customPlaceholder = customPlaceholder,
-        value = inputTextState.value,
-        onValueChange = onValueChange,
-        canSubmit = canSubmit,
-        onSubmit = onSubmit,
-        onSaveCustomPlaceholder = onSaveCustomPlaceholder,
-        onClipboardEmpty = onClipboardEmpty,
-        imeInsets = imeInsets,
-        navBarInsets = navBarInsets,
-        shouldFreezeImeProvider = shouldFreezeImeProvider,
-        hideProgressProvider = hideProgressProvider,
-        onBodyHeightChanged = onBodyHeightChanged,
-        onInputFocused = onInputFocused,
-        inputFocusRequester = inputFocusRequester,
-        modifier = modifier
-    )
-}
 
 @Composable
 private fun ChecklistPageContent(
@@ -1781,7 +1573,6 @@ private fun ChecklistPageContent(
     observedImeHeightPxProvider: () -> Float,
     bottomOverlayInsetPxProvider: () -> Float,
     baseBottomOverlayInsetPxProvider: () -> Float,
-    archiveButtonFocusRequester: FocusRequester,
     reminderButtonFocusRequester: FocusRequester,
     renameButtonFocusRequester: FocusRequester,
     deleteButtonFocusRequester: FocusRequester,
@@ -1800,7 +1591,6 @@ private fun ChecklistPageContent(
     val archivedItems = stableArchivedItems.items
     val globalTagPool = stableGlobalTagPool.items
     val checklistTagPool = stableChecklistTagPool.items
-    val clipboardManager = LocalClipboardManager.current
     val mergedAvailableTags = remember(globalTagPool, checklistTagPool) {
         globalTagPool + checklistTagPool
     }
@@ -2258,12 +2048,6 @@ private fun ChecklistPageContent(
                 canDeleteChecklist = canDeleteChecklist,
                 archivedCount = archivedItemsCount,
                 archivedItems = archivedItems,
-                onOpenArchivedItems = {
-                    onOpenModal(
-                        ChecklistModalContent.ArchivedItems(checklist),
-                        archiveButtonFocusRequester
-                    )
-                },
                 onUnarchiveItem = { archivedItem ->
                     viewModel.unarchiveItem(archivedItem) {
                         scope.launch {
@@ -2299,17 +2083,15 @@ private fun ChecklistPageContent(
                         scope = tagScope,
                         checklistId = if (tagScope == TagScope.CHECKLIST) checklist.id else null
                     ) { created ->
-                        if (created != null) {
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = context.getString(
-                                        R.string.snackbar_created_pool_tag,
-                                        created.name
-                                    ),
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                message = context.getString(
+                                    R.string.snackbar_created_pool_tag,
+                                    created.name
+                                ),
+                                duration = SnackbarDuration.Short
+                            )
                         }
                     }
                 },
@@ -2335,7 +2117,7 @@ private fun ChecklistPageContent(
                     }
                 },
                 onImportFromClipboard = { onCreatedNewChecklist ->
-                    val rawClipboard = clipboardManager.getText()?.text.orEmpty()
+                    val rawClipboard = ClipboardHelper.getText(context)
                     val fallbackName = context.getString(R.string.transfer_default_imported_list_name)
                     viewModel.importFromClipboardText(
                         targetChecklistId = checklist.id,
@@ -2393,7 +2175,7 @@ private fun ChecklistPageContent(
                 onExportTextToClipboard = {
                     val text = viewModel.buildChecklistTextExport(checklist.id)
                     if (text != null) {
-                        clipboardManager.setText(AnnotatedString(text))
+                        ClipboardHelper.setText(context, text)
                         scope.launch {
                             snackbarHostState.currentSnackbarData?.dismiss()
                             snackbarHostState.showSnackbar(
@@ -2406,7 +2188,7 @@ private fun ChecklistPageContent(
                 onExportJsonToClipboard = {
                     val export = viewModel.buildChecklistFullJsonExport(checklist.id)
                     if (export != null) {
-                        clipboardManager.setText(AnnotatedString(export.second))
+                        ClipboardHelper.setText(context, export.second)
                         scope.launch {
                             snackbarHostState.currentSnackbarData?.dismiss()
                             snackbarHostState.showSnackbar(
@@ -2463,7 +2245,6 @@ private fun ChecklistPageContent(
                     )
                 },
                 onSettingsPanelOpenChanged = onSettingsPanelOpenChanged,
-                archiveButtonFocusRequester = archiveButtonFocusRequester,
                 reminderButtonFocusRequester = reminderButtonFocusRequester,
                 renameButtonFocusRequester = renameButtonFocusRequester,
                 deleteButtonFocusRequester = deleteButtonFocusRequester,
@@ -3021,417 +2802,6 @@ private fun ChecklistPageContent(
         layout(pageConstraints.maxWidth, pageConstraints.maxHeight) {
             listBoxPlaceable.placeRelative(0, 0)
             progressPlaceable.placeRelative(0, 0)
-        }
-    }
-}
-
-@Composable
-private fun QuickInputBar(
-    activeChecklistId: Long?,
-    customPlaceholder: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    canSubmit: Boolean,
-    onSubmit: () -> Unit,
-    onSaveCustomPlaceholder: (String) -> Unit,
-    onClipboardEmpty: () -> Unit,
-    imeInsets: WindowInsets,
-    navBarInsets: WindowInsets,
-    shouldFreezeImeProvider: () -> Boolean,
-    hideProgressProvider: () -> Float,
-    onBodyHeightChanged: (Float) -> Unit,
-    onInputFocused: () -> Unit,
-    inputFocusRequester: FocusRequester,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val clipboardManager = LocalClipboardManager.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val viewConfig = LocalViewConfiguration.current
-    val scope = rememberCoroutineScope()
-    val bodyHeightHolder = remember { FloatValueHolder(0f) }
-
-    var isEditingPlaceholder by remember { mutableStateOf(false) }
-    var placeholderDraft by remember { mutableStateOf(TextFieldValue("")) }
-    var isNormalFieldFocused by remember { mutableStateOf(false) }
-    val placeholderFocusRequester = remember { FocusRequester() }
-
-    val currentCustomPlaceholder by rememberUpdatedState(customPlaceholder)
-    val currentCanSubmit by rememberUpdatedState(canSubmit)
-    val currentActiveChecklistId by rememberUpdatedState(activeChecklistId)
-    val currentIsEditingPlaceholder by rememberUpdatedState(isEditingPlaceholder)
-    val currentIsNormalFieldFocused by rememberUpdatedState(isNormalFieldFocused)
-
-    // 切換清單時立即退出原地提示文字編輯，避免草稿誤存至其他清單
-    LaunchedEffect(activeChecklistId) {
-        if (isEditingPlaceholder) {
-            isEditingPlaceholder = false
-            keyboardController?.hide()
-            focusManager.clearFocus()
-        }
-    }
-
-    LaunchedEffect(isEditingPlaceholder) {
-        if (isEditingPlaceholder) {
-            onInputFocused()
-            runCatching {
-                placeholderFocusRequester.requestFocus()
-                keyboardController?.show()
-            }
-        }
-    }
-
-    val enterPlaceholderEditMode = remember {
-        {
-            if (currentCanSubmit && currentActiveChecklistId != null && !currentIsEditingPlaceholder) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                val initial = currentCustomPlaceholder
-                placeholderDraft = TextFieldValue(
-                    text = initial,
-                    selection = TextRange(initial.length)
-                )
-                isEditingPlaceholder = true
-            }
-        }
-    }
-
-    val cancelPlaceholderEdit = {
-        isEditingPlaceholder = false
-        keyboardController?.hide()
-        focusManager.clearFocus()
-    }
-
-    val commitPlaceholderEdit = {
-        val clean = ChecklistDisplayConfig.sanitizeField(
-            raw = placeholderDraft.text,
-            maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN
-        )
-        isEditingPlaceholder = false
-        keyboardController?.hide()
-        focusManager.clearFocus()
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onSaveCustomPlaceholder(clean)
-    }
-
-    BackHandler(enabled = isEditingPlaceholder) {
-        cancelPlaceholderEdit()
-    }
-
-    val defaultPlaceholder = stringResource(R.string.quick_add_placeholder)
-    val resolvedPlaceholder = customPlaceholder.trim().ifEmpty { defaultPlaceholder }
-    val editPlaceholderA11yLabel = stringResource(R.string.cd_edit_quick_input_placeholder)
-    val pasteExclusionWidthPx = with(density) { 52.dp.toPx() }
-
-    // 將導覽列靜態底部留白維持於 Surface 內，並於 GPU graphicsLayer 階段讀取 IME 高度，確保 1:1 上移與返回下移歸位且 0 Layout Placement
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val imePx = if (shouldFreezeImeProvider()) {
-                    0
-                } else {
-                    imeInsets.getBottom(density)
-                }
-                val navPx = navBarInsets.getBottom(density)
-                val imeLiftPx = (imePx - navPx).coerceAtLeast(0).toFloat()
-                val hideFraction = hideProgressProvider().coerceIn(0f, 1f)
-                val hideDropPx = bodyHeightHolder.value * hideFraction +
-                    if (hideFraction >= 0.99f) 2000f else 0f
-                translationY = hideDropPx - imeLiftPx
-                alpha = (1f - hideFraction * 1.4f).coerceIn(0f, 1f)
-            },
-        color = colorScheme.surfaceContainer,
-        tonalElevation = 2.dp
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged {
-                        val h = it.height.toFloat()
-                        bodyHeightHolder.value = h
-                        onBodyHeightChanged(h)
-                    }
-            ) {
-                HorizontalDivider(thickness = 0.5.dp, color = colorScheme.outlineVariant)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (isEditingPlaceholder) {
-                        OutlinedTextField(
-                            value = placeholderDraft,
-                            onValueChange = { next ->
-                                val sanitized = ChecklistDisplayConfig.sanitizeSingleLineInput(
-                                    raw = next.text,
-                                    maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN
-                                )
-                                placeholderDraft = if (sanitized == next.text) {
-                                    next
-                                } else {
-                                    next.copy(
-                                        text = sanitized,
-                                        selection = TextRange(
-                                            next.selection.start.coerceAtMost(sanitized.length),
-                                            next.selection.end.coerceAtMost(sanitized.length)
-                                        )
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(placeholderFocusRequester)
-                                .onFocusChanged { if (it.isFocused) onInputFocused() }
-                                .testTag("quick_input_placeholder_edit_field"),
-                            leadingIcon = {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = colorScheme.tertiaryContainer,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.quick_input_edit_placeholder_badge),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                    )
-                                }
-                            },
-                            trailingIcon = if (placeholderDraft.text.isNotEmpty()) {
-                                {
-                                    TactileIconButton(
-                                        onClick = { placeholderDraft = TextFieldValue("") },
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .testTag("clear_quick_input_placeholder_button"),
-                                        shape = CircleShape,
-                                        contentColor = colorScheme.onSurfaceVariant
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.cd_clear_text),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.quick_input_edit_placeholder_hint),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = colorScheme.surfaceContainerHigh,
-                                unfocusedContainerColor = colorScheme.surfaceContainerHigh,
-                                focusedBorderColor = colorScheme.tertiary,
-                                unfocusedBorderColor = colorScheme.tertiary.copy(alpha = 0.72f)
-                            ),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { commitPlaceholderEdit() })
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TactileIconButton(
-                            onClick = commitPlaceholderEdit,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("save_quick_input_placeholder_button"),
-                            containerColor = colorScheme.tertiary,
-                            contentColor = colorScheme.onTertiary
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = stringResource(R.string.cd_save_quick_input_placeholder),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        TactileIconButton(
-                            onClick = cancelPlaceholderEdit,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("cancel_quick_input_placeholder_button"),
-                            containerColor = colorScheme.surfaceContainerHighest,
-                            contentColor = colorScheme.onSurfaceVariant
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_cancel_quick_input_placeholder),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics {
-                                    if (canSubmit && activeChecklistId != null) {
-                                        customActions = listOf(
-                                            CustomAccessibilityAction(editPlaceholderA11yLabel) {
-                                                enterPlaceholderEditMode()
-                                                true
-                                            }
-                                        )
-                                    }
-                                }
-                                .pointerInput(Unit) {
-                                    val touchSlop = viewConfig.touchSlop
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(
-                                            requireUnconsumed = false,
-                                            pass = PointerEventPass.Initial
-                                        )
-                                        if (
-                                            !currentCanSubmit ||
-                                            currentActiveChecklistId == null ||
-                                            currentIsEditingPlaceholder ||
-                                            currentIsNormalFieldFocused ||
-                                            down.position.x >= size.width - pasteExclusionWidthPx
-                                        ) {
-                                            return@awaitEachGesture
-                                        }
-                                        var triggered = false
-                                        var cancelled = false
-                                        val holdJob = scope.launch {
-                                            delay(420L)
-                                            if (
-                                                !cancelled &&
-                                                currentCanSubmit &&
-                                                currentActiveChecklistId != null &&
-                                                !currentIsEditingPlaceholder &&
-                                                !currentIsNormalFieldFocused
-                                            ) {
-                                                triggered = true
-                                                enterPlaceholderEditMode()
-                                            }
-                                        }
-                                        try {
-                                            while (true) {
-                                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                if (change == null) {
-                                                    cancelled = true
-                                                    break
-                                                }
-                                                if (triggered) {
-                                                    change.consume()
-                                                    if (!change.pressed) break
-                                                    continue
-                                                }
-                                                if (!change.pressed) {
-                                                    cancelled = true
-                                                    break
-                                                }
-                                                val dist = hypot(
-                                                    change.position.x - down.position.x,
-                                                    change.position.y - down.position.y
-                                                )
-                                                if (dist > touchSlop) {
-                                                    cancelled = true
-                                                    break
-                                                }
-                                            }
-                                        } finally {
-                                            holdJob.cancel()
-                                        }
-                                    }
-                                }
-                        ) {
-                            OutlinedTextField(
-                                value = value,
-                                onValueChange = onValueChange,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(inputFocusRequester)
-                                    .onFocusChanged { focusState ->
-                                        isNormalFieldFocused = focusState.isFocused
-                                        if (focusState.isFocused) onInputFocused()
-                                    }
-                                    .testTag("quick_input_text_field"),
-                                placeholder = {
-                                    Text(
-                                        text = resolvedPlaceholder,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                trailingIcon = {
-                                    TactileIconButton(
-                                        onClick = {
-                                            if (!canSubmit) return@TactileIconButton
-                                            val rawText = clipboardManager.getText()?.text.orEmpty()
-                                            val singleLine = rawText
-                                                .replace(Regex("""[\r\n\t]+"""), " ")
-                                                .replace(Regex(""" {2,}"""), " ")
-                                                .trim()
-                                            if (singleLine.isEmpty()) {
-                                                onClipboardEmpty()
-                                            } else {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onValueChange(singleLine)
-                                            }
-                                        },
-                                        enabled = canSubmit,
-                                        modifier = Modifier
-                                            .padding(end = 4.dp)
-                                            .size(36.dp)
-                                            .testTag("quick_input_paste_button"),
-                                        shape = CircleShape,
-                                        contentColor = colorScheme.onSurfaceVariant
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentPaste,
-                                            contentDescription = stringResource(R.string.cd_paste_to_input),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = colorScheme.surfaceContainerHigh,
-                                    unfocusedContainerColor = colorScheme.surfaceContainerHigh,
-                                    focusedBorderColor = colorScheme.primary,
-                                    unfocusedBorderColor = colorScheme.outlineVariant
-                                ),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = {
-                                    if (canSubmit) onSubmit()
-                                })
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        TactileIconButton(
-                            onClick = onSubmit,
-                            enabled = canSubmit && value.isNotBlank(),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("quick_input_submit_button"),
-                            containerColor = colorScheme.primary,
-                            contentColor = colorScheme.onPrimary,
-                            disabledContainerColor = colorScheme.onSurface.copy(alpha = 0.12f),
-                            disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = stringResource(R.string.cd_add_item)
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.windowInsetsBottomHeight(navBarInsets))
         }
     }
 }

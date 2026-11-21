@@ -161,10 +161,11 @@ fun TotalCheckSkeletonShimmer(
         }
     }
     val targetChecklist = checklists.getOrNull(activeChecklistIndex) ?: checklists.firstOrNull()
-    val hasRealTargetItems = targetChecklist != null && itemsByChecklist.containsKey(targetChecklist.id)
-    val resolvedTargetItems = remember(targetChecklist?.id, itemsByChecklist, hasRealTargetItems) {
-        if (hasRealTargetItems && targetChecklist != null) {
-            itemsByChecklist[targetChecklist.id].orEmpty()
+    val targetChecklistId = targetChecklist?.id
+    val hasRealTargetItems = targetChecklistId != null && itemsByChecklist.containsKey(targetChecklistId)
+    val resolvedTargetItems = remember(targetChecklistId, itemsByChecklist) {
+        if (targetChecklistId != null) {
+            itemsByChecklist[targetChecklistId].orEmpty()
         } else {
             emptyList()
         }

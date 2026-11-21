@@ -170,7 +170,7 @@ object AppBackupCodec {
                         if (mappedLocalId != null) {
                             put("itemLocalId", mappedLocalId)
                         }
-                        put("scheduleKind", normalizeScheduleKind(rem.scheduleKind))
+                        put("scheduleKind", ChecklistTransferCodec.normalizeScheduleKind(rem.scheduleKind))
                         put("hour", rem.hour.coerceIn(0, 23))
                         put("minute", rem.minute.coerceIn(0, 59))
                         put("repeatDaysBitmask", rem.repeatDaysBitmask and ReminderFormatter.DAILY_MASK)
@@ -242,7 +242,7 @@ object AppBackupCodec {
             )
         }
 
-        val globalTags = parseTagArray(root.optJSONArray("globalTags"))
+        val globalTags = ChecklistTransferCodec.parseTagSpecArray(root.optJSONArray("globalTags"))
         val rawChecklists = root.optJSONArray("checklists")
             ?: return AppBackupParseResult.Invalid("Missing checklists array")
 
@@ -252,92 +252,12 @@ object AppBackupCodec {
             val name = cObj.optString("name").trim()
             val sortOrder = cObj.optInt("sortOrder", cIdx)
             val displayConfig = ChecklistDisplayConfig.fromJsonObject(cObj.optJSONObject("displayConfig"))
-            val checklistTags = parseTagArray(cObj.optJSONArray("checklistTags"))
-
-            val rawItems = cObj.optJSONArray("items")
-            val parsedItems = ArrayList<TransferItemSpec>(rawItems?.length() ?: 0)
-            val usedLocalIds = HashSet<Int>(rawItems?.length() ?: 0)
-            var nextAutoLocalId = 1
-            if (rawItems != null) {
-                for (i in 0 until rawItems.length()) {
-                    val obj = rawItems.optJSONObject(i) ?: continue
-                    val label = obj.optString("label").trim()
-                    if (label.isEmpty()) continue
-                    val candidateLocalId = obj.optInt("localId", -1)
-                    val localId = if (candidateLocalId > 0 && usedLocalIds.add(candidateLocalId)) {
-                        candidateLocalId
-                    } else {
-                        while (!usedLocalIds.add(nextAutoLocalId)) {
-                            nextAutoLocalId += 1
-                        }
-                        nextAutoLocalId++
-                    }
-
-                    val rawTagsArr = obj.optJSONArray("tags")
-                    val tagTokens = ArrayList<String>(TagCatalog.MAX_TAGS_PER_ITEM)
-                    if (rawTagsArr != null) {
-                        for (t in 0 until rawTagsArr.length()) {
-                            val clean = TagCatalog.sanitizeTagToken(rawTagsArr.optString(t))
-                            if (clean.isNotEmpty() && clean !in tagTokens && tagTokens.size < TagCatalog.MAX_TAGS_PER_ITEM) {
-                                tagTokens.add(clean)
-                            }
-                        }
-                    } else {
-                        val serializedTags = obj.optString("tags")
-                        if (serializedTags.isNotBlank()) {
-                            tagTokens.addAll(TagCatalog.parseItemTags(serializedTags))
-                        }
-                    }
-
-                    parsedItems.add(
-                        TransferItemSpec(
-                            localId = localId,
-                            label = label,
-                            isChecked = obj.optBoolean("isChecked", false),
-                            sortOrder = obj.optInt("sortOrder", i),
-                            isArchived = obj.optBoolean("isArchived", false),
-                            tags = tagTokens,
-                            category = obj.optString("category", "").trim(),
-                            iconKey = obj.optString("iconKey", "default").ifBlank { "default" },
-                            note = obj.optString("note", "").trim(),
-                            quantity = obj.optInt("quantity", 1).coerceAtLeast(1),
-                            priority = obj.optInt("priority", 0)
-                        )
-                    )
-                }
-            }
+            val checklistTags = ChecklistTransferCodec.parseTagSpecArray(cObj.optJSONArray("checklistTags"))
+            val parsedItems = ChecklistTransferCodec.parseTransferItemsArray(cObj.optJSONArray("items"))
 
             if (name.isEmpty() && parsedItems.isEmpty()) continue
 
-            val rawReminders = cObj.optJSONArray("reminders")
-            val parsedReminders = ArrayList<TransferReminderSpec>(rawReminders?.length() ?: 0)
-            if (rawReminders != null) {
-                for (rIdx in 0 until rawReminders.length()) {
-                    val rObj = rawReminders.optJSONObject(rIdx) ?: continue
-                    val hour = rObj.optInt("hour", -1)
-                    val minute = rObj.optInt("minute", -1)
-                    if (hour !in 0..23 || minute !in 0..59) continue
-                    val scope = rObj.optString("scope", SCOPE_CHECKLIST).uppercase()
-                    val itemLocalId = if (scope == SCOPE_ITEM || rObj.has("itemLocalId")) {
-                        val id = rObj.optInt("itemLocalId", -1)
-                        if (id > 0) id else null
-                    } else {
-                        null
-                    }
-                    if (scope == SCOPE_ITEM && itemLocalId == null) continue
-                    parsedReminders.add(
-                        TransferReminderSpec(
-                            itemLocalId = itemLocalId,
-                            scheduleKind = normalizeScheduleKind(rObj.optString("scheduleKind")),
-                            hour = hour,
-                            minute = minute,
-                            repeatDaysBitmask = rObj.optInt("repeatDaysBitmask", 0) and ReminderFormatter.DAILY_MASK,
-                            onlyIfUnchecked = rObj.optBoolean("onlyIfUnchecked", true),
-                            isEnabled = rObj.optBoolean("isEnabled", true)
-                        )
-                    )
-                }
-            }
+            val parsedReminders = ChecklistTransferCodec.parseTransferRemindersArray(cObj.optJSONArray("reminders"))
 
             entries.add(
                 AppBackupChecklistEntry(
@@ -364,27 +284,5 @@ object AppBackupCodec {
                 checklists = entries.sortedBy { it.sortOrder }
             )
         )
-    }
-
-    private fun parseTagArray(arr: JSONArray?): List<TransferTagSpec> {
-        if (arr == null || arr.length() == 0) return emptyList()
-        val result = ArrayList<TransferTagSpec>(arr.length())
-        val seen = HashSet<String>(arr.length())
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val cleanName = TagCatalog.sanitizeTagName(obj.optString("name"))
-            if (cleanName.isEmpty() || !seen.add(cleanName)) continue
-            val iconKey = obj.optString("iconKey").ifBlank { TagCatalog.DEFAULT_ICON_KEY }
-            result.add(TransferTagSpec(name = cleanName, iconKey = iconKey))
-        }
-        return result
-    }
-
-    private fun normalizeScheduleKind(raw: String?): String {
-        return if (raw.equals(ReminderEntity.KIND_AUTO_RESTORE, ignoreCase = true)) {
-            ReminderEntity.KIND_AUTO_RESTORE
-        } else {
-            ReminderEntity.KIND_REMINDER
-        }
     }
 }

@@ -171,11 +171,6 @@ private enum class SettingsPanelPhase {
     COLLAPSING
 }
 
-private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CapsuleProgressModule(
@@ -192,7 +187,6 @@ fun CapsuleProgressModule(
     canDeleteChecklist: Boolean,
     archivedCount: Int = 0,
     archivedItems: List<CheckItemEntity> = emptyList(),
-    onOpenArchivedItems: () -> Unit = {},
     onUnarchiveItem: (CheckItemEntity) -> Unit = {},
     onDeleteArchivedItemForever: (CheckItemEntity) -> Unit = {},
     onCreateTagInPool: (name: String, iconKey: String, scope: TagScope) -> Unit = { _, _, _ -> },
@@ -212,8 +206,6 @@ fun CapsuleProgressModule(
     hasAnyActiveItemReminder: Boolean = false,
     onOpenChecklistReminder: () -> Unit = {},
     onQuickChecklistReminder15m: () -> Unit = {},
-    @Suppress("UNUSED_PARAMETER")
-    archiveButtonFocusRequester: FocusRequester = remember { FocusRequester() },
     reminderButtonFocusRequester: FocusRequester = remember { FocusRequester() },
     renameButtonFocusRequester: FocusRequester = remember { FocusRequester() },
     deleteButtonFocusRequester: FocusRequester = remember { FocusRequester() },

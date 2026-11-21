@@ -630,7 +630,6 @@ private fun AppLanguageSettingsCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GlobalTagsSettingsCard(
     tags: List<TagDefinition>,
@@ -642,15 +641,6 @@ private fun GlobalTagsSettingsCard(
     onDeleteTag: (TagDefinition) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    val sanitizedName = TagCatalog.sanitizeTagName(newTagName)
-    val canCreate = sanitizedName.isNotEmpty()
-
-    val submit: () -> Unit = {
-        if (canCreate) {
-            onCreateTag(sanitizedName, selectedIconKey)
-        }
-    }
 
     Surface(
         modifier = Modifier
@@ -672,172 +662,17 @@ private fun GlobalTagsSettingsCard(
                 badgeText = tags.size.toString()
             )
 
-            // 新增全域標籤輸入列
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = colorScheme.surfaceContainerHighest,
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (newTagName.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.item_tags_new_global_placeholder),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = newTagName,
-                            onValueChange = onNewTagNameChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall.copy(
-                                color = colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            cursorBrush = SolidColor(colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { submit() }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("global_settings_new_tag_input")
-                        )
-                    }
-                }
-
-                TactileButton(
-                    onClick = submit,
-                    enabled = canCreate,
-                    shape = RoundedCornerShape(14.dp),
-                    containerColor = colorScheme.primary,
-                    contentColor = colorScheme.onPrimary,
-                    disabledContainerColor = colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
-                    disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .height(38.dp)
-                        .testTag("global_settings_create_tag_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = stringResource(R.string.action_create),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // 固定 6 格非滑動實心圖示選擇列＋第 6 格「⋯」氣泡浮窗格選取更多圖示
-            LiquidFixedTagIconRow(
+            TagPoolEditorSection(
                 scope = TagScope.GLOBAL,
-                selectedKey = selectedIconKey,
-                onSelectKey = { key ->
-                    onSelectIconKey(key)
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                },
-                modifier = Modifier.fillMaxWidth()
+                compact = false,
+                tags = tags,
+                newTagName = newTagName,
+                onNewTagNameChange = onNewTagNameChange,
+                selectedIconKey = selectedIconKey,
+                onSelectIconKey = onSelectIconKey,
+                onCreateTag = onCreateTag,
+                onDeleteTag = onDeleteTag
             )
-
-            // 現有全域標籤池
-            if (tags.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_global_tags_empty_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
-                    )
-                }
-            } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    tags.forEach { tagDef ->
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = colorScheme.surfaceContainerHighest,
-                            border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                            modifier = Modifier.testTag("global_settings_tag_chip_${tagDef.storageToken}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(
-                                    start = 10.dp,
-                                    end = 5.dp,
-                                    top = 5.dp,
-                                    bottom = 5.dp
-                                ),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = TagCatalog.resolveTagIcon(
-                                        iconKey = tagDef.iconKey,
-                                        scope = TagScope.GLOBAL
-                                    ),
-                                    contentDescription = null,
-                                    tint = colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = tagDef.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                TactileIconButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onDeleteTag(tagDef)
-                                    },
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .testTag("global_settings_delete_tag_${tagDef.storageToken}"),
-                                    shape = CircleShape,
-                                    containerColor = colorScheme.errorContainer.copy(alpha = 0.65f),
-                                    contentColor = colorScheme.onErrorContainer
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(
-                                            R.string.cd_delete_tag_from_pool,
-                                            tagDef.name
-                                        ),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

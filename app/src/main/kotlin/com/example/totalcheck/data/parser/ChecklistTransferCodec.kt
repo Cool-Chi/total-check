@@ -288,6 +288,28 @@ object ChecklistTransferCodec {
         val rawItems = root.optJSONArray("items")
             ?: return ClipboardImportPayload.InvalidJson("Missing items array")
 
+        val parsedItems = parseTransferItemsArray(rawItems)
+
+        if (checklistName.isEmpty() && parsedItems.isEmpty()) {
+            return ClipboardImportPayload.InvalidJson("Empty checklist payload")
+        }
+
+        val parsedReminders = parseTransferRemindersArray(root.optJSONArray("reminders"))
+
+        return ClipboardImportPayload.FullChecklistJson(
+            FullChecklistTransferPayload(
+                checklistName = checklistName,
+                items = parsedItems,
+                checklistTags = checklistTags,
+                referencedGlobalTags = referencedGlobalTags,
+                reminders = parsedReminders,
+                displayConfig = displayConfig
+            )
+        )
+    }
+
+    internal fun parseTransferItemsArray(rawItems: JSONArray?): List<TransferItemSpec> {
+        if (rawItems == null || rawItems.length() == 0) return emptyList()
         val parsedItems = ArrayList<TransferItemSpec>(rawItems.length())
         val usedLocalIds = HashSet<Int>(rawItems.length())
         var nextAutoLocalId = 1
@@ -340,61 +362,48 @@ object ChecklistTransferCodec {
                 )
             )
         }
-
-        if (checklistName.isEmpty() && parsedItems.isEmpty()) {
-            return ClipboardImportPayload.InvalidJson("Empty checklist payload")
-        }
-
-        val rawReminders = root.optJSONArray("reminders")
-        val parsedReminders = ArrayList<TransferReminderSpec>(rawReminders?.length() ?: 0)
-        if (rawReminders != null) {
-            for (i in 0 until rawReminders.length()) {
-                val obj = rawReminders.optJSONObject(i) ?: continue
-                val hour = obj.optInt("hour", -1)
-                val minute = obj.optInt("minute", -1)
-                if (hour !in 0..23 || minute !in 0..59) continue
-
-                val scope = obj.optString("scope", SCOPE_CHECKLIST).uppercase()
-                val itemLocalId = if (scope == SCOPE_ITEM || obj.has("itemLocalId")) {
-                    val id = obj.optInt("itemLocalId", -1)
-                    if (id > 0) id else null
-                } else {
-                    null
-                }
-                if (scope == SCOPE_ITEM && itemLocalId == null) continue
-
-                val scheduleKind = normalizeScheduleKind(obj.optString("scheduleKind"))
-                val repeatMask = obj.optInt("repeatDaysBitmask", 0) and ReminderFormatter.DAILY_MASK
-                val onlyIfUnchecked = obj.optBoolean("onlyIfUnchecked", true)
-                val isEnabled = obj.optBoolean("isEnabled", true)
-
-                parsedReminders.add(
-                    TransferReminderSpec(
-                        itemLocalId = itemLocalId,
-                        scheduleKind = scheduleKind,
-                        hour = hour,
-                        minute = minute,
-                        repeatDaysBitmask = repeatMask,
-                        onlyIfUnchecked = onlyIfUnchecked,
-                        isEnabled = isEnabled
-                    )
-                )
-            }
-        }
-
-        return ClipboardImportPayload.FullChecklistJson(
-            FullChecklistTransferPayload(
-                checklistName = checklistName,
-                items = parsedItems,
-                checklistTags = checklistTags,
-                referencedGlobalTags = referencedGlobalTags,
-                reminders = parsedReminders,
-                displayConfig = displayConfig
-            )
-        )
+        return parsedItems
     }
 
-    private fun parseTagSpecArray(arr: JSONArray?): List<TransferTagSpec> {
+    internal fun parseTransferRemindersArray(rawReminders: JSONArray?): List<TransferReminderSpec> {
+        if (rawReminders == null || rawReminders.length() == 0) return emptyList()
+        val parsedReminders = ArrayList<TransferReminderSpec>(rawReminders.length())
+        for (i in 0 until rawReminders.length()) {
+            val obj = rawReminders.optJSONObject(i) ?: continue
+            val hour = obj.optInt("hour", -1)
+            val minute = obj.optInt("minute", -1)
+            if (hour !in 0..23 || minute !in 0..59) continue
+
+            val scope = obj.optString("scope", SCOPE_CHECKLIST).uppercase()
+            val itemLocalId = if (scope == SCOPE_ITEM || obj.has("itemLocalId")) {
+                val id = obj.optInt("itemLocalId", -1)
+                if (id > 0) id else null
+            } else {
+                null
+            }
+            if (scope == SCOPE_ITEM && itemLocalId == null) continue
+
+            val scheduleKind = normalizeScheduleKind(obj.optString("scheduleKind"))
+            val repeatMask = obj.optInt("repeatDaysBitmask", 0) and ReminderFormatter.DAILY_MASK
+            val onlyIfUnchecked = obj.optBoolean("onlyIfUnchecked", true)
+            val isEnabled = obj.optBoolean("isEnabled", true)
+
+            parsedReminders.add(
+                TransferReminderSpec(
+                    itemLocalId = itemLocalId,
+                    scheduleKind = scheduleKind,
+                    hour = hour,
+                    minute = minute,
+                    repeatDaysBitmask = repeatMask,
+                    onlyIfUnchecked = onlyIfUnchecked,
+                    isEnabled = isEnabled
+                )
+            )
+        }
+        return parsedReminders
+    }
+
+    internal fun parseTagSpecArray(arr: JSONArray?): List<TransferTagSpec> {
         if (arr == null || arr.length() == 0) return emptyList()
         val result = ArrayList<TransferTagSpec>(arr.length())
         val seen = HashSet<String>(arr.length())
@@ -408,7 +417,7 @@ object ChecklistTransferCodec {
         return result
     }
 
-    private fun normalizeScheduleKind(raw: String?): String {
+    internal fun normalizeScheduleKind(raw: String?): String {
         return if (raw.equals(ReminderEntity.KIND_AUTO_RESTORE, ignoreCase = true)) {
             ReminderEntity.KIND_AUTO_RESTORE
         } else {

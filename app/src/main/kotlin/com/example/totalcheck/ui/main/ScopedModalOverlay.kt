@@ -59,7 +59,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
@@ -67,7 +66,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -104,7 +102,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -115,7 +112,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -167,9 +163,6 @@ internal sealed interface ChecklistModalContent {
         val existingAutoRestore: ReminderEntity? = null,
         val initialScheduleKind: String = ReminderEntity.KIND_REMINDER,
     ) : ChecklistModalContent
-    data class ArchivedItems(
-        val checklist: ChecklistEntity,
-    ) : ChecklistModalContent
     data class ItemTagPicker(
         val item: CheckItemEntity,
         val checklistId: Long,
@@ -216,9 +209,6 @@ internal fun ScopedModalHost(
         onlyIfUnchecked: Boolean,
     ) -> Unit = { _, _, _, _, _, _ -> },
     onNotificationPermissionDenied: () -> Unit = {},
-    archivedItemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
-    onUnarchiveItem: (CheckItemEntity) -> Unit = {},
-    onDeleteArchivedItemForever: (CheckItemEntity) -> Unit = {},
     globalTagPool: List<TagDefinition> = TagCatalog.DEFAULT_SEED_TAGS,
     checklistTagPools: Map<Long, List<TagDefinition>> = emptyMap(),
     onSaveItemTags: (
@@ -261,8 +251,6 @@ internal fun ScopedModalHost(
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isReducedMotion = LocalReducedMotion.current
@@ -600,7 +588,7 @@ internal fun ScopedModalHost(
 
                     val switchToQuickImportWithClipboard: (hideImeWhenClipboardHasText: Boolean) -> Unit = { hideOnHit ->
                         isQuickImportMode = true
-                        val clipText = clipboardManager.getText()?.text.orEmpty()
+                        val clipText = ClipboardHelper.getText(context)
                         if (clipText.isNotBlank()) {
                             hasEditedTitleManually = false
                             applyImportSource(clipText, fileFallbackTitle)
@@ -855,7 +843,7 @@ internal fun ScopedModalHost(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         TactileIconButton(
                                             onClick = {
-                                                clipboardManager.setText(AnnotatedString(aiPromptText))
+                                                ClipboardHelper.setText(context, aiPromptText)
                                                 promptCopied = true
                                             },
                                             modifier = Modifier.size(34.dp),
@@ -1331,7 +1319,7 @@ internal fun ScopedModalHost(
                                         if (isAutoRestoreMode) {
                                             onSaveReminder(
                                                 targetChecklist.id,
-                                                targetItem?.id,
+                                                targetItem.id,
                                                 saveHour,
                                                 saveMinute,
                                                 arMask,
@@ -1421,127 +1409,6 @@ internal fun ScopedModalHost(
                             },
                             isAutoRestoreMode = isAutoRestoreMode
                         )
-                    }
-                }
-
-                is ChecklistModalContent.ArchivedItems -> {
-                    val targetChecklist = modalContent.checklist
-                    val archivedItems = archivedItemsByChecklist[targetChecklist.id].orEmpty()
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = false,
-                        confirmEnabled = true,
-                        animateSize = true,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal,
-                        headerContent = {
-                            Text(
-                                text = stringResource(R.string.dialog_archived_items_title),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.archived_items_subtitle_checklist,
-                                        targetChecklist.name
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                        },
-                        footerContent = { onFocusIndexChanged ->
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TactileButton(
-                                    onClick = { if (isOpen) onRequestClose(true) },
-                                    shape = RoundedCornerShape(50),
-                                    containerColor = colorScheme.surfaceContainerHighest,
-                                    contentColor = colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .focusRequester(cancelFocus)
-                                        .onFocusChanged { if (it.isFocused) onFocusIndexChanged(0) }
-                                        .testTag("archived_modal_close_button")
-                                ) {
-                                    Text(stringResource(R.string.action_close))
-                                }
-                            }
-                        }
-                    ) { _ ->
-                        if (archivedItems.isEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    modifier = Modifier.size(48.dp),
-                                    shape = CircleShape,
-                                    color = colorScheme.surfaceContainerHighest
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Archive,
-                                            contentDescription = null,
-                                            tint = colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = stringResource(R.string.archived_items_empty_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(R.string.archived_items_empty_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 320.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                archivedItems.forEach { archivedItem ->
-                                    ArchivedItemCapsuleRow(
-                                        item = archivedItem,
-                                        onRestore = {
-                                            if (isOpen) onUnarchiveItem(archivedItem)
-                                        },
-                                        onDeleteForever = {
-                                            if (isOpen) onDeleteArchivedItemForever(archivedItem)
-                                        }
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -2292,77 +2159,6 @@ private fun ModalActionRow(
                 .testTag("modal_confirm_button")
         ) {
             Text(confirmLabel)
-        }
-    }
-}
-
-@Composable
-private fun ArchivedItemCapsuleRow(
-    item: CheckItemEntity,
-    onRestore: () -> Unit,
-    onDeleteForever: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("archived_item_card_${item.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = item.label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (item.isChecked) FontWeight.Normal else FontWeight.Medium,
-                color = if (item.isChecked) {
-                    colorScheme.onSurface.copy(alpha = 0.55f)
-                } else {
-                    colorScheme.onSurface
-                },
-                textDecoration = if (item.isChecked) TextDecoration.LineThrough else null,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TactileIconButton(
-                onClick = onRestore,
-                modifier = Modifier
-                    .size(36.dp)
-                    .testTag("unarchive_item_button_${item.id}"),
-                shape = CircleShape,
-                contentColor = colorScheme.primary
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Unarchive,
-                    contentDescription = stringResource(R.string.cd_unarchive_item, item.label),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            TactileIconButton(
-                onClick = onDeleteForever,
-                modifier = Modifier
-                    .size(36.dp)
-                    .testTag("delete_archived_item_button_${item.id}"),
-                shape = CircleShape,
-                contentColor = colorScheme.error
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = stringResource(
-                        R.string.cd_delete_archived_item_forever,
-                        item.label
-                    ),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
     }
 }
