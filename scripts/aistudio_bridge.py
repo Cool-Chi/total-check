@@ -87,6 +87,10 @@ GITHUB_SYNC_BUTTON_SELECTORS = [
 
 GITHUB_SYNC_PANEL_SELECTOR = "ms-github-sync-panel"
 
+GITHUB_COMMIT_COLLAPSIBLE_SELECTOR = (
+    "ms-github-sync-panel button.collapsible-header:has-text('Commit message')"
+)
+
 GITHUB_COMMIT_INPUT_SELECTORS = [
     "ms-github-sync-panel textarea",
     "ms-github-sync-panel input[type='text']",
@@ -98,12 +102,17 @@ GITHUB_COMMIT_INPUT_SELECTORS = [
 ]
 
 GITHUB_CONFIRM_PUSH_SELECTORS = [
+    "ms-github-sync-panel button[aria-label='Push changes to GitHub']",
     "ms-github-sync-panel .bottom-actions button.action-button",
     "ms-github-sync-panel button.action-button",
     "ms-github-sync-panel button.ms-button-primary:not(.disconnect-button)",
     "ms-github-sync-panel button:has-text('Push')",
     "ms-github-sync-panel button:has-text('Sync')",
-    "ms-github-sync-panel button:has-text('Commit')",
+]
+
+GITHUB_CLOSE_PANEL_SELECTORS = [
+    "button[aria-label='Close panel']",
+    "button[aria-label*='Close panel' i]",
 ]
 
 DEFAULT_GITHUB_COMMIT_MESSAGE = "chore: sync implementation from AI Studio"
@@ -636,34 +645,71 @@ def is_github_in_sync(page: Page) -> bool:
     return False
 
 
+def close_github_sync_panel(page: Page) -> None:
+    """關閉 `ms-github-sync-panel` 同步面板並驗證底部對話輸入框恢復可見。"""
+    try:
+        panel_loc = page.locator(GITHUB_SYNC_PANEL_SELECTOR)
+        if panel_loc.count() > 0 and panel_loc.first.is_visible():
+            close_loc, close_sel = locate_first_visible(
+                page, GITHUB_CLOSE_PANEL_SELECTORS
+            )
+            if close_loc is not None:
+                print(f"[Bridge] 點擊面板關閉按鈕 ({close_sel}) 關閉同步面板...")
+                close_loc.click(timeout=2000, force=True)
+            else:
+                print("[Bridge] 找不到面板關閉按鈕，發送 Escape 關閉同步面板...")
+                page.keyboard.press("Escape")
+            time.sleep(0.5)
+            if panel_loc.count() > 0 and panel_loc.first.is_visible():
+                page.keyboard.press("Escape")
+                time.sleep(0.3)
+    except Exception as exc:
+        print(f"[Bridge] 警告：關閉同步面板時發生例外 ({exc})，嘗試發送 Escape...")
+        try:
+            page.keyboard.press("Escape")
+            time.sleep(0.5)
+        except Exception:
+            pass
+
+    input_loc, matched_input_sel = locate_first_visible(page, PROMPT_INPUT_SELECTORS)
+    if input_loc is not None:
+        print(f"[Bridge] 同步面板已關閉，對話輸入框 ({matched_input_sel}) 已恢復可見。")
+
+
 def trigger_github_sync_or_manual_fallback(page: Page, no_wait_push: bool = False) -> int:
     """
-    無人值守全自動觸發 GitHub Sync / Push：
-      1. 點擊 `button.github-sync-button` 開啟 `ms-github-sync-panel` 同步面板（若尚未開啟）。
-      2. 等待 1.5 秒（或輪詢等待確認按鈕出現）。
-      3. 若面板內存在可見之 Commit 訊息輸入框且目前為空，自動填入 `DEFAULT_GITHUB_COMMIT_MESSAGE`。
-      4. 自動點擊面板底部之最終確認按鈕（`ms-github-sync-panel .bottom-actions button.action-button`）。
-      5. 等待 4.0 秒並輪詢直到推送完成（按鈕解除 disabled 或狀態卡轉為 `.status-card.success`），回傳 ExitCode 0。
-      6. 僅在找不到確認按鈕或逾時異常時，才退回 `wait_for_manual_push_or_exit`（非 TTY 下回傳 ExitCode 10）。
+    無人值守全自動觸發 GitHub Sync / Push 並自動關閉同步面板：
+      1. 先檢查 `ms-github-sync-panel` 或 `Push changes to GitHub` 按鈕是否已可見；若未開啟才點擊頂欄 `button.github-sync-button`。
+      2. 等待 Commit 訊息輸入框（或折疊區）與 `Push changes to GitHub` 按鈕就緒；若輸入框為空則填入預設 Commit 訊息。
+      3. 最長等待 12 秒直到 `Push changes to GitHub` 按鈕啟用（`is_enabled() == True` 且 `aria-disabled != 'true'`），隨後點擊推送。
+      4. 輪詢等待雲端推送完成（狀態卡轉為 `.status-card.success` 或按鈕變回 `'Check sync status'`）。
+      5. 自動點擊 `button[aria-label='Close panel']` 關閉同步面板並驗證對話輸入框恢復可見，回傳 ExitCode 0。
     """
     try:
         panel_loc = page.locator(GITHUB_SYNC_PANEL_SELECTOR)
-        panel_open = panel_loc.count() > 0 and panel_loc.first.is_visible()
+        confirm_loc, confirm_sel = locate_first_visible(
+            page, GITHUB_CONFIRM_PUSH_SELECTORS
+        )
+        panel_open = (
+            panel_loc.count() > 0 and panel_loc.first.is_visible()
+        ) or confirm_loc is not None
 
         if not panel_open:
-            sync_loc, matched_sel = locate_first_visible(page, GITHUB_SYNC_BUTTON_SELECTORS)
+            sync_loc, matched_sel = locate_first_visible(
+                page, GITHUB_SYNC_BUTTON_SELECTORS
+            )
             if sync_loc is None or not sync_loc.is_enabled():
                 print("[Bridge] 找不到可用的頂欄 GitHub Sync 按鈕，退回人工介入模式。")
                 return wait_for_manual_push_or_exit(no_wait_push)
 
             print(f"[Bridge] 點擊頂欄 GitHub Sync 按鈕 ({matched_sel}) 開啟同步面板...")
             sync_loc.click(timeout=3000)
+            time.sleep(1.5)
+        else:
+            print("[Bridge] 偵測到 GitHub 同步面板已處於開啟狀態，直接進行檢查與推送...")
 
-        time.sleep(1.5)
-
-        # 等待確認按鈕出現（最多額外輪詢 4 秒）
-        confirm_loc, confirm_sel = None, None
-        wait_deadline = time.time() + 4.0
+        # 等待確認按鈕出現（最長 8 秒）
+        wait_deadline = time.time() + 8.0
         while time.time() < wait_deadline:
             confirm_loc, confirm_sel = locate_first_visible(
                 page, GITHUB_CONFIRM_PUSH_SELECTORS
@@ -675,72 +721,106 @@ def trigger_github_sync_or_manual_fallback(page: Page, no_wait_push: bool = Fals
         if confirm_loc is None:
             if is_github_in_sync(page):
                 print("[Bridge] GitHub 與 AI Studio 目前已處於同步狀態（Exit Code: 0）。")
+                close_github_sync_panel(page)
                 return 0
             print("[Bridge] 同步面板內找不到 Push/Sync 確認按鈕，退回人工介入模式。")
             return wait_for_manual_push_or_exit(no_wait_push)
 
-        # 檢查是否存在必填之 Commit 訊息輸入框，若為空則自動填入預設 Commit 訊息
-        commit_input_loc, commit_input_sel = locate_first_visible(
-            page, GITHUB_COMMIT_INPUT_SELECTORS
-        )
-        if commit_input_loc is not None:
-            try:
-                current_val = (commit_input_loc.input_value() or "").strip()
-            except Exception:
-                current_val = ""
-            if not current_val:
-                print(
-                    f"[Bridge] 偵測到空白 Commit 訊息輸入框 ({commit_input_sel})，自動填入: {DEFAULT_GITHUB_COMMIT_MESSAGE!r}"
-                )
-                commit_input_loc.click()
-                commit_input_loc.fill(DEFAULT_GITHUB_COMMIT_MESSAGE)
-                time.sleep(0.4)
-
         btn_text = (confirm_loc.inner_text() or "").strip()
         if is_github_in_sync(page) and "check sync status" in btn_text.lower():
             print(
-                f"[Bridge] 面板狀態已為 'currently in sync' (按鈕: {btn_text!r})，無須重複推送（Exit Code: 0）。"
+                f"[Bridge] 面板狀態已為 'currently in sync' (按鈕: {btn_text!r})，無須重複推送。"
             )
+            close_github_sync_panel(page)
             return 0
 
-        # 等待確認按鈕變為可點擊狀態（例如填入 Commit 訊息後解除 disabled）
-        enable_deadline = time.time() + 5.0
+        # 輪詢等待按鈕啟用（最長 12 秒，期間若發現空白 Commit 輸入框或按鈕持續 disabled 則展開並填入預設訊息）
+        tried_expand_commit = False
+        enable_deadline = time.time() + 12.0
+        enable_start = time.time()
         while time.time() < enable_deadline:
-            aria_disabled = (confirm_loc.get_attribute("aria-disabled") or "").lower()
-            if confirm_loc.is_enabled() and aria_disabled != "true":
-                break
-            time.sleep(0.3)
+            confirm_loc, confirm_sel = locate_first_visible(
+                page, GITHUB_CONFIRM_PUSH_SELECTORS
+            )
+            if confirm_loc is not None:
+                aria_disabled = (confirm_loc.get_attribute("aria-disabled") or "").lower()
+                if confirm_loc.is_enabled() and aria_disabled != "true":
+                    break
+
+            # 檢查是否有可見的 Commit 輸入框
+            commit_input_loc, commit_input_sel = locate_first_visible(
+                page, GITHUB_COMMIT_INPUT_SELECTORS
+            )
+            if commit_input_loc is None and not tried_expand_commit and (time.time() - enable_start) > 2.5:
+                tried_expand_commit = True
+                collapsible_loc, _ = locate_first_visible(
+                    page, [GITHUB_COMMIT_COLLAPSIBLE_SELECTOR]
+                )
+                if collapsible_loc is not None:
+                    print("[Bridge] 展開 'Commit message' 折疊區塊以檢查輸入框...")
+                    collapsible_loc.click(timeout=2000)
+                    time.sleep(0.4)
+                    commit_input_loc, commit_input_sel = locate_first_visible(
+                        page, GITHUB_COMMIT_INPUT_SELECTORS
+                    )
+
+            if commit_input_loc is not None:
+                try:
+                    current_val = (commit_input_loc.input_value() or "").strip()
+                except Exception:
+                    current_val = ""
+                if not current_val:
+                    print(
+                        f"[Bridge] 偵測到空白 Commit 訊息輸入框 ({commit_input_sel})，自動填入: {DEFAULT_GITHUB_COMMIT_MESSAGE!r}"
+                    )
+                    commit_input_loc.click()
+                    commit_input_loc.fill(DEFAULT_GITHUB_COMMIT_MESSAGE)
+                    time.sleep(0.5)
+
+            time.sleep(0.4)
+
+        if confirm_loc is None:
+            print("[Bridge] 確認按鈕消失，退回人工介入模式。")
+            return wait_for_manual_push_or_exit(no_wait_push)
 
         aria_disabled = (confirm_loc.get_attribute("aria-disabled") or "").lower()
+        btn_text = (confirm_loc.inner_text() or "").replace("\n", " ").strip()
         if not confirm_loc.is_enabled() or aria_disabled == "true":
             print(
-                f"[Bridge] 確認按鈕 ({confirm_sel}, text={btn_text!r}) 仍處於停用狀態，退回人工介入模式。"
+                f"[Bridge] 確認按鈕 ({confirm_sel}, text={btn_text!r}) 等待逾時仍處於停用狀態，退回人工介入模式。"
             )
             return wait_for_manual_push_or_exit(no_wait_push)
 
         print(f"[Bridge] 自動點擊同步面板確認按鈕 ({confirm_sel}, text={btn_text!r})...")
         confirm_loc.click(timeout=3000)
 
-        # 等待 4.0 秒讓雲端執行 GitHub 推送，並輪詢確認推送完成
-        time.sleep(4.0)
-        push_deadline = time.time() + 30.0
+        # 等待雲端執行 GitHub 推送（最長 20 秒）
+        time.sleep(2.5)
+        push_deadline = time.time() + 20.0
+        pushed_ok = False
         while time.time() < push_deadline:
             if is_github_in_sync(page):
-                print("[Bridge] GitHub 自動推送完成，狀態已更新為 'currently in sync'（Exit Code: 0）。")
-                return 0
+                print("[Bridge] GitHub 自動推送完成，狀態已更新為 'currently in sync'。")
+                pushed_ok = True
+                break
 
             curr_btn, _ = locate_first_visible(page, GITHUB_CONFIRM_PUSH_SELECTORS)
             if curr_btn is not None:
                 curr_text = (curr_btn.inner_text() or "").strip().lower()
                 curr_aria_dis = (curr_btn.get_attribute("aria-disabled") or "").lower()
                 if "check sync status" in curr_text and curr_btn.is_enabled() and curr_aria_dis != "true":
-                    print("[Bridge] GitHub 自動推送完成（按鈕已轉為 'Check sync status'，Exit Code: 0）。")
-                    return 0
+                    print("[Bridge] GitHub 自動推送完成（按鈕已轉為 'Check sync status'）。")
+                    pushed_ok = True
+                    break
 
-            time.sleep(1.0)
+            time.sleep(0.8)
 
-        print("[Bridge] 警告：等待 GitHub 推送完成超時，退回人工介入模式確認。")
-        return wait_for_manual_push_or_exit(no_wait_push)
+        if not pushed_ok:
+            print("[Bridge] 警告：等待 GitHub 推送完成超時，退回人工介入模式確認。")
+            return wait_for_manual_push_or_exit(no_wait_push)
+
+        close_github_sync_panel(page)
+        return 0
 
     except Exception as exc:
         print(f"[Bridge] 自動執行 GitHub Push 時發生例外 ({exc})，退回人工介入模式。")
