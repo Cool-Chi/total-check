@@ -8,7 +8,7 @@
 - **資料與狀態**：Room `2.8.5`（`AppDatabase` 單例 + `ChecklistRepository`）、Preferences DataStore `1.3.0`（`UserPreferencesRepository`）、`MainViewModel`（`StateFlow`）。
 - **核心設計**：風格 C（`24.dp` 觸感膠囊模組、大型進度數字、飽和色「待備 / ✓ 已備」標籤）、原地勾選狀態轉場（不隨勾選沉底）。
 
-## 2. 已完成里程碑（`v0.0.1` ~ `v0.21.0` / M0 ~ M9 全數結案）
+## 2. 已完成里程碑（`v0.0.1` ~ `v0.22.0` / M0 ~ M9 結案，M10 - Part 1 完成）
 
 | 版本標籤 | 里程碑 | 核心交付內容 |
 |---|---|---|
@@ -21,7 +21,8 @@
 | `v0.11.0` | **M6（頂部導覽與全域交互優化）** | **清單頁籤列**長按拖曳重排、`SlideOutCancelModifier`（`0.94f` 下沉與 `44.dp` 滑出取消）、**彈窗遮罩宿主**（記憶鍵盤高度首幀零跳動）、邊界手風琴過捲動（Overscroll Accordion）與三語系資源 |
 | `v0.12.0` ~ `v0.12.1` | **M7（格式文檔解析與快速匯入）** | 高容錯雙模式解析器 `ChecklistTextParser`、**新增清單彈窗**「空白清單 / 快速匯入」雙模態切換（**彈窗液態分頁列**、AI 提示詞卡、剪貼簿貼上、`.txt`/`.md`/`.csv` 讀取、0 延遲即時預覽微調）及 App 圖標 |
 | `v0.13.0` ~ `v0.16.0` | **M8（原生 Direct RemoteViews 雙桌面小工具與雙軌主題同步）** | 以原生 `DirectWidgetRenderer` 實作**網格桌面小工具**（`2x2+` 三級響應式 + `<ListView>`）與**計數條桌面小工具**（`2x1~4x1`）；按 `appWidgetId` 隔離多實例狀態；`WidgetThemePalette` 無反射同步四象限主題色彩；`260ms` 水波紋延遲合併、底部空白列點擊入 App 與 `+ 新增` 自動聚焦**底部快速輸入列** |
-| `v0.17.0` ~ `v0.21.0`（現行建置版本） | **M9（智慧清點提醒、雙層標籤系統、資訊卡設定面板與基準定案）** | Part 1（`v0.17.0`）～ Part 5（`v0.21.0`）：完成 Room `v1 → v4` 無損升級（`reminders`、`isArchived`、時間戳擴充欄位與 `item_status_logs`）、**3D 時間滾輪**與四碼直輸、**提醒排程彈窗**雙模式、**資訊卡設定面板**（頂欄**設定面板分頁列**三頁並列且展開時 1:1 向下推移**項目堆疊列表**）、全域（實心）／清單（空心）雙層標籤與**項目狀態窗・標籤面**長按快切、列表沉厚觸覺分層、實心同色提醒鈴鐺與左側**項目提醒時間**，以及 49 項正式 UI 命名定案（`docs/COMPONENTS.md`）與 `HANDOFF.md` |
+| `v0.17.0` ~ `v0.21.0` | **M9（智慧清點提醒、雙層標籤系統、資訊卡設定面板與基準定案）** | Part 1（`v0.17.0`）～ Part 5（`v0.21.0`）：完成 Room `v1 → v4` 無損升級（`reminders`、`isArchived`、時間戳擴充欄位與 `item_status_logs`）、**3D 時間滾輪**與四碼直輸、**提醒排程彈窗**雙模式、**資訊卡設定面板**（頂欄**設定面板分頁列**三頁並列且展開時 1:1 向下推移**項目堆疊列表**）、全域（實心）／清單（空心）雙層標籤與**項目狀態窗・標籤面**長按快切、列表沉厚觸覺分層、實心同色提醒鈴鐺與左側**項目提醒時間**，以及 UI 正式命名定案（`docs/COMPONENTS.md`）與 `HANDOFF.md` |
+| `v0.22.0`（現行建置版本） | **M10 - Part 1（全域設定面板、資訊卡設定面板重構、APP 語言與全量備份）** | 新增**全域設定面板**（錨定**頂欄設定鈕**縮放展開＋齒輪 `0° ⇄ +120°` 旋轉），整合即時 **APP 語言切換**（跟隨系統／繁體中文／English，同步桌面小工具）、遷移後之**全域標籤**管理（6 格＋氣泡浮窗）與全量 `totalcheck.app_backup` JSON 匯出入（摘要預覽、合併／兩段式覆蓋還原）；**資訊卡設定面板**重構為兩段式展開 4 卡片輪播（清單標籤／封存項目／匯入匯出／設定），並支援單清單自訂狀態文案／輸入提示、**項目遷移彈窗**與**頂欄主題鈕**長按切換動態取色 |
 
 ## 3. 當前關鍵檔案結構
 ```text
@@ -29,13 +30,13 @@ app/src/main/kotlin/com/example/totalcheck/
 ├── MainActivity.kt                        # ThemeConfig? 延遲首幀 + SystemBarStyle + RadialThemeTransitionContainer + Widget/Notification Intent 攔截
 ├── data/
 │   ├── local/                             # AppDatabase (v4 Singleton + MIGRATION_1_2/2_3/3_4), ChecklistEntity, CheckItemEntity, ReminderEntity, ItemStatusLogEntity, ChecklistDao, ReminderDao, ItemStatusLogDao
-│   ├── parser/ChecklistTextParser.kt      # 單行與多行 Markdown/表格/CSV/TSV/JSON 高容錯清單解析引擎
-│   ├── preferences/UserPreferencesRepository.kt  # DataStore (ThemeConfig + 按 appWidgetId 隔離之 Widget 狀態 + 全域/清單雙層標籤池)
+│   ├── parser/                            # ChecklistTextParser, ChecklistTransferCodec, AppBackupCodec
+│   ├── preferences/                       # AppLanguage, ChecklistDisplayConfig, UserPreferencesRepository
 │   ├── reminder/                          # ReminderScheduler, ReminderFormatter, NotificationHelper, ReminderBroadcastReceiver, ReminderBootReceiver (支援 REMINDER 與 AUTO_RESTORE)
-│   ├── repository/ChecklistRepository.kt  # 封裝 DAO 寫入 + 狀態異動紀錄 + 提醒/自動復原排程連動 + WidgetSyncManager 通知
+│   ├── repository/ChecklistRepository.kt  # 封裝 DAO 寫入 + 狀態異動紀錄 + 項目遷移 + 提醒/自動復原排程連動 + 全量備份與 WidgetSyncManager 通知
 │   └── widget/                            # WidgetSyncManager, WidgetThemePalette, DirectWidgetRenderer, TotalCheckWidgetReceiver, TotalCheckCounterWidgetReceiver, TotalCheckWidgetViewsService
 └── ui/
-    ├── main/                              # MainViewModel, ChecklistFilterState, TagCatalog, TotalCheckScreen, CapsuleComponents, ReminderConfigContent, ExpandingChecklistTabBar, LiquidTabBar, StackedCardScrollLayout, ScopedModalOverlay, SlideOutCancelModifier, SkeletonShimmer, TactileHaptics, ItemMoveToBottomTransition
+    ├── main/                              # MainViewModel, ChecklistFilterState, TagCatalog, TotalCheckScreen, GlobalSettingsModal, CapsuleComponents, InfoCardSettingsPanel, ReminderConfigContent, ExpandingChecklistTabBar, LiquidTabBar, StackedCardScrollLayout, ScopedModalOverlay, SlideOutCancelModifier, SkeletonShimmer, TactileHaptics, ItemMoveToBottomTransition
     └── theme/                             # Color, Theme (Curated + Dynamic), Type, RadialThemeTransitionContainer
 
 ```
@@ -127,11 +128,28 @@ M9 採開放式多階段迭代架構，包含 **Part 1（功能基底與系統�
 29. **提醒實心同色鈴鐺、左側項目提醒時間與資訊卡提醒鈕連動**：**項目狀態窗・提醒面**於提醒啟用時改為純實心鈴鐺（`Icons.Rounded.Notifications`）且改採與「待備」文字同色（`onTertiaryContainer`，移除藍色）；**項目提醒時間**由**項目名稱**下方移至狀態窗左側，以單行等寬數字搭配**項目編輯鈕**同調中性色（`onSurfaceVariant`）呈現並保留點擊編輯與長按略過／取消；**資訊卡提醒鈕**於清單提醒啟用時維持藍色高亮，若清單本身未設提醒但該清單內尚有未封存項目啟用提醒時，**資訊卡提醒鈕**維持中性底色並自動將鈴鐺圖示轉為實心。
 30. **繁體中文全面檢核、49 項 UI 正式命名定案與交接文件建置**：徹底校對 `values-zh` 與 `values-b+zh+Hant` 字串資源並統一台灣繁體中文慣用語（「設定面板」、「檔案」、「通知」、「擴充座」等，三語系 224 項鍵值 100% 一致）；核對定案 [docs/COMPONENTS.md](docs/COMPONENTS.md) 49 項 UI 元件正式名稱，全面同步 `SPEC.md`、`Milestone.md`、`README.md`、`AGENT.md` 與 `WORKFLOW.md`，並新建 [HANDOFF.md](HANDOFF.md) 供下一階段開發無縫交接。
 
-### 🔹 後續待辦方向（M10+ 預留）
-* **清單資訊卡**版面配置自訂（對接**資訊卡編輯鈕**長按 `onLongClickRenameChecklist` 擴充接口）與**資訊卡設定面板**進階動效細節。
+## 5. 當前開發目標：Milestone 10（全域設定、單清單設定重構與系統擴充）
+
+### 🔹 M10 - Part 1（`v0.22.0`）：全域設定面板、資訊卡設定面板重構、APP 語言與全量備份（已完成）
+
+1. **全域設定面板（`GlobalSettingsModalOverlay`）與頂部標題列優化**：
+   - 於**頂部標題列**以**頂欄設定鈕**（`⚙`，`40.dp`）取代原獨立調色盤按鈕，點擊時按鈕齒輪平滑旋轉 `0° ⇄ +120°` 並以按鈕座標為錨點展開／收縮**全域設定面板**；**頂欄主題鈕**短按切換亮／暗色主題、長按觸發同源圓形波紋切換精調色盤／Material You 動態取色。
+2. **APP 即時語言切換（`AppLanguage`）**：
+   - 支援「跟隨系統 / 繁體中文 / English」三種模式，切換後即時套用至主畫面與雙桌面小工具，並於冷啟動首幀同步還原。
+3. **全域標籤遷移與 6 格氣泡選取器統一**：
+   - 正式將全域標籤（實心圖示）管理自**資訊卡設定面板**遷移至**全域設定面板**，採用與清單標籤一致的固定 6 格非滑動實心圖示列＋`⋯` 氣泡浮窗格選取器。
+4. **全量設定與資料 JSON 備份／還原（`AppBackupCodec`）**：
+   - 定義 `totalcheck.app_backup`（`schemaVersion = 1`）格式，完整封裝外觀主題、APP 語言、全域標籤池與所有清單、封存項目、自訂文案及提醒排程；支援透過系統檔案選取器匯出／匯入 `.json` 或剪貼簿複製／貼上，匯入前先顯示摘要確認卡，提供「合併匯入」與兩段式確認「覆蓋還原」。
+5. **資訊卡設定面板重構（`InfoCardSettingsPanel`）與單清單客製化能力**：
+   - 將**資訊卡設定面板**重構為兩段式零重組 `Card Nav Expansion` 4 卡片輪播（**設定面板頂部標題列**置中 4 圓點指示器＋右上角與**資訊卡重置鈕** `450ms` 變形切換之關閉 `✕`）：① **設定面板標籤管理區**（清單空心標籤）、② **設定面板封存區**（封存項目還原／永久刪除）、③ **設定面板匯入匯出區**（`ChecklistTransferCodec` `totalcheck.checklist.v1` JSON／純文字與剪貼簿智慧匯入）、④ **設定面板設定區**（`ChecklistDisplayConfig` 自訂 4 項狀態文案、輸入提示文字及 4 組常用語意範本）。
+   - **底部快速輸入列**右側新增一鍵貼上按鈕並支援未聚焦長按原地編輯當前清單提示文字；**項目編輯工具列**新增遷移按鈕開啟**項目遷移彈窗**跨清單搬移項目。
+   - 同步更新 `docs/COMPONENTS.md`（定案 **52 項 UI 元件正式名稱**）與 `HANDOFF.md`，並補齊三語系字串資源至 338 項鍵值。
+
+### 🔹 M10 - Part 2+：後續待辦方向（預留）
+* **清單資訊卡**版面配置自訂（對接**資訊卡編輯鈕**長按 `onLongClickRenameChecklist` 擴充接口）。
 * 標籤類型分類與進階多標籤篩選列（對接 `TagCatalog`、`ChecklistFilterState` 與 `category` / `priority`）。
 * **項目拖曳手把**左滑置底視覺回饋與過渡動畫（實作 `ItemMoveToBottomTransition.kt` 中之 `DragSwipeBottomTransitionSpec`）。
-* 項目歷程統計檢視（`item_status_logs`）與清單匯出備份（Markdown / CSV）。
+* 項目歷程統計檢視（`item_status_logs`）與更多格式匯出擴充。
 
 
 

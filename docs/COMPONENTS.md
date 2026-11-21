@@ -1,6 +1,6 @@
 # TotalCheck — UI 元件正式命名對照表 (`docs/COMPONENTS.md`)
 
-> **狀態：已核對定案（49 項正式名稱）**
+> **狀態：已核對定案（52 項正式名稱）**
 > 本文件為 TotalCheck 全介面 UI 元件之**唯一正式命名基準**，對應 [SPEC.md](../SPEC.md)、[HANDOFF.md](../HANDOFF.md) 與程式碼實作。
 > **溝通規範**：後續需求討論、規劃書、程式碼註解與文件更新，凡提及下列任何 UI 元件，一律統一使用本表之「**正式名稱**」，以確保開發與 AI 協作零歧義。
 
@@ -14,8 +14,8 @@
 | `UI-02` | **啟動骨架屏** | `TotalCheckSkeletonShimmer` | 冷啟動載入首幀資料時的微光掃描佔位畫面（最少 `700ms` 銜接） |
 | `UI-03` | **頂部標題列** | `TopAppHeaderBar` | 畫面最上方品牌標題與主題控制列 |
 | `UI-04` | **頂欄品牌標題** | `TopAppHeaderBar` (`header_brand_title`) | 左上角「隨身清點板」品牌標題文字 |
-| `UI-05` | **頂欄取色鈕** | `TopAppHeaderBar` (`dynamic_color_button`) | 頂部標題列右側調色盤按鈕，切換精調色盤 / Material You 動態取色 |
-| `UI-06` | **頂欄主題鈕** | `TopAppHeaderBar` (`theme_toggle_button`) | 頂部標題列最右側太陽 / 月亮按鈕，觸發圓形波紋亮暗主題切換 |
+| `UI-05` | **頂欄設定鈕** | `TopAppHeaderBar` (`global_settings_button`) | 頂部標題列右側齒輪按鈕（`40.dp`）；點擊展開**全域設定面板**，開關時與面板同步平滑旋轉 `0° ⇄ +120°` 並作為展開／收縮錨點 |
+| `UI-06` | **頂欄主題鈕** | `TopAppHeaderBar` (`theme_toggle_button`) | 頂部標題列最右側太陽 / 月亮按鈕（`40.dp`，與下方**頁籤新增鈕**垂直同軸對齊）；短按觸發圓形波紋亮暗主題切換，長按以同源圓形波紋切換精調色盤 / Material You 動態取色 |
 
 ---
 
@@ -34,18 +34,20 @@
 
 | 編號 | 正式名稱 | 程式碼元件 / `testTag` | 畫面位置與功能簡述 |
 | --- | --- | --- | --- |
-| `UI-11` | **清單資訊卡** | `CapsuleProgressModule` | **清單頁籤列**下方的主狀態卡片；長按非按鈕區 `350ms` 可將高度 `1x ⇄ 2x` 平滑翻倍展開**資訊卡設定面板** |
-| `UI-12` | **資訊卡進度摘要** | `CapsuleProgressModule` | **清單資訊卡**左上角「尚缺 X / 共 Y 項」或「已備齊」狀態文字 |
+| `UI-11` | **清單資訊卡** | `CapsuleProgressModule` | **清單頁籤列**下方的主狀態卡片；長按非按鈕區 `350ms` 以兩段式卡片展開導航動效（`spring(0.82f, 360f)`）將高度 `1x ⇄ 2x` 平滑翻倍展開**資訊卡設定面板** |
+| `UI-12` | **資訊卡進度摘要** | `CapsuleProgressModule` | **清單資訊卡**左上角「尚缺 X / 共 Y 項」或「已備齊」狀態文字（支援各清單透過**設定面板設定區**自訂「尚缺前綴」與「全完成」文字） |
 | `UI-13` | **資訊卡進度條** | `CapsuleProgressModule` | **清單資訊卡**中段具備過衝彈簧效果的水平進度條 |
-| `UI-14` | **資訊卡重置鈕** | `CapsuleProgressModule` (`reset_all_button`) | **清單資訊卡**右上角「重置」膠囊按鈕（寬度鎖定對齊下方兩顆圓鈕 `88.dp`） |
+| `UI-14` | **資訊卡重置鈕** | `CapsuleProgressModule` (`reset_checklist_button` / `close_info_card_settings_button`) | **清單資訊卡**右上角「重置」膠囊按鈕（`88.dp × 40.dp`），開關設定面板時以右上角為固定錨點採約 `450ms` 平滑變形動畫（`FastOutSlowInEasing`）與 `30.dp` 圓形關閉鈕（`✕`）雙向縮放切換 |
 | `UI-15` | **資訊卡篩選鈕** | `CapsuleProgressModule` (`filter_unchecked_button`) | **清單資訊卡**左下 `40.dp` 圓鈕；短按切換「只看未帶」，長按開啟**標籤篩選彈窗**（選定後動態替換為對應實心／空心標籤圖示） |
 | `UI-16` | **資訊卡提醒鈕** | `CapsuleProgressModule` (`checklist_reminder_button`) | **清單資訊卡**右下 `40.dp` 圓鈕（左 1）；清單啟用提醒時藍色高亮，僅清單內有項目啟用提醒時維持中性底色並自動轉為實心鈴鐺 |
 | `UI-17` | **資訊卡編輯鈕** | `CapsuleProgressModule` (`rename_checklist_button`) | **清單資訊卡**右下 `40.dp` 圓鈕（左 2，鉛筆）；短按開啟**清單改名彈窗**，長按預留資訊卡版面配置擴充接口 |
 | `UI-18` | **資訊卡刪除鈕** | `CapsuleProgressModule` (`delete_checklist_button`) | **清單資訊卡**右下 `40.dp` 圓鈕（最右，垃圾桶）；開啟**清單刪除彈窗** |
-| `UI-19` | **資訊卡設定面板** | `InfoCardSettingsPanelContent` | 長按**清單資訊卡**向下翻倍展開並 1:1 向下推移**項目堆疊列表**之內嵌面板 |
-| `UI-20` | **設定面板分頁列** | `InfoCardSettingsPanelContent` | **資訊卡設定面板**頂欄並列之「全域（實心）」、「清單（空心）」、「封存」三頁與關閉鈕 (`✕`) |
-| `UI-21` | **設定面板標籤管理區** | `InfoCardSettingsPanelContent` | **資訊卡設定面板**「全域／清單」分頁內的圖示選擇器、新標籤輸入列、建立鈕與可刪除標籤晶片列表 |
-| `UI-22` | **設定面板封存區** | `InfoCardSettingsPanelContent` | **資訊卡設定面板**「封存」分頁內的封存項目列表（含單項還原與永久刪除按鈕） |
+| `UI-19` | **資訊卡設定面板** | `InfoCardSettingsPanelContent` | 長按**清單資訊卡**兩段式零重組展開並 1:1 向下推移**項目堆疊列表**之內嵌 4 卡片輪播面板（維持 2 倍高度、左右 `56.dp` 邊距使中央卡片水平完全避開右上角關閉鈕，同時頂部上移釋放垂直空間，並嚴格禁止卡片內部左右滑動導覽） |
+| `UI-20` | **設定面板頂部標題列** | `InfoCardSettingsPanelContent` (`info_settings_page_indicators` / `close_info_card_settings_button`) | **資訊卡設定面板**精簡頂部細條頁碼區（`14.dp` 高、無標題文字）：置中 4 顆動態頁碼圓點指示器，並於右上角保留透過 `450ms` 變形切換而來之 `30.dp` 關閉按鈕（`✕`） |
+| `UI-21` | **設定面板標籤管理區** | `TagScopeSettingsCard` (`settings_card_checklist_tags`) | 清單標籤（空心圖示）專屬矩形卡片（全域標籤已遷移至**全域設定面板**），採用固定 6 格非滑動液態圖示列（前 5 格系統固定常用圖示＋第 6 格「⋯」氣泡浮窗格選取更多圖示，選用非預設圖示時直接於第 6 格高亮顯示）與可垂直捲動之標籤晶片池 |
+| `UI-22` | **設定面板封存區** | `ArchivedItemsSettingsCard` (`settings_card_archived_items`) | 封存項目矩形卡片，內含標頭與可垂直捲動之封存項目列表（已完成項以刪除線＋淡化字色標示狀態，並提供單項還原與永久刪除按鈕） |
+| `UI-22b` | **設定面板匯入匯出區** | `ImportExportSettingsCard` (`settings_card_import_export`) | 匯入與匯出矩形卡片，支援剪貼簿自動辨識批量匯入（純文字追加／完整清單 JSON 新建）以及複製文字、複製完整 JSON 與儲存 JSON 檔案 |
+| `UI-22c` | **設定面板設定區** | `ChecklistGeneralSettingsCard` (`settings_card_general`) | 單一清單零散設定矩形卡片，提供 4 項狀態文字（未勾選／已勾選／尚缺前綴／全完成）、**底部快速輸入列**提示文字、固定 4 欄非滑動常用語意範本（清點／待辦／採買／觀影）與一鍵恢復預設，並同步至桌面小工具與 JSON 匯入匯出 |
 
 ---
 
@@ -58,11 +60,11 @@
 | `UI-25` | **項目狀態指示條** | `CapsuleCheckItemRow` | **項目卡片**最左側垂直細條（待備強調色 / 已備淡化 / 自動復原藍色） |
 | `UI-26` | **項目名稱** | `CapsuleCheckItemRow` | **項目卡片**中段品名文字（已備時淡化並加刪除線） |
 | `UI-27` | **項目提醒時間** | `CapsuleCheckItemRow` | **項目狀態窗・提醒面**左側單行等寬提醒時間（與**項目編輯鈕**同色，支援點擊編輯與長按略過／取消） |
-| `UI-28` | **項目狀態窗・提醒面** | `CapsuleCheckItemRow` (`reminder_item_button_*`) | `64.dp` 狀態膠囊正面；待備顯示「待備 + 實心／空心同色鈴鐺」（短按開啟**提醒排程彈窗**、長按快設 15 分／略過／取消），已備顯示「✓ 已備」 |
+| `UI-28` | **項目狀態窗・提醒面** | `CapsuleCheckItemRow` (`reminder_item_button_*`) | `64.dp` 狀態膠囊正面；待備顯示「未勾選自訂字樣（預設待備）+ 實心／空心同色鈴鐺」（短按開啟**提醒排程彈窗**、長按快設 15 分／略過／取消），已備顯示「✓ 已勾選自訂字樣（預設已備）」 |
 | `UI-29` | **項目狀態窗・標籤面** | `CapsuleCheckItemRow` (`reminder_item_button_*`) | 左右滑動狀態窗 3D 翻轉進入的純圖示背面（與**項目編輯鈕**同色調；0 標籤空心輪廓、1～2 標籤垂直細線分隔，全域實心／清單空心）；短按開啟**項目標籤彈窗**、長按快切該清單上一個添加的標籤 |
 | `UI-30` | **項目編輯鈕** | `CapsuleCheckItemRow` (`edit_item_button_*`) | 狀態窗右側鉛筆圖示按鈕，點擊進入行內名稱編輯（並切出**項目編輯工具列**） |
 | `UI-31` | **項目拖曳手把** | `CapsuleCheckItemRow` (`drag_handle_*`) | **項目卡片**最右側六點手把；上下拖曳排序、左滑超過 `56.dp` 移至清單底部 |
-| `UI-32` | **項目編輯工具列** | `CapsuleCheckItemRow` | 進入行內編輯時取代右側元件的三顆按鈕：`[封存]` `[確認 ✓]` `[取消 ✗]` |
+| `UI-32` | **項目編輯工具列** | `CapsuleCheckItemRow` | 進入行內編輯時取代右側元件的四顆按鈕：`[封存]` `[遷移]` `[確認 ✓]` `[取消 ✗]` |
 | `UI-33` | **項目拖曳佔位槽** | `DashedDragPlaceholderSlot` | 拖曳排序期間顯示於原始／目標插槽位置的虛線佔位框 |
 | `UI-34` | **項目長按刪除環** | `CapsuleCheckItemRow` | 長按**項目卡片**時沿膠囊外框順時針填滿（採**資訊卡刪除鈕**同源配色）的刪除確認進度環 |
 
@@ -72,7 +74,7 @@
 
 | 編號 | 正式名稱 | 程式碼元件 / `testTag` | 畫面位置與功能簡述 |
 | --- | --- | --- | --- |
-| `UI-35` | **底部快速輸入列** | `QuickInputBar` | 畫面最下方常駐新增項目列，隨軟鍵盤同步升降、向下捲動自動收合 |
+| `UI-35` | **底部快速輸入列** | `QuickInputBar` (`quick_input_text_field` / `quick_input_paste_button` / `quick_input_placeholder_edit_field`) | 畫面最下方常駐新增項目列，隨軟鍵盤同步升降、向下捲動自動收合；輸入框內右側常駐一鍵貼上鈕（單行化覆蓋且不自動送出），未聚焦時長按可原地無彈窗編輯當前清單專屬提示文字 |
 | `UI-36` | **底部提示條** | `SnackbarHost` | 畫面下方浮動回饋提示（含刪除、重置、封存、刪標籤之「復原」操作與快速標籤提示） |
 
 ---
@@ -92,6 +94,8 @@
 | `UI-45` | **項目標籤彈窗** | `ChecklistModalContent.ItemTagPicker` | 短按**項目狀態窗・標籤面**開啟的合併標籤選取彈窗（最多選 2 個，以實心／空心圖示區分全域／清單） |
 | `UI-46` | **標籤篩選彈窗** | `ChecklistModalContent.SelectFilterTag` | 長按**資訊卡篩選鈕**開啟的單一標籤篩選彈窗（含「全部項目」清除選項） |
 | `UI-47` | **獨立封存彈窗** | `ChecklistModalContent.ArchivedItems` | 獨立彈窗版封存檢視器（日常入口已整合至**資訊卡設定面板**之**設定面板封存區**） |
+| `UI-47b` | **項目遷移彈窗** | `ChecklistModalContent.MigrateItem` | 點擊**項目編輯工具列**之遷移鈕開啟的目標清單選擇彈窗（自動移除不相符標籤、保留提醒排程並支援復原；僅單一清單時引導建立新清單） |
+| `UI-47c` | **全域設定面板** | `GlobalSettingsModalOverlay` (`global_settings_modal_sheet`) | 點擊**頂欄設定鈕**自按鈕座標錨點平滑縮放展開並幾乎佔滿螢幕之單頁分組膠囊彈窗，內含應用程式語言切換（跟隨系統／繁體中文／English）、全域標籤管理（固定 6 格非滑動實心圖示列＋氣泡浮窗）與全量設定／資料 JSON 備份匯出及摘要確認匯入（支援合併匯入與兩段式確認覆蓋還原） |
 
 ---
 

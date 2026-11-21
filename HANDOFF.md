@@ -1,7 +1,6 @@
 # TotalCheck — 專案交接指南 (`HANDOFF.md`)
 
-> **用途**：本文件專為協助下一輪 **Google AI Studio Vibe-Coding** 對話視窗無縫接手 **TotalCheck** 而撰寫。
-> 新對話啟動時，請先完整閱讀本文件與 [`docs/COMPONENTS.md`](docs/COMPONENTS.md)，即可精準掌握架構邊界、49 項正式 UI 元件稱呼、高階物理動效實作細節與踩坑紅線，直接切入 **M10+** 開發。
+> **用途**：本文件為 **TotalCheck** 跨對話與交接基準文件，協助接手的 AI Agent 無縫掌握架構邊界、52 項正式 UI 元件稱呼、高階物理動效實作細節與踩坑紅線，直接切入 **M10 - Part 2+** 開發。
 
 ---
 
@@ -12,11 +11,11 @@
 | **App 名稱** | TotalCheck（繁體中文介面顯示：**隨身清點板**） |
 | **定位** | 100% 純離線、極速清點、高觸感物理動效之單頁工具檢查板 Android App |
 | **Package / Application ID** | `com.example.totalcheck`（**嚴禁變更**） |
-| **版本號** | `versionCode = 10`、`versionName = "0.21.0"` |
+| **版本號** | `versionCode = 11`、`versionName = "0.22.0"` |
 | **SDK / Toolchain** | `minSdk = 26`、`targetSdk = 36`、`compileSdk = 36`、JVM 17、Kotlin + Jetpack Compose (M3) |
 | **資料庫版本** | Room `AppDatabase` `version = 4`（含無損遷移 `MIGRATION_1_2`、`MIGRATION_2_3`、`MIGRATION_3_4`） |
-| **里程碑進度** | **M0 ～ M9（含 Part 1 ～ Part 5 第 1～30 項）全數完成**，編譯驗證通過，無待修遺留 Bug |
-| **語系與文案狀態** | `values/strings.xml`、`values-zh/strings.xml`、`values-b+zh+Hant/strings.xml` 100% 同步（224 項鍵值，全為台灣繁體中文，零簡體字） |
+| **里程碑進度** | **M0 ～ M9 已結案、M10 - Part 1（`v0.22.0`）已完成**，編譯驗證通過，無待修遺留 Bug |
+| **語系與文案狀態** | `values/strings.xml`、`values-zh/strings.xml`、`values-b+zh+Hant/strings.xml` 100% 同步（338 項鍵值，全為台灣繁體中文，零簡體字） |
 
 ---
 
@@ -24,7 +23,7 @@
 
 新 AI Agent 接手後，請依下列順序快速校準上下文：
 1. **`HANDOFF.md`（本文件）**：掌握架構全景、紅線約束、踩坑避雷與 M10+ 擴充接口。
-2. **[`docs/COMPONENTS.md`](docs/COMPONENTS.md)**：熟記已核對定案之 **49 項正式 UI 元件名稱**（`UI-01` ～ `UI-49`）與對應 Composable / `testTag`。
+2. **[`docs/COMPONENTS.md`](docs/COMPONENTS.md)**：熟記已核對定案之 **52 項正式 UI 元件名稱**（`UI-01` ～ `UI-49` 含 `UI-22b/c`、`UI-47b/c`）與對應 Composable / `testTag`。
 3. **[`SPEC.md`](SPEC.md)**：查閱完整功能規格、Room v4 Schema、Widget 解耦機制與 12 條進階互動動效標準。
 4. **[`Milestone.md`](Milestone.md)**：回溯 M0～M9 設計演進脈絡，避免覆寫使用者先前精心調校的體感細節。
 5. **[`AGENT.md`](AGENT.md)**：確認開發硬性約束與本機／雲端建置差異。
@@ -33,40 +32,43 @@
 
 ## 3. UI 正式命名階層地圖（唯一溝通基準）
 
-> **強制規則**：與使用者溝通、撰寫規劃書（`implementation_plan.md`）或更新文件時，**一律使用 [`docs/COMPONENTS.md`](docs/COMPONENTS.md) 內之 49 項正式名稱**。
+> **強制規則**：與使用者溝通、撰寫規劃書（`implementation_plan.md`）或更新文件時，**一律使用 [`docs/COMPONENTS.md`](docs/COMPONENTS.md) 內之 52 項正式名稱**。
 
 ```text
 主畫面根容器 (TotalCheckScreen) ── 冷啟動過渡：啟動骨架屏 (TotalCheckSkeletonShimmer)
 ├── 頂部標題列 (TopAppHeaderBar)
 │   ├── 頂欄品牌標題
-│   ├── 頂欄取色鈕
-│   └── 頂欄主題鈕
+│   ├── 頂欄設定鈕 (⚙) ── 點擊平滑旋轉 0°⇄+120° 並錨定展開 → 全域設定面板 (GlobalSettingsModalOverlay)
+│   └── 頂欄主題鈕（短按切換亮/暗主題、長按切換動態取色）
 ├── 清單頁籤列 (ExpandingChecklistTabBar)
 │   ├── 清單頁籤 (ChecklistTagPill) ── 雙擊展開 → 頁籤改名輸入框 (InlineEditingChecklistTag)
 │   └── 頁籤新增鈕 (+) ── 點擊開啟 → 新增清單彈窗
 ├── 清單資訊卡 (CapsuleProgressModule) ── 長按 350ms 翻倍展開 ↓
-│   ├── 一般模式：資訊卡進度摘要 / 資訊卡進度條 / 資訊卡重置鈕
+│   ├── 一般模式：資訊卡進度摘要 / 資訊卡進度條 / 資訊卡重置鈕（以右上角為錨點雙向縮放切換關閉 ✕）
 │   │            資訊卡篩選鈕（短按只看未帶、長按開「標籤篩選彈窗」）
 │   │            資訊卡提醒鈕 / 資訊卡編輯鈕（長按預留版面配置） / 資訊卡刪除鈕
-│   └── 資訊卡設定面板 (InfoCardSettingsPanelContent)（展開時 1:1 向下推移項目堆疊列表）
-│       ├── 設定面板分頁列（全域實心 / 清單空心 / 封存 / 關閉 ✕）
-│       ├── 設定面板標籤管理區
-│       └── 設定面板封存區
+│   └── 資訊卡設定面板 (InfoCardSettingsPanelContent)（兩段式零重組 Card Nav Expansion、展開時 1:1 向下推移項目堆疊列表）
+│       ├── 設定面板頂部標題列（無標題精簡頂列：置中 4 圓點指示器與右上角關閉 ✕ 垂直居中對齊）
+│       ├── 設定面板標籤管理區（清單空心標籤卡，內含固定 6 格＋氣泡浮窗格圖示列）
+│       ├── 設定面板封存區（封存項目卡，已完成項顯示刪除線＋淡化字色，支援無限循環橫滑）
+│       ├── 設定面板匯入匯出區（剪貼簿智慧匯入 / 複製文字 / 複製 JSON / 存 JSON 檔）
+│       └── 設定面板設定區（單清單自訂狀態文案、輸入提示與 4 組常用語意範本）
 ├── 項目堆疊列表 (BidirectionalStackedCardList)
 │   ├── 項目卡片 (CapsuleCheckItemRow) ── 長按外框進度：項目長按刪除環
 │   │   ├── 項目狀態指示條（自動復原啟用時與外框同步轉藍）
 │   │   ├── 項目名稱
 │   │   ├── 項目提醒時間（位於狀態窗左側，與項目編輯鈕同色）
 │   │   ├── 項目狀態窗・提醒面 ⇄（左右滑動 3D 翻轉）⇄ 項目狀態窗・標籤面（短按開「項目標籤彈窗」、長按快切上一個標籤）
-│   │   ├── 項目編輯鈕（鉛筆）── 點擊切換右側為 → 項目編輯工具列 [封存][✓][✗]
+│   │   ├── 項目編輯鈕（鉛筆）── 點擊切換右側為 → 項目編輯工具列 [封存][遷移][✓][✗]
 │   │   └── 項目拖曳手把（上下拖曳排序 / 左滑 > 56dp 移至底部）
 │   └── 項目拖曳佔位槽 (DashedDragPlaceholderSlot)
-├── 底部快速輸入列 (QuickInputBar)
+├── 底部快速輸入列 (QuickInputBar)（右側常駐貼上鈕；未聚焦長按原地編輯提示文字）
 ├── 底部提示條 (SnackbarHost)
+├── 全域設定面板 (GlobalSettingsModalOverlay)（應用程式語言切換、全域實心標籤管理、全量設定與資料 JSON 備份匯出入）
 └── 彈窗遮罩宿主 (ScopedModalHost) ── 內含：彈窗液態分頁列 (LiquidTabBar)
     ├── 新增清單彈窗 / 清單改名彈窗 / 清單刪除彈窗
     ├── 提醒排程彈窗（內含：3D 時間滾輪、時間快捷與週期列）
-    ├── 項目標籤彈窗 / 標籤篩選彈窗
+    ├── 項目標籤彈窗 / 標籤篩選彈窗 / 項目遷移彈窗
     └── 獨立封存彈窗（獨立備用版）
 
 桌面小工具 (Native RemoteViews / DirectWidgetRenderer)
@@ -76,11 +78,11 @@
 
 ---
 
-## 4. 程式碼架構地圖（40 支 Kotlin 原始檔）
+## 4. 程式碼架構地圖（47 支 Kotlin 原始檔）
 
 ```text
 app/src/main/kotlin/com/example/totalcheck/
-├── MainActivity.kt                        # ThemeConfig? 延遲首幀零閃爍、enableEdgeToEdge、SystemBarStyle、RadialThemeTransitionContainer、Widget/通知 Intent 導頁
+├── MainActivity.kt                        # ThemeConfig? 延遲首幀零閃爍、AppLanguage 即時語系切換、enableEdgeToEdge、SystemBarStyle、RadialThemeTransitionContainer、Widget/通知 Intent 導頁
 ├── data/
 │   ├── local/
 │   │   ├── AppDatabase.kt                 # Room v4 Double-Checked Locking Singleton + MIGRATION_1_2/2_3/3_4
@@ -90,9 +92,13 @@ app/src/main/kotlin/com/example/totalcheck/
 │   │   ├── ItemStatusLogEntity.kt         # item_status_logs 異動紀錄表
 │   │   └── ChecklistDao.kt / ReminderDao.kt / ItemStatusLogDao.kt
 │   ├── parser/
-│   │   └── ChecklistTextParser.kt         # 單行分隔／Markdown／表格／CSV／TSV／JSON 雙模式容錯解析引擎
+│   │   ├── ChecklistTextParser.kt         # 單行分隔／Markdown／表格／CSV／TSV／JSON 雙模式容錯解析引擎
+│   │   ├── ChecklistTransferCodec.kt      # `totalcheck.checklist.v1` 完整清單 JSON（含封存、標籤、排程、顯示設定）與文字匯出／剪貼簿自動辨識解碼器
+│   │   └── AppBackupCodec.kt              # `totalcheck.app_backup` (schemaVersion = 1) 全量設定與資料備份編解碼器（支援合併匯入與覆蓋還原）
 │   ├── preferences/
-│   │   └── UserPreferencesRepository.kt   # DataStore：ThemeConfig、按 appWidgetId 隔離之 Widget 狀態、全域標籤池 (tag_pool_json)、清單專屬標籤池 (checklist_tag_pools_json)
+│   │   ├── AppLanguage.kt                 # 應用程式語言枚舉（SYSTEM / ZH_HANT / EN）與語系切換輔助
+│   │   ├── ChecklistDisplayConfig.kt      # 單清單自訂狀態文字、輸入列提示與 4 組常用語意範本
+│   │   └── UserPreferencesRepository.kt   # DataStore：ThemeConfig、AppLanguage、按 appWidgetId 隔離之 Widget 狀態、全域/清單標籤池、清單顯示設定
 │   ├── reminder/
 │   │   ├── ReminderScheduler.kt           # AlarmManager.setExactAndAllowWhileIdle 排程與單次／週期推算
 │   │   ├── ReminderFormatter.kt           # 提醒時間／星期／已略過文字格式化
@@ -100,7 +106,7 @@ app/src/main/kotlin/com/example/totalcheck/
 │   │   ├── ReminderBroadcastReceiver.kt   # 鬧鐘觸發、延後 15 分、一鍵標記已備與 AUTO_RESTORE 靜默復原
 │   │   └── ReminderBootReceiver.kt        # 開機／改時間／權限變更重掛鬧鐘
 │   ├── repository/
-│   │   └── ChecklistRepository.kt         # 單一真相資料層：封裝 Room 寫入、狀態紀錄、排程連動與 WidgetSyncManager 同步
+│   │   └── ChecklistRepository.kt         # 單一真相資料層：封裝 Room 寫入、狀態紀錄、項目遷移、排程連動、全量備份匯入與 WidgetSyncManager 同步
 │   └── widget/
 │       ├── DirectWidgetRenderer.kt        # 原生 RemoteViews 直出渲染引擎（嚴禁 Glance）
 │       ├── WidgetSyncManager.kt           # 跨進程快取、260ms 水波紋延遲合併與單一／全量刷新
@@ -110,15 +116,17 @@ app/src/main/kotlin/com/example/totalcheck/
 │       └── TotalCheckWidgetViewsService.kt    # API 26–30 ListView Adapter 回退
 └── ui/
     ├── main/
-    │   ├── MainViewModel.kt               # 單一 StateFlow 狀態樹、Undo 快照、雙層標籤管理、lastAddedTagTokenByChecklist 記憶、封存與篩選
-    │   ├── TotalCheckScreen.kt            # 主畫面根容器、頂部標題列、HorizontalPager、IME 校準與彈窗路由
-    │   ├── CapsuleComponents.kt           # 清單資訊卡、資訊卡設定面板、項目卡片、狀態窗雙面 3D 翻轉、底部快速輸入列
+    │   ├── MainViewModel.kt               # 單一 StateFlow 狀態樹、Undo 快照、雙層標籤管理、語言/全量備份/清單顯示設定/項目遷移
+    │   ├── TotalCheckScreen.kt            # 主畫面根容器、頂部標題列（含頂欄設定鈕）、HorizontalPager、IME 校準與彈窗路由
+    │   ├── GlobalSettingsModal.kt         # 全域設定面板（錨定頂欄設定鈕縮放＋齒輪旋轉、語言切換、全域標籤、全量 JSON 備份還原）
+    │   ├── CapsuleComponents.kt           # 清單資訊卡（兩段式卡片展開導航動效）、項目卡片、狀態窗雙面 3D 翻轉、底部快速輸入列
+    │   ├── InfoCardSettingsPanel.kt       # 資訊卡設定面板（4 卡片輪播：清單標籤／封存項目／匯入與匯出／設定）
     │   ├── StackedCardScrollLayout.kt     # 自訂 Layout 項目堆疊列表（頂底 3 層堆疊、手風琴過捲動、進度卡高度 1:1 推移、沉厚觸覺、拖曳排序）
     │   ├── ExpandingChecklistTabBar.kt    # 清單頁籤列、清單頁籤拖曳排序、雙擊頁籤改名輸入框與遠距預熱動畫
-    │   ├── ScopedModalOverlay.kt          # 彈窗遮罩宿主（記憶軟鍵盤高度首幀零跳動與背景 IME 凍結）
+    │   ├── ScopedModalOverlay.kt          # 彈窗遮罩宿主（記憶軟鍵盤高度首幀零跳動、項目遷移彈窗與背景 IME 凍結）
     │   ├── ReminderConfigContent.kt       # 提醒排程彈窗、3D 時間滾輪（快滑門檻 950 dp/s）與時間快捷與週期列
     │   ├── LiquidTabBar.kt                # 彈窗液態分頁列
-    │   ├── TagCatalog.kt                  # 12 組實心（全域）/ 空心（清單）圖示映射、預設「重要」五角星與 `#list:` Token 編解碼
+    │   ├── TagCatalog.kt                  # 12 組高對比實心（全域）/ 空心（清單）圖示映射、預設「重要」五角星與 `#list:` Token 編解碼
     │   ├── ChecklistFilterState.kt        # 可擴充篩選狀態模型（onlyUnchecked / selectedTags / selectedTagChecklistId / 預留 category & minPriority）
     │   ├── TactileHaptics.kt              # 零配置硬體觸覺封裝（PRIMITIVE_LOW_TICK / PRIMITIVE_THUD 與 API 26–29 降級）
     │   ├── ItemMoveToBottomTransition.kt  # 項目拖曳手把左滑置底過渡動畫預留接口（DragSwipeBottomTransitionSpec）
