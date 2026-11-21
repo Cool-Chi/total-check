@@ -558,10 +558,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _filterState.update { it.copy(showUncheckedOnly = !it.showUncheckedOnly) }
     }
 
-    fun toggleShowUncheckedOnly() {
-        toggleFilterUncheckedOnly()
-    }
-
     fun updateCategoryFilter(categories: Set<String>) {
         _filterState.update { it.copy(selectedCategories = categories) }
     }
@@ -1028,33 +1024,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun undoReminderLongPress(result: ReminderLongPressResult) {
         viewModelScope.launch {
             repository.undoReminderLongPress(result)
-        }
-    }
-
-    fun scheduleQuickReminder15m(
-        checklistId: Long,
-        itemId: Long?,
-        onScheduled: (QuickReminderResult) -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            val result = repository.scheduleQuickReminderIn15Min(
-                checklistId = checklistId,
-                itemId = itemId,
-            )
-            onScheduled(result)
-        }
-    }
-
-    fun undoQuickReminder(
-        savedReminderId: Long,
-        previousReminder: ReminderEntity?,
-    ) {
-        if (savedReminderId <= 0L) return
-        viewModelScope.launch {
-            repository.undoQuickReminder(
-                savedReminderId = savedReminderId,
-                previousReminder = previousReminder,
-            )
         }
     }
 

@@ -28,8 +28,7 @@ data class ThemeConfig(
 
 data class WidgetPreferences(
     val selectedChecklistId: Long? = null,
-    val showUncheckedOnly: Boolean = false,
-    val resetConfirmUntilMillis: Long = 0L
+    val showUncheckedOnly: Boolean = false
 )
 
 data class AppPreferencesSnapshot(
@@ -459,7 +458,6 @@ class UserPreferencesRepository(context: Context) {
             WidgetPreferences(
                 selectedChecklistId = prefs[keySelectedChecklist(id)]?.takeIf { it > 0L },
                 showUncheckedOnly = prefs[keyShowUnchecked(id)] ?: false,
-                resetConfirmUntilMillis = prefs[keyResetConfirmUntil(id)] ?: 0L,
             )
         }
     }
@@ -472,7 +470,6 @@ class UserPreferencesRepository(context: Context) {
             } else {
                 prefs.remove(selectedKey)
             }
-            prefs[keyResetConfirmUntil(appWidgetId)] = 0L
         }
     }
 
@@ -482,19 +479,12 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
-    suspend fun setWidgetResetConfirmUntilMillis(appWidgetId: Int, untilMillis: Long) {
-        dataStore.edit { prefs ->
-            prefs[keyResetConfirmUntil(appWidgetId)] = untilMillis
-        }
-    }
-
     suspend fun clearWidgetPreferences(appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         dataStore.edit { prefs ->
             for (id in appWidgetIds) {
                 prefs.remove(keySelectedChecklist(id))
                 prefs.remove(keyShowUnchecked(id))
-                prefs.remove(keyResetConfirmUntil(id))
             }
         }
     }
@@ -512,8 +502,5 @@ class UserPreferencesRepository(context: Context) {
 
         fun keyShowUnchecked(appWidgetId: Int) =
             booleanPreferencesKey("widget_show_unchecked_$appWidgetId")
-
-        fun keyResetConfirmUntil(appWidgetId: Int) =
-            longPreferencesKey("widget_reset_confirm_until_$appWidgetId")
     }
 }

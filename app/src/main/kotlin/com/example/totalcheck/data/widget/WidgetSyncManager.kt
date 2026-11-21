@@ -35,7 +35,6 @@ data class WidgetInstanceState(
     val showUncheckedOnly: Boolean = false,
     val isResetConfirmActive: Boolean = false,
     val checklistFlipSlot: Int = 0,
-    val lastToggledItemId: Long? = null,
 )
 
 data class WidgetReminderSummary(
@@ -428,7 +427,6 @@ object WidgetSyncManager {
                         appWidgetId,
                         widgetState.copy(
                             isResetConfirmActive = false,
-                            lastToggledItemId = itemId,
                         )
                     )
                 }
@@ -480,7 +478,6 @@ object WidgetSyncManager {
                             showUncheckedOnly = nextFilter,
                             isResetConfirmActive = false,
                             checklistFlipSlot = nextFlipSlot,
-                            lastToggledItemId = null,
                         )
                     )
                 }
@@ -513,7 +510,6 @@ object WidgetSyncManager {
                             showUncheckedOnly = false,
                             isResetConfirmActive = false,
                             checklistFlipSlot = nextFlipSlot,
-                            lastToggledItemId = null,
                         )
                     )
                 }
@@ -554,7 +550,6 @@ object WidgetSyncManager {
                             selectedChecklistId = targetChecklist.id,
                             isResetConfirmActive = false,
                             checklistFlipSlot = nextFlipSlot,
-                            lastToggledItemId = null,
                         )
                     )
                 }
@@ -674,7 +669,7 @@ object WidgetSyncManager {
         val nextStatesMap = snapshot.widgetStates.toMutableMap().apply {
             put(
                 sourceWidgetId,
-                sourceState.copy(isResetConfirmActive = false, lastToggledItemId = null)
+                sourceState.copy(isResetConfirmActive = false)
             )
         }
         return snapshot.copy(
