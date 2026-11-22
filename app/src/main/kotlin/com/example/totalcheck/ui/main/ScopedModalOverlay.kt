@@ -1,15 +1,7 @@
 package com.example.totalcheck.ui.main
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.OpenableColumns
-import androidx.core.content.ContextCompat
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -18,57 +10,28 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -101,22 +63,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -124,15 +77,8 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
-import com.example.totalcheck.data.parser.ChecklistTextParser
-import com.example.totalcheck.data.parser.ImportFormatMode
 import com.example.totalcheck.data.parser.ParsedItemDraft
-import com.example.totalcheck.data.reminder.ReminderFormatter
-import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.ui.theme.LocalReducedMotion
-import java.time.LocalDate
-import java.time.LocalTime
-import java.util.Locale
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -249,8 +195,6 @@ internal fun ScopedModalHost(
 
     if (modalContent == null) return
 
-    val colorScheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isReducedMotion = LocalReducedMotion.current
@@ -271,7 +215,7 @@ internal fun ScopedModalHost(
         mutableStateOf<Pair<Long?, (Long) -> Unit>?>(null)
     }
     val dismissImeAndFocus: () -> Unit = {
-        lastImeHiddenUptimeMs = android.os.SystemClock.uptimeMillis()
+        lastImeHiddenUptimeMs = SystemClock.uptimeMillis()
         expectImeForModal = false
         isPrimaryInputFocused = false
         isTitleInputFocused = false
@@ -280,7 +224,7 @@ internal fun ScopedModalHost(
         focusManager.clearFocus()
     }
     val dismissImeOrCloseModal: () -> Unit = {
-        val nowMs = android.os.SystemClock.uptimeMillis()
+        val nowMs = SystemClock.uptimeMillis()
         val imeExtraPx = (imeInsets.getBottom(density) - navBarInsets.getBottom(density)).coerceAtLeast(0)
         val recentlyClosedIme = (nowMs - lastImeHiddenUptimeMs) < 280L
         if (
@@ -408,7 +352,7 @@ internal fun ScopedModalHost(
             } else if (hasSeenImeOpen && (!imeVisible || imeExtra < peakImeExtraPx - dropTriggerPx)) {
                 hasSeenImeOpen = false
                 peakImeExtraPx = 0f
-                lastImeHiddenUptimeMs = android.os.SystemClock.uptimeMillis()
+                lastImeHiddenUptimeMs = SystemClock.uptimeMillis()
                 expectImeForModal = false
                 isPrimaryInputFocused = false
                 isTitleInputFocused = false
@@ -539,1379 +483,131 @@ internal fun ScopedModalHost(
             contentAlignment = if (isTopAnchoredModal) Alignment.TopCenter else Alignment.Center
         ) {
             when (modalContent) {
-                is ChecklistModalContent.CreateChecklist -> {
-                    val defaultImportTitle = stringResource(R.string.import_default_checklist_title)
-                    var isQuickImportMode by remember(sessionKey) { mutableStateOf(false) }
-                    var name by remember(sessionKey) { mutableStateOf("") }
-                    var rawImportText by remember(sessionKey) { mutableStateOf("") }
-                    var fileFallbackTitle by remember(sessionKey) { mutableStateOf<String?>(null) }
-                    var previewTitle by remember(sessionKey) { mutableStateOf("") }
-                    var hasEditedTitleManually by remember(sessionKey) { mutableStateOf(false) }
-                    var previewItems by remember(sessionKey) { mutableStateOf<List<ParsedItemDraft>>(emptyList()) }
+                is ChecklistModalContent.CreateChecklist -> CreateChecklistModalBody(
+                    sessionKey = sessionKey,
+                    isOpen = isOpen,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    isImeVisibleProvider = { isImeVisibleState.value },
+                    onExpectImeChange = { expectImeForModal = it },
+                    onPrimaryInputFocusedChange = { isPrimaryInputFocused = it },
+                    onTitleInputFocusedChange = { isTitleInputFocused = it },
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onConfirmCreate = onConfirmCreate,
+                    onConfirmImport = onConfirmImport,
+                )
 
-                    val parsedDraft = remember(rawImportText) {
-                        ChecklistTextParser.parse(rawImportText)
-                    }
+                is ChecklistModalContent.RenameChecklist -> RenameChecklistModalBody(
+                    checklist = modalContent.checklist,
+                    sessionKey = sessionKey,
+                    isOpen = isOpen,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onExpectImeChange = { expectImeForModal = it },
+                    onPrimaryInputFocusedChange = { isPrimaryInputFocused = it },
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onConfirmRename = onConfirmRename,
+                )
 
-                    val applyImportSource: (newText: String, fallbackDocTitle: String?) -> Unit = { newText, fallbackDocTitle ->
-                        rawImportText = newText
-                        fileFallbackTitle = fallbackDocTitle
-                        val parsed = ChecklistTextParser.parse(newText)
-                        previewItems = parsed.items
-                        if (!hasEditedTitleManually || previewTitle.isBlank()) {
-                            previewTitle = parsed.title.ifBlank {
-                                fallbackDocTitle?.takeIf { it.isNotBlank() } ?: defaultImportTitle
-                            }
-                        }
-                    }
+                is ChecklistModalContent.DeleteChecklistConfirm -> DeleteChecklistConfirmModalBody(
+                    checklist = modalContent.checklist,
+                    itemCount = modalContent.itemCount,
+                    isOpen = isOpen,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onConfirmDelete = onConfirmDelete,
+                )
 
-                    LaunchedEffect(rawImportText.isBlank()) {
-                        if (rawImportText.isBlank()) {
-                            isTitleInputFocused = false
-                        }
-                    }
+                is ChecklistModalContent.ConfigureReminder -> ConfigureReminderModalBody(
+                    modalContent = modalContent,
+                    sessionKey = sessionKey,
+                    isOpen = isOpen,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    activeCancelSignal = activeCancelSignal,
+                    systemImeHideSignal = systemImeHideSignal,
+                    onExpectImeChange = { expectImeForModal = it },
+                    onPrimaryInputFocusedChange = { isPrimaryInputFocused = it },
+                    onLastImeHiddenUptimeChange = { lastImeHiddenUptimeMs = it },
+                    onOpenDatePicker = { initialEpochDay, onConfirm ->
+                        activeDatePickerRequest = initialEpochDay to onConfirm
+                    },
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onSaveReminder = onSaveReminder,
+                    onDeleteReminder = onDeleteReminder,
+                    onNotificationPermissionDenied = onNotificationPermissionDenied,
+                )
 
-                    val documentLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.OpenDocument()
-                    ) { uri: Uri? ->
-                        if (uri != null) {
-                            val loaded = readImportDocumentFromUri(context, uri)
-                            if (loaded != null) {
-                                isQuickImportMode = true
-                                expectImeForModal = false
-                                isPrimaryInputFocused = false
-                                isTitleInputFocused = false
-                                keyboardController?.hide()
-                                focusManager.clearFocus()
-                                hasEditedTitleManually = false
-                                applyImportSource(loaded.content, loaded.titleFallback)
-                            }
-                        }
-                    }
+                is ChecklistModalContent.ItemTagPicker -> ItemTagPickerModalBody(
+                    modalContent = modalContent,
+                    sessionKey = sessionKey,
+                    isOpen = isOpen,
+                    globalTagPool = globalTagPool,
+                    checklistTagPools = checklistTagPools,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onSaveItemTags = onSaveItemTags,
+                )
 
-                    val switchToQuickImportWithClipboard: (hideImeWhenClipboardHasText: Boolean) -> Unit = { hideOnHit ->
-                        isQuickImportMode = true
-                        val clipText = ClipboardHelper.getText(context)
-                        if (clipText.isNotBlank()) {
-                            hasEditedTitleManually = false
-                            applyImportSource(clipText, fileFallbackTitle)
-                            if (hideOnHit) {
-                                expectImeForModal = false
-                                isPrimaryInputFocused = false
-                                isTitleInputFocused = false
-                                keyboardController?.hide()
-                                focusManager.clearFocus()
-                            }
-                        } else {
-                            expectImeForModal = false
-                            isPrimaryInputFocused = false
-                            isTitleInputFocused = false
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                        }
-                    }
+                is ChecklistModalContent.SelectFilterTag -> SelectFilterTagModalBody(
+                    modalContent = modalContent,
+                    isOpen = isOpen,
+                    globalTagPool = globalTagPool,
+                    checklistTagPools = checklistTagPools,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onSelectFilterTag = onSelectFilterTag,
+                )
 
-                    val confirmEnabled = if (isQuickImportMode) {
-                        previewItems.isNotEmpty() && previewTitle.isNotBlank()
-                    } else {
-                        name.isNotBlank()
-                    }
-
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = true,
-                        confirmEnabled = confirmEnabled,
-                        animateSize = true,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal,
-                        headerContent = {
-                            Text(
-                                text = stringResource(R.string.dialog_create_checklist_title),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Liquid Tab Indicator: 空白清單 vs 快速匯入
-                            LiquidTabBar(
-                                labels = listOf(
-                                    stringResource(R.string.modal_tab_blank_list),
-                                    stringResource(R.string.modal_tab_quick_import)
-                                ),
-                                selectedIndex = if (isQuickImportMode) 1 else 0,
-                                onSelect = { index ->
-                                    if (index == 0) {
-                                        isQuickImportMode = false
-                                        isPrimaryInputFocused = false
-                                        isTitleInputFocused = false
-                                        expectImeForModal = isImeVisibleState.value
-                                    } else {
-                                        isQuickImportMode = true
-                                        expectImeForModal = false
-                                        isPrimaryInputFocused = false
-                                        isTitleInputFocused = false
-                                        keyboardController?.hide()
-                                        focusManager.clearFocus()
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                        },
-                        footerContent = { onFocusIndexChanged ->
-                            // 共用固定底部操作列（兩頁位置與間距完全統一，且永遠停駐於鍵盤正上方不被遮擋）
-                            Spacer(modifier = Modifier.height(14.dp))
-                            ModalActionRow(
-                                cancelFocus = cancelFocus,
-                                confirmFocus = confirmFocus,
-                                confirmLabel = if (isQuickImportMode) {
-                                    stringResource(R.string.action_import_create_count, previewItems.size)
-                                } else {
-                                    stringResource(R.string.action_create)
-                                },
-                                confirmEnabled = confirmEnabled,
-                                isDestructive = false,
-                                onFocusIndexChanged = { btnIdx -> onFocusIndexChanged(1 + btnIdx) },
-                                onCancel = { if (isOpen) onRequestClose(true) },
-                                onConfirm = {
-                                    if (isQuickImportMode) {
-                                        if (isOpen && previewItems.isNotEmpty() && previewTitle.isNotBlank()) {
-                                            onConfirmImport(previewTitle.trim(), previewItems)
-                                        }
-                                    } else {
-                                        if (isOpen) onConfirmCreate(name)
-                                    }
-                                }
-                            )
-                        }
-                    ) { onFocusIndexChanged ->
-                        val auxButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
-
-                        if (!isQuickImportMode) {
-                            // 第一層：主輸入框優先
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(primaryFocus)
-                                    .onFocusChanged {
-                                        val focused = it.hasFocus || it.isFocused
-                                        isPrimaryInputFocused = focused
-                                        if (focused) {
-                                            onFocusIndexChanged(0)
-                                            expectImeForModal = true
-                                        }
-                                    },
-                                placeholder = {
-                                    Text(stringResource(R.string.dialog_create_checklist_placeholder))
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(
-                                    onDone = {
-                                        if (isOpen && name.isNotBlank()) onConfirmCreate(name)
-                                    }
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // 第二層：統一膠囊輔助按鈕列
-                            TactileButton(
-                                onClick = { switchToQuickImportWithClipboard(true) },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(50),
-                                containerColor = colorScheme.secondaryContainer,
-                                contentColor = colorScheme.onSecondaryContainer,
-                                contentPadding = auxButtonPadding
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_import_from_clipboard_shortcut),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            // 第一層：主輸入框優先（單行起始高度與空白清單一致，可自動延展至 4 行）
-                            OutlinedTextField(
-                                value = rawImportText,
-                                onValueChange = { newText ->
-                                    applyImportSource(newText, fileFallbackTitle)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(primaryFocus)
-                                    .onFocusChanged {
-                                        val focused = it.hasFocus || it.isFocused
-                                        isPrimaryInputFocused = focused
-                                        if (focused) {
-                                            onFocusIndexChanged(0)
-                                            expectImeForModal = true
-                                        }
-                                    },
-                                placeholder = {
-                                    Text(text = stringResource(R.string.import_raw_text_placeholder))
-                                },
-                                minLines = 1,
-                                maxLines = 4,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // 第二層：統一膠囊輔助按鈕列（貼上剪貼簿 + 選擇文檔）
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                TactileButton(
-                                    onClick = { switchToQuickImportWithClipboard(true) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(50),
-                                    containerColor = colorScheme.secondaryContainer,
-                                    contentColor = colorScheme.onSecondaryContainer,
-                                    contentPadding = auxButtonPadding
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.action_paste_clipboard),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                TactileButton(
-                                    onClick = {
-                                        documentLauncher.launch(arrayOf("text/*", "application/octet-stream"))
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(50),
-                                    containerColor = colorScheme.tertiaryContainer,
-                                    contentColor = colorScheme.onTertiaryContainer,
-                                    contentPadding = auxButtonPadding
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.action_select_document),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (rawImportText.isBlank()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                val aiPromptText = stringResource(R.string.import_ai_prompt_text)
-                                var promptCopied by remember(sessionKey) { mutableStateOf(false) }
-                                LaunchedEffect(promptCopied) {
-                                    if (promptCopied) {
-                                        delay(1500L)
-                                        promptCopied = false
-                                    }
-                                }
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = colorScheme.surfaceContainer,
-                                    border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.import_ai_prompt_title),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = colorScheme.primary
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = aiPromptText,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        TactileIconButton(
-                                            onClick = {
-                                                ClipboardHelper.setText(context, aiPromptText)
-                                                promptCopied = true
-                                            },
-                                            modifier = Modifier.size(34.dp),
-                                            shape = CircleShape,
-                                            containerColor = if (promptCopied) {
-                                                colorScheme.primaryContainer
-                                            } else {
-                                                colorScheme.surfaceContainerHighest
-                                            },
-                                            contentColor = if (promptCopied) {
-                                                colorScheme.onPrimaryContainer
-                                            } else {
-                                                colorScheme.onSurfaceVariant
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = if (promptCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                                contentDescription = stringResource(
-                                                    if (promptCopied) R.string.import_ai_prompt_copied else R.string.cd_copy_ai_prompt
-                                                ),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (rawImportText.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                OutlinedTextField(
-                                    value = previewTitle,
-                                    onValueChange = { updatedTitle ->
-                                        hasEditedTitleManually = true
-                                        previewTitle = updatedTitle
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .onFocusChanged {
-                                            val focused = it.hasFocus || it.isFocused
-                                            isTitleInputFocused = focused
-                                            if (focused) {
-                                                expectImeForModal = true
-                                            }
-                                        },
-                                    label = { Text(stringResource(R.string.dialog_checklist_name_label)) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(
-                                        onDone = {
-                                            expectImeForModal = false
-                                            isPrimaryInputFocused = false
-                                            isTitleInputFocused = false
-                                            keyboardController?.hide()
-                                            focusManager.clearFocus()
-                                        }
-                                    )
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                val statsText = when {
-                                    previewItems.isEmpty() || parsedDraft.detectedMode == ImportFormatMode.EMPTY ->
-                                        stringResource(R.string.import_preview_empty_hint)
-                                    parsedDraft.detectedMode == ImportFormatMode.SINGLE_LINE ->
-                                        stringResource(R.string.import_preview_stats_single_line, previewItems.size)
-                                    else ->
-                                        stringResource(R.string.import_preview_stats_multiline, previewItems.size)
-                                }
-                                val statsContainer = if (previewItems.isNotEmpty()) {
-                                    colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                } else {
-                                    colorScheme.errorContainer.copy(alpha = 0.65f)
-                                }
-                                val statsColor = if (previewItems.isNotEmpty()) {
-                                    colorScheme.onPrimaryContainer
-                                } else {
-                                    colorScheme.onErrorContainer
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = statsContainer
-                                ) {
-                                    Text(
-                                        text = statsText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = statsColor,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                    )
-                                }
-
-                                if (previewItems.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 188.dp)
-                                            .verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        previewItems.forEachIndexed { idx, draft ->
-                                            PreviewDraftCapsuleRow(
-                                                draft = draft,
-                                                onToggleChecked = {
-                                                    previewItems = previewItems.toMutableList().also { list ->
-                                                        list[idx] = list[idx].copy(isChecked = !list[idx].isChecked)
-                                                    }
-                                                },
-                                                onRemove = {
-                                                    previewItems = previewItems.toMutableList().also { list ->
-                                                        list.removeAt(idx)
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                is ChecklistModalContent.RenameChecklist -> {
-                    var nameInput by remember(sessionKey) {
-                        mutableStateOf(
-                            TextFieldValue(
-                                text = modalContent.checklist.name,
-                                selection = TextRange(modalContent.checklist.name.length)
-                            )
-                        )
-                    }
-                    val confirmEnabled = nameInput.text.isNotBlank()
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = true,
-                        confirmEnabled = confirmEnabled,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal
-                    ) { onFocusIndexChanged ->
-                        Text(
-                            text = stringResource(R.string.dialog_rename_checklist_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        OutlinedTextField(
-                            value = nameInput,
-                            onValueChange = { nameInput = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(primaryFocus)
-                                .onFocusChanged {
-                                    val focused = it.hasFocus || it.isFocused
-                                    isPrimaryInputFocused = focused
-                                    if (focused) {
-                                        onFocusIndexChanged(0)
-                                        expectImeForModal = true
-                                    }
-                                },
-                            label = { Text(stringResource(R.string.dialog_checklist_name_label)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (isOpen && nameInput.text.isNotBlank()) {
-                                        onConfirmRename(modalContent.checklist, nameInput.text)
-                                    }
-                                }
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(24.dp))
-                        ModalActionRow(
-                            cancelFocus = cancelFocus,
-                            confirmFocus = confirmFocus,
-                            confirmLabel = stringResource(R.string.action_save),
-                            confirmEnabled = confirmEnabled,
-                            isDestructive = false,
-                            onFocusIndexChanged = { btnIdx -> onFocusIndexChanged(1 + btnIdx) },
-                            onCancel = { if (isOpen) onRequestClose(true) },
-                            onConfirm = { if (isOpen) onConfirmRename(modalContent.checklist, nameInput.text) }
-                        )
-                    }
-                }
-
-                is ChecklistModalContent.DeleteChecklistConfirm -> {
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = false,
-                        confirmEnabled = true,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal
-                    ) { onFocusIndexChanged ->
-                        Text(
-                            text = stringResource(R.string.dialog_delete_checklist_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = if (modalContent.itemCount > 0) {
-                                stringResource(
-                                    R.string.dialog_delete_checklist_message,
-                                    modalContent.checklist.name,
-                                    modalContent.itemCount
-                                )
-                            } else {
-                                stringResource(
-                                    R.string.dialog_delete_checklist_empty_message,
-                                    modalContent.checklist.name
-                                )
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(24.dp))
-                        ModalActionRow(
-                            cancelFocus = cancelFocus,
-                            confirmFocus = confirmFocus,
-                            confirmLabel = stringResource(R.string.action_delete),
-                            confirmEnabled = true,
-                            isDestructive = true,
-                            onFocusIndexChanged = onFocusIndexChanged,
-                            onCancel = { if (isOpen) onRequestClose(true) },
-                            onConfirm = { if (isOpen) onConfirmDelete(modalContent.checklist) }
-                        )
-                    }
-                }
-
-                is ChecklistModalContent.ConfigureReminder -> {
-                    val targetChecklist = modalContent.checklist
-                    val targetItem = modalContent.item
-                    val existingReminder = modalContent.existingReminder
-                    val existingAutoRestore = modalContent.existingAutoRestore
-
-                    var activeTabIndex by remember(sessionKey) {
-                        mutableIntStateOf(
-                            if (targetItem != null && modalContent.initialScheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
-                                1
-                            } else {
-                                0
-                            }
-                        )
-                    }
-                    val isAutoRestoreMode = targetItem != null && activeTabIndex == 1
-                    val activeScheduleKind = if (isAutoRestoreMode) {
-                        ReminderEntity.KIND_AUTO_RESTORE
-                    } else {
-                        ReminderEntity.KIND_REMINDER
-                    }
-
-                    val initialRemTime = remember(sessionKey) {
-                        if (existingReminder != null) {
-                            existingReminder.hour to existingReminder.minute
-                        } else {
-                            val now = LocalTime.now()
-                            now.hour to now.minute
-                        }
-                    }
-                    val initialAutoRestoreTime = remember(sessionKey) {
-                        if (existingAutoRestore != null) {
-                            existingAutoRestore.hour to existingAutoRestore.minute
-                        } else {
-                            val now = LocalTime.now()
-                            now.hour to now.minute
-                        }
-                    }
-
-                    var remHour by remember(sessionKey) { mutableIntStateOf(initialRemTime.first) }
-                    var remMinute by remember(sessionKey) { mutableIntStateOf(initialRemTime.second) }
-                    var remMask by remember(sessionKey) {
-                        mutableIntStateOf(existingReminder?.repeatDaysBitmask ?: 0)
-                    }
-                    var remTargetDateEpochDay by remember(sessionKey) {
-                        val todayEpoch = LocalDate.now().toEpochDay()
-                        val initialDate = existingReminder
-                            ?.takeIf {
-                                it.isEnabled &&
-                                    (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
-                                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
-                            }
-                            ?.targetDateEpochDay
-                        mutableStateOf(initialDate)
-                    }
-                    var onlyIfUnchecked by remember(sessionKey) {
-                        mutableStateOf(existingReminder?.onlyIfUnchecked ?: true)
-                    }
-
-                    var arHour by remember(sessionKey) { mutableIntStateOf(initialAutoRestoreTime.first) }
-                    var arMinute by remember(sessionKey) { mutableIntStateOf(initialAutoRestoreTime.second) }
-                    var arMask by remember(sessionKey) {
-                        mutableIntStateOf(existingAutoRestore?.repeatDaysBitmask ?: 0)
-                    }
-                    var arTargetDateEpochDay by remember(sessionKey) {
-                        val todayEpoch = LocalDate.now().toEpochDay()
-                        val initialDate = existingAutoRestore
-                            ?.takeIf {
-                                it.isEnabled &&
-                                    (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
-                                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
-                            }
-                            ?.targetDateEpochDay
-                        mutableStateOf(initialDate)
-                    }
-
-                    val selectedHour = if (isAutoRestoreMode) arHour else remHour
-                    val selectedMinute = if (isAutoRestoreMode) arMinute else remMinute
-                    val repeatMask = if (isAutoRestoreMode) arMask else remMask
-                    val selectedTargetDateEpochDay = if (isAutoRestoreMode) {
-                        arTargetDateEpochDay
-                    } else {
-                        remTargetDateEpochDay
-                    }
-
-                    var isDirectInputMode by remember(sessionKey) { mutableStateOf(false) }
-                    var smartTimeState by remember(sessionKey) { mutableStateOf(SmartTimeInputState()) }
-                    var invalidShakeSignal by remember(sessionKey) { mutableIntStateOf(0) }
-                    var pendingPermissionAction by remember(sessionKey) {
-                        mutableStateOf<Pair<Boolean, () -> Unit>?>(null)
-                    }
-                    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.RequestPermission()
-                    ) { granted ->
-                        val pending = pendingPermissionAction
-                        pendingPermissionAction = null
-                        if (granted) {
-                            pending?.second?.invoke()
-                        } else {
-                            if (pending?.first == true) {
-                                pending.second.invoke()
-                            }
-                            onNotificationPermissionDenied()
-                        }
-                    }
-                    val withNotificationPermission: (runOnDeny: Boolean, action: () -> Unit) -> Unit = { runOnDeny, action ->
-                        if (
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            pendingPermissionAction = runOnDeny to action
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            action()
-                        }
-                    }
-
-                    val modalTitle = when {
-                        targetItem == null -> stringResource(R.string.dialog_reminder_checklist_title)
-                        isAutoRestoreMode -> stringResource(R.string.dialog_auto_restore_item_title)
-                        else -> stringResource(R.string.dialog_reminder_item_title)
-                    }
-                    val targetLabel = if (targetItem == null) {
-                        stringResource(R.string.reminder_target_checklist, targetChecklist.name)
-                    } else {
-                        stringResource(
-                            R.string.reminder_target_item,
-                            targetItem.label,
-                            targetChecklist.name
-                        )
-                    }
-                    val onlyIfUncheckedTitle = stringResource(
-                        if (targetItem == null) {
-                            R.string.reminder_only_if_unchecked_checklist_title
-                        } else {
-                            R.string.reminder_only_if_unchecked_item_title
-                        }
-                    )
-
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = isDirectInputMode,
-                        confirmEnabled = true,
-                        animateSize = targetItem != null,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal,
-                        headerContent = {
-                            Text(
-                                text = modalTitle,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = colorScheme.primaryContainer.copy(alpha = 0.72f)
-                            ) {
-                                Text(
-                                    text = targetLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                )
-                            }
-                            if (targetItem != null) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                LiquidTabBar(
-                                    labels = listOf(
-                                        stringResource(R.string.item_modal_tab_reminder),
-                                        stringResource(R.string.item_modal_tab_auto_restore)
-                                    ),
-                                    selectedIndex = activeTabIndex,
-                                    onSelect = { newTab ->
-                                        if (newTab != activeTabIndex) {
-                                            if (isDirectInputMode) {
-                                                val resolved = resolveSmartTime(smartTimeState)
-                                                if (resolved != null) {
-                                                    if (isAutoRestoreMode) {
-                                                        arHour = resolved.first
-                                                        arMinute = resolved.second
-                                                    } else {
-                                                        remHour = resolved.first
-                                                        remMinute = resolved.second
-                                                    }
-                                                }
-                                                smartTimeState = SmartTimeInputState()
-                                                isDirectInputMode = false
-                                                expectImeForModal = false
-                                                isPrimaryInputFocused = false
-                                                keyboardController?.hide()
-                                                focusManager.clearFocus()
-                                            }
-                                            activeTabIndex = newTab
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("item_schedule_mode_tabs")
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                        },
-                        footerContent = { onFocusIndexChanged ->
-                            Spacer(modifier = Modifier.height(16.dp))
-                            ModalActionRow(
-                                cancelFocus = cancelFocus,
-                                confirmFocus = confirmFocus,
-                                confirmLabel = stringResource(
-                                    if (isAutoRestoreMode) {
-                                        R.string.action_save_auto_restore
-                                    } else {
-                                        R.string.action_save_reminder
-                                    }
-                                ),
-                                confirmEnabled = true,
-                                isDestructive = false,
-                                onFocusIndexChanged = onFocusIndexChanged,
-                                onCancel = { if (isOpen) onRequestClose(true) },
-                                onConfirm = {
-                                    if (isOpen) {
-                                        var saveHour = selectedHour
-                                        var saveMinute = selectedMinute
-                                        if (isDirectInputMode) {
-                                            if (smartTimeState.hasAnyDigit) {
-                                                val resolved = resolveSmartTime(smartTimeState)
-                                                if (resolved != null) {
-                                                    saveHour = resolved.first
-                                                    saveMinute = resolved.second
-                                                    if (isAutoRestoreMode) {
-                                                        arHour = resolved.first
-                                                        arMinute = resolved.second
-                                                    } else {
-                                                        remHour = resolved.first
-                                                        remMinute = resolved.second
-                                                    }
-                                                } else {
-                                                    invalidShakeSignal++
-                                                    return@ModalActionRow
-                                                }
-                                            }
-                                            smartTimeState = SmartTimeInputState()
-                                            isDirectInputMode = false
-                                            expectImeForModal = false
-                                            isPrimaryInputFocused = false
-                                            keyboardController?.hide()
-                                            focusManager.clearFocus()
-                                        }
-                                        if (isAutoRestoreMode) {
-                                            onSaveReminder(
-                                                targetChecklist.id,
-                                                targetItem.id,
-                                                saveHour,
-                                                saveMinute,
-                                                arMask,
-                                                false,
-                                                ReminderEntity.KIND_AUTO_RESTORE,
-                                                if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null
-                                            )
-                                        } else {
-                                            withNotificationPermission(true) {
-                                                onSaveReminder(
-                                                    targetChecklist.id,
-                                                    targetItem?.id,
-                                                    saveHour,
-                                                    saveMinute,
-                                                    remMask,
-                                                    onlyIfUnchecked,
-                                                    ReminderEntity.KIND_REMINDER,
-                                                    if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    ) { _ ->
-                        ReminderConfigBody(
-                            sessionKey = sessionKey,
-                            selectedHour = selectedHour,
-                            selectedMinute = selectedMinute,
-                            repeatMask = repeatMask,
-                            onlyIfUnchecked = onlyIfUnchecked,
-                            hasExistingReminder = if (isAutoRestoreMode) {
-                                existingAutoRestore != null
-                            } else {
-                                existingReminder != null
-                            },
-                            onlyIfUncheckedTitle = onlyIfUncheckedTitle,
-                            isDirectInputMode = isDirectInputMode,
-                            smartTimeState = smartTimeState,
-                            invalidShakeSignal = invalidShakeSignal,
-                            primaryFocus = primaryFocus,
-                            activeCancelSignal = activeCancelSignal,
-                            systemImeHideSignal = systemImeHideSignal,
-                            onHourChange = { h ->
-                                if (isAutoRestoreMode) arHour = h else remHour = h
-                            },
-                            onMinuteChange = { m ->
-                                if (isAutoRestoreMode) arMinute = m else remMinute = m
-                            },
-                            onSmartTimeStateChange = { smartTimeState = it },
-                            onRepeatMaskChange = { mask ->
-                                if (isAutoRestoreMode) arMask = mask else remMask = mask
-                            },
-                            onOnlyIfUncheckedChange = { onlyIfUnchecked = it },
-                            onEnterDirectInput = {
-                                isDirectInputMode = true
-                                expectImeForModal = true
-                                isPrimaryInputFocused = true
-                                runCatching {
-                                    primaryFocus.requestFocus()
-                                    keyboardController?.show()
-                                }
-                            },
-                            onExitDirectInput = { imeAlreadyDismissed ->
-                                isDirectInputMode = false
-                                if (!imeAlreadyDismissed) {
-                                    lastImeHiddenUptimeMs = android.os.SystemClock.uptimeMillis()
-                                    expectImeForModal = false
-                                    isPrimaryInputFocused = false
-                                    keyboardController?.hide()
-                                    focusManager.clearFocus()
-                                }
-                            },
-                            onDirectInputFocusChanged = { focused ->
-                                isPrimaryInputFocused = focused
-                                if (focused && isDirectInputMode) {
-                                    expectImeForModal = true
-                                    keyboardController?.show()
-                                }
-                            },
-                            onDeleteExisting = {
-                                val targetId = if (isAutoRestoreMode) {
-                                    existingAutoRestore?.id
-                                } else {
-                                    existingReminder?.id
-                                } ?: return@ReminderConfigBody
-                                if (isOpen) onDeleteReminder(targetId, activeScheduleKind)
-                            },
-                            isAutoRestoreMode = isAutoRestoreMode,
-                            selectedTargetDateEpochDay = selectedTargetDateEpochDay,
-                            onTargetDateEpochDayChange = { epochDay ->
-                                if (isAutoRestoreMode) {
-                                    arTargetDateEpochDay = epochDay
-                                } else {
-                                    remTargetDateEpochDay = epochDay
-                                }
-                            },
-                            onOpenDatePicker = {
-                                val captureAutoRestore = isAutoRestoreMode
-                                activeDatePickerRequest = selectedTargetDateEpochDay to { chosenEpochDay ->
-                                    val curHour = if (captureAutoRestore) arHour else remHour
-                                    val curMinute = if (captureAutoRestore) arMinute else remMinute
-                                    val resolved = ReminderScheduler.resolveScheduledDateAndTrigger(
-                                        hour = curHour,
-                                        minute = curMinute,
-                                        repeatDaysBitmask = 0,
-                                        targetDateEpochDay = chosenEpochDay
-                                    )
-                                    val effectiveEpochDay = resolved.targetDateEpochDay ?: chosenEpochDay
-                                    if (captureAutoRestore) {
-                                        arMask = 0
-                                        arTargetDateEpochDay = effectiveEpochDay
-                                    } else {
-                                        remMask = 0
-                                        remTargetDateEpochDay = effectiveEpochDay
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-
-                is ChecklistModalContent.ItemTagPicker -> {
-                    val targetItem = modalContent.item
-                    val checklistId = modalContent.checklistId
-                    val initialTags = remember(sessionKey) {
-                        TagCatalog.parseItemTags(targetItem.tags)
-                    }
-                    var selectedTags by remember(sessionKey) {
-                        mutableStateOf(initialTags)
-                    }
-                    val mergedTags = remember(globalTagPool, checklistTagPools, checklistId) {
-                        globalTagPool + checklistTagPools[checklistId].orEmpty()
-                    }
-
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = false,
-                        confirmEnabled = true,
-                        animateSize = true,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal,
-                        headerContent = {
-                            Text(
-                                text = stringResource(R.string.dialog_item_tags_title),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                    modifier = Modifier.weight(1f, fill = false)
-                                ) {
-                                    Text(
-                                        text = targetItem.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = colorScheme.surfaceContainerHighest
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.item_tags_limit_counter,
-                                            selectedTags.size,
-                                            TagCatalog.MAX_TAGS_PER_ITEM
-                                        ),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (selectedTags.size >= TagCatalog.MAX_TAGS_PER_ITEM) {
-                                            colorScheme.primary
-                                        } else {
-                                            colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                        },
-                        footerContent = { onFocusIndexChanged ->
-                            Spacer(modifier = Modifier.height(16.dp))
-                            ModalActionRow(
-                                cancelFocus = cancelFocus,
-                                confirmFocus = confirmFocus,
-                                confirmLabel = stringResource(R.string.action_save),
-                                confirmEnabled = true,
-                                isDestructive = false,
-                                onFocusIndexChanged = { btnIdx -> onFocusIndexChanged(btnIdx) },
-                                onCancel = { if (isOpen) onRequestClose(true) },
-                                onConfirm = {
-                                    if (isOpen) {
-                                        onSaveItemTags(
-                                            checklistId,
-                                            targetItem.id,
-                                            initialTags,
-                                            selectedTags
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    ) { _ ->
-                        Text(
-                            text = stringResource(R.string.item_tags_pool_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        if (mergedTags.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.item_tags_pool_empty_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        } else {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                mergedTags.forEach { tagDef ->
-                                    val token = tagDef.storageToken
-                                    val isSelected = token in selectedTags
-                                    val canToggle = isSelected || selectedTags.size < TagCatalog.MAX_TAGS_PER_ITEM
-                                    TactileButton(
-                                        onClick = {
-                                            if (isSelected) {
-                                                selectedTags = selectedTags - token
-                                            } else if (canToggle) {
-                                                selectedTags = selectedTags + token
-                                            }
-                                        },
-                                        enabled = canToggle,
-                                        clickHaptic = TactileClickFeedback.ToggleConfirm,
-                                        shape = RoundedCornerShape(50),
-                                        containerColor = if (isSelected) {
-                                            colorScheme.primaryContainer
-                                        } else {
-                                            colorScheme.surfaceContainerHighest
-                                        },
-                                        contentColor = if (isSelected) {
-                                            colorScheme.onPrimaryContainer
-                                        } else {
-                                            colorScheme.onSurface
-                                        },
-                                        disabledContainerColor = colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
-                                        disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f),
-                                        border = BorderStroke(
-                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                            color = if (isSelected) {
-                                                colorScheme.primary
-                                            } else {
-                                                colorScheme.outlineVariant
-                                            }
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                                        modifier = Modifier.testTag(
-                                            "tag_pool_chip_${tagDef.scope.name.lowercase()}_${tagDef.name}"
-                                        )
-                                    ) {
-                                        Icon(
-                                            imageVector = TagCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = tagDef.name,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                        if (isSelected) {
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                is ChecklistModalContent.SelectFilterTag -> {
-                    val activeTagToken = modalContent.activeTagToken
-                    val checklistId = modalContent.checklistId
-                    val mergedTags = remember(globalTagPool, checklistTagPools, checklistId) {
-                        globalTagPool + checklistTagPools[checklistId].orEmpty()
-                    }
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = false,
-                        confirmEnabled = true,
-                        animateSize = true,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal,
-                        headerContent = {
-                            Text(
-                                text = stringResource(R.string.dialog_filter_tag_title),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.dialog_filter_tag_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                        },
-                        footerContent = { onFocusIndexChanged ->
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TactileButton(
-                                    onClick = { if (isOpen) onRequestClose(true) },
-                                    shape = RoundedCornerShape(50),
-                                    containerColor = colorScheme.surfaceContainerHighest,
-                                    contentColor = colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .focusRequester(cancelFocus)
-                                        .onFocusChanged { if (it.isFocused) onFocusIndexChanged(0) }
-                                        .testTag("filter_tag_modal_close_button")
-                                ) {
-                                    Text(stringResource(R.string.action_close))
-                                }
-                            }
-                        }
-                    ) { _ ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 300.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterTagOptionRow(
-                                label = stringResource(R.string.filter_tag_all_items),
-                                icon = Icons.Rounded.FilterList,
-                                isSelected = activeTagToken == null,
-                                testTag = "filter_tag_option_all",
-                                onClick = {
-                                    if (isOpen) onSelectFilterTag(null, checklistId)
-                                }
-                            )
-                            mergedTags.forEach { tagDef ->
-                                FilterTagOptionRow(
-                                    label = tagDef.name,
-                                    icon = TagCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
-                                    isSelected = activeTagToken == tagDef.storageToken,
-                                    testTag = "filter_tag_option_${tagDef.scope.name.lowercase()}_${tagDef.name}",
-                                    onClick = {
-                                        if (isOpen) onSelectFilterTag(tagDef.storageToken, checklistId)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                is ChecklistModalContent.MigrateItem -> {
-                    val targetItem = modalContent.item
-                    val pendingLabel = modalContent.pendingLabel.trim().ifEmpty { targetItem.label }
-                    val sourceChecklistId = modalContent.sourceChecklistId
-                    val otherChecklists = remember(allChecklists, sourceChecklistId) {
-                        allChecklists.filter { it.id != sourceChecklistId }
-                    }
-                    ModalPanelContainer(
-                        panelProgressProvider = { panelProgress.value },
-                        translateYPx = translateYPx,
-                        isReducedMotion = isReducedMotion,
-                        hasTextInput = false,
-                        confirmEnabled = otherChecklists.isEmpty(),
-                        animateSize = true,
-                        primaryFocus = primaryFocus,
-                        cancelFocus = cancelFocus,
-                        confirmFocus = confirmFocus,
-                        onDismissRequest = dismissImeOrCloseModal,
-                        headerContent = {
-                            Text(
-                                text = stringResource(R.string.dialog_migrate_item_title),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = colorScheme.primaryContainer.copy(alpha = 0.72f)
-                            ) {
-                                Text(
-                                    text = pendingLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                )
-                            }
-                            if (otherChecklists.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = stringResource(R.string.dialog_migrate_item_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                        },
-                        footerContent = { onFocusIndexChanged ->
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TactileButton(
-                                    onClick = { if (isOpen) onRequestClose(true) },
-                                    shape = RoundedCornerShape(50),
-                                    containerColor = colorScheme.surfaceContainerHighest,
-                                    contentColor = colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .focusRequester(cancelFocus)
-                                        .onFocusChanged { if (it.isFocused) onFocusIndexChanged(0) }
-                                        .testTag("migrate_modal_close_button")
-                                ) {
-                                    Text(stringResource(R.string.action_close))
-                                }
-                                if (otherChecklists.isEmpty()) {
-                                    TactileButton(
-                                        onClick = {
-                                            if (isOpen) {
-                                                onSwitchToCreateChecklist()
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(50),
-                                        containerColor = colorScheme.primary,
-                                        contentColor = colorScheme.onPrimary,
-                                        modifier = Modifier
-                                            .focusRequester(confirmFocus)
-                                            .onFocusChanged { if (it.isFocused) onFocusIndexChanged(1) }
-                                            .testTag("migrate_modal_create_checklist_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.action_create_new_checklist))
-                                    }
-                                }
-                            }
-                        }
-                    ) { _ ->
-                        if (otherChecklists.isEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("migrate_modal_empty_state")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 18.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = colorScheme.secondaryContainer,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
-                                                contentDescription = null,
-                                                tint = colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.dialog_migrate_item_empty_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.dialog_migrate_item_empty_body),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 300.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                otherChecklists.forEach { targetChecklist ->
-                                    val count = itemsByChecklist[targetChecklist.id]?.size ?: 0
-                                    MigrateTargetChecklistRow(
-                                        name = targetChecklist.name,
-                                        itemCount = count,
-                                        testTag = "migrate_target_checklist_${targetChecklist.id}",
-                                        onClick = {
-                                            if (isOpen) {
-                                                onConfirmMigrateItem(
-                                                    targetItem,
-                                                    targetChecklist.id,
-                                                    pendingLabel
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                is ChecklistModalContent.MigrateItem -> MigrateItemModalBody(
+                    modalContent = modalContent,
+                    isOpen = isOpen,
+                    allChecklists = allChecklists,
+                    itemsByChecklist = itemsByChecklist,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onConfirmMigrateItem = onConfirmMigrateItem,
+                    onSwitchToCreateChecklist = onSwitchToCreateChecklist,
+                )
             }
         }
 
@@ -1931,7 +627,7 @@ internal fun ScopedModalHost(
 }
 
 @Composable
-private fun ModalPanelContainer(
+internal fun ModalPanelContainer(
     panelProgressProvider: () -> Float,
     translateYPx: Float,
     isReducedMotion: Boolean,
@@ -2077,123 +773,7 @@ private fun ModalPanelContainer(
 }
 
 @Composable
-private fun PreviewDraftCapsuleRow(
-    draft: ParsedItemDraft,
-    onToggleChecked: () -> Unit,
-    onRemove: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val containerColor = if (draft.isChecked) {
-        colorScheme.surfaceContainerLow
-    } else {
-        colorScheme.surfaceContainer
-    }
-    val borderColor = if (draft.isChecked) {
-        colorScheme.outlineVariant.copy(alpha = 0.45f)
-    } else {
-        colorScheme.tertiary.copy(alpha = 0.5f)
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .slideOutCancelClickable(
-                shape = RoundedCornerShape(16.dp),
-                role = Role.Checkbox,
-                onClick = onToggleChecked
-            ),
-        shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (draft.isChecked) {
-                    colorScheme.surfaceContainerHighest
-                } else {
-                    colorScheme.tertiaryContainer
-                }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (draft.isChecked) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text(
-                            text = stringResource(R.string.status_checked),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.status_unchecked),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onTertiaryContainer
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = draft.label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (draft.isChecked) {
-                    colorScheme.onSurface.copy(alpha = 0.5f)
-                } else {
-                    colorScheme.onSurface
-                },
-                textDecoration = if (draft.isChecked) TextDecoration.LineThrough else null,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TactileIconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(28.dp),
-                shape = CircleShape,
-                contentColor = colorScheme.onSurfaceVariant
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.cd_remove_preview_item, draft.label),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-private data class LoadedDocument(
-    val titleFallback: String?,
-    val content: String
-)
-
-private fun readImportDocumentFromUri(context: Context, uri: Uri): LoadedDocument? {
-    val loaded = com.example.totalcheck.data.parser.DocumentUriReader.readUtf8Document(context, uri)
-        ?: return null
-    return LoadedDocument(
-        titleFallback = loaded.titleFallback,
-        content = loaded.content
-    )
-}
-
-@Composable
-private fun ModalActionRow(
+internal fun ModalActionRow(
     cancelFocus: FocusRequester,
     confirmFocus: FocusRequester,
     confirmLabel: String,
@@ -2230,133 +810,6 @@ private fun ModalActionRow(
                 .testTag("modal_confirm_button")
         ) {
             Text(confirmLabel)
-        }
-    }
-}
-
-@Composable
-private fun FilterTagOptionRow(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    isSelected: Boolean,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-            .slideOutCancelClickable(
-                shape = RoundedCornerShape(16.dp),
-                role = Role.RadioButton,
-                onClick = onClick
-            ),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) colorScheme.tertiaryContainer else colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) colorScheme.tertiary else colorScheme.outlineVariant.copy(alpha = 0.55f)
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isSelected) colorScheme.onTertiaryContainer else colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) colorScheme.onTertiaryContainer else colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (isSelected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MigrateTargetChecklistRow(
-    name: String,
-    itemCount: Int,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-            .slideOutCancelClickable(
-                shape = RoundedCornerShape(16.dp),
-                role = Role.Button,
-                onClick = onClick
-            ),
-        shape = RoundedCornerShape(16.dp),
-        color = colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = 1.dp,
-            color = colorScheme.outlineVariant.copy(alpha = 0.55f)
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Checklist,
-                contentDescription = null,
-                tint = colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colorScheme.surfaceContainerHighest
-            ) {
-                Text(
-                    text = stringResource(R.string.migrate_item_target_count, itemCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }

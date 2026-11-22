@@ -1,0 +1,463 @@
+package com.example.totalcheck.ui.main
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.totalcheck.R
+import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.reminder.ReminderFormatter
+import com.example.totalcheck.data.reminder.ReminderScheduler
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * UI-42 提醒排程彈窗包裝（銜接 ReminderConfigContent 的 UI-43 3D 時間滾輪與 UI-44 時間快捷與週期列）。
+ */
+@Composable
+internal fun ConfigureReminderModalBody(
+    modalContent: ChecklistModalContent.ConfigureReminder,
+    sessionKey: Int,
+    isOpen: Boolean,
+    panelProgressProvider: () -> Float,
+    translateYPx: Float,
+    isReducedMotion: Boolean,
+    primaryFocus: FocusRequester,
+    cancelFocus: FocusRequester,
+    confirmFocus: FocusRequester,
+    activeCancelSignal: Int,
+    systemImeHideSignal: Int,
+    onExpectImeChange: (Boolean) -> Unit,
+    onPrimaryInputFocusedChange: (Boolean) -> Unit,
+    onLastImeHiddenUptimeChange: (Long) -> Unit,
+    onOpenDatePicker: (initialEpochDay: Long?, onConfirm: (Long) -> Unit) -> Unit,
+    onDismissRequest: () -> Unit,
+    onRequestClose: (restoreFocus: Boolean) -> Unit,
+    onSaveReminder: (
+        checklistId: Long,
+        itemId: Long?,
+        hour: Int,
+        minute: Int,
+        repeatDaysBitmask: Int,
+        onlyIfUnchecked: Boolean,
+        scheduleKind: String,
+        targetDateEpochDay: Long?,
+    ) -> Unit,
+    onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit,
+    onNotificationPermissionDenied: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    val targetChecklist = modalContent.checklist
+    val targetItem = modalContent.item
+    val existingReminder = modalContent.existingReminder
+    val existingAutoRestore = modalContent.existingAutoRestore
+
+    var activeTabIndex by remember(sessionKey) {
+        mutableIntStateOf(
+            if (targetItem != null && modalContent.initialScheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
+                1
+            } else {
+                0
+            }
+        )
+    }
+    val isAutoRestoreMode = targetItem != null && activeTabIndex == 1
+    val activeScheduleKind = if (isAutoRestoreMode) {
+        ReminderEntity.KIND_AUTO_RESTORE
+    } else {
+        ReminderEntity.KIND_REMINDER
+    }
+
+    val initialRemTime = remember(sessionKey) {
+        if (existingReminder != null) {
+            existingReminder.hour to existingReminder.minute
+        } else {
+            val now = LocalTime.now()
+            now.hour to now.minute
+        }
+    }
+    val initialAutoRestoreTime = remember(sessionKey) {
+        if (existingAutoRestore != null) {
+            existingAutoRestore.hour to existingAutoRestore.minute
+        } else {
+            val now = LocalTime.now()
+            now.hour to now.minute
+        }
+    }
+
+    var remHour by remember(sessionKey) { mutableIntStateOf(initialRemTime.first) }
+    var remMinute by remember(sessionKey) { mutableIntStateOf(initialRemTime.second) }
+    var remMask by remember(sessionKey) {
+        mutableIntStateOf(existingReminder?.repeatDaysBitmask ?: 0)
+    }
+    var remTargetDateEpochDay by remember(sessionKey) {
+        val todayEpoch = LocalDate.now().toEpochDay()
+        val initialDate = existingReminder
+            ?.takeIf {
+                it.isEnabled &&
+                    (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
+                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
+            }
+            ?.targetDateEpochDay
+        mutableStateOf(initialDate)
+    }
+    var onlyIfUnchecked by remember(sessionKey) {
+        mutableStateOf(existingReminder?.onlyIfUnchecked ?: true)
+    }
+
+    var arHour by remember(sessionKey) { mutableIntStateOf(initialAutoRestoreTime.first) }
+    var arMinute by remember(sessionKey) { mutableIntStateOf(initialAutoRestoreTime.second) }
+    var arMask by remember(sessionKey) {
+        mutableIntStateOf(existingAutoRestore?.repeatDaysBitmask ?: 0)
+    }
+    var arTargetDateEpochDay by remember(sessionKey) {
+        val todayEpoch = LocalDate.now().toEpochDay()
+        val initialDate = existingAutoRestore
+            ?.takeIf {
+                it.isEnabled &&
+                    (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
+                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
+            }
+            ?.targetDateEpochDay
+        mutableStateOf(initialDate)
+    }
+
+    val selectedHour = if (isAutoRestoreMode) arHour else remHour
+    val selectedMinute = if (isAutoRestoreMode) arMinute else remMinute
+    val repeatMask = if (isAutoRestoreMode) arMask else remMask
+    val selectedTargetDateEpochDay = if (isAutoRestoreMode) {
+        arTargetDateEpochDay
+    } else {
+        remTargetDateEpochDay
+    }
+
+    var isDirectInputMode by remember(sessionKey) { mutableStateOf(false) }
+    var smartTimeState by remember(sessionKey) { mutableStateOf(SmartTimeInputState()) }
+    var invalidShakeSignal by remember(sessionKey) { mutableIntStateOf(0) }
+    var pendingPermissionAction by remember(sessionKey) {
+        mutableStateOf<Pair<Boolean, () -> Unit>?>(null)
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingPermissionAction
+        pendingPermissionAction = null
+        if (granted) {
+            pending?.second?.invoke()
+        } else {
+            if (pending?.first == true) {
+                pending.second.invoke()
+            }
+            onNotificationPermissionDenied()
+        }
+    }
+    val withNotificationPermission: (runOnDeny: Boolean, action: () -> Unit) -> Unit = { runOnDeny, action ->
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingPermissionAction = runOnDeny to action
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
+        }
+    }
+
+    val modalTitle = when {
+        targetItem == null -> stringResource(R.string.dialog_reminder_checklist_title)
+        isAutoRestoreMode -> stringResource(R.string.dialog_auto_restore_item_title)
+        else -> stringResource(R.string.dialog_reminder_item_title)
+    }
+    val targetLabel = if (targetItem == null) {
+        stringResource(R.string.reminder_target_checklist, targetChecklist.name)
+    } else {
+        stringResource(
+            R.string.reminder_target_item,
+            targetItem.label,
+            targetChecklist.name
+        )
+    }
+    val onlyIfUncheckedTitle = stringResource(
+        if (targetItem == null) {
+            R.string.reminder_only_if_unchecked_checklist_title
+        } else {
+            R.string.reminder_only_if_unchecked_item_title
+        }
+    )
+
+    ModalPanelContainer(
+        panelProgressProvider = panelProgressProvider,
+        translateYPx = translateYPx,
+        isReducedMotion = isReducedMotion,
+        hasTextInput = isDirectInputMode,
+        confirmEnabled = true,
+        animateSize = targetItem != null,
+        primaryFocus = primaryFocus,
+        cancelFocus = cancelFocus,
+        confirmFocus = confirmFocus,
+        onDismissRequest = onDismissRequest,
+        headerContent = {
+            Text(
+                text = modalTitle,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colorScheme.primaryContainer.copy(alpha = 0.72f)
+            ) {
+                Text(
+                    text = targetLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+            if (targetItem != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                LiquidTabBar(
+                    labels = listOf(
+                        stringResource(R.string.item_modal_tab_reminder),
+                        stringResource(R.string.item_modal_tab_auto_restore)
+                    ),
+                    selectedIndex = activeTabIndex,
+                    onSelect = { newTab ->
+                        if (newTab != activeTabIndex) {
+                            if (isDirectInputMode) {
+                                val resolved = resolveSmartTime(smartTimeState)
+                                if (resolved != null) {
+                                    if (isAutoRestoreMode) {
+                                        arHour = resolved.first
+                                        arMinute = resolved.second
+                                    } else {
+                                        remHour = resolved.first
+                                        remMinute = resolved.second
+                                    }
+                                }
+                                smartTimeState = SmartTimeInputState()
+                                isDirectInputMode = false
+                                onExpectImeChange(false)
+                                onPrimaryInputFocusedChange(false)
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            }
+                            activeTabIndex = newTab
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("item_schedule_mode_tabs")
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        },
+        footerContent = { onFocusIndexChanged ->
+            Spacer(modifier = Modifier.height(16.dp))
+            ModalActionRow(
+                cancelFocus = cancelFocus,
+                confirmFocus = confirmFocus,
+                confirmLabel = stringResource(
+                    if (isAutoRestoreMode) {
+                        R.string.action_save_auto_restore
+                    } else {
+                        R.string.action_save_reminder
+                    }
+                ),
+                confirmEnabled = true,
+                isDestructive = false,
+                onFocusIndexChanged = onFocusIndexChanged,
+                onCancel = { if (isOpen) onRequestClose(true) },
+                onConfirm = {
+                    if (isOpen) {
+                        var saveHour = selectedHour
+                        var saveMinute = selectedMinute
+                        if (isDirectInputMode) {
+                            if (smartTimeState.hasAnyDigit) {
+                                val resolved = resolveSmartTime(smartTimeState)
+                                if (resolved != null) {
+                                    saveHour = resolved.first
+                                    saveMinute = resolved.second
+                                    if (isAutoRestoreMode) {
+                                        arHour = resolved.first
+                                        arMinute = resolved.second
+                                    } else {
+                                        remHour = resolved.first
+                                        remMinute = resolved.second
+                                    }
+                                } else {
+                                    invalidShakeSignal++
+                                    return@ModalActionRow
+                                }
+                            }
+                            smartTimeState = SmartTimeInputState()
+                            isDirectInputMode = false
+                            onExpectImeChange(false)
+                            onPrimaryInputFocusedChange(false)
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        }
+                        if (isAutoRestoreMode) {
+                            onSaveReminder(
+                                targetChecklist.id,
+                                targetItem.id,
+                                saveHour,
+                                saveMinute,
+                                arMask,
+                                false,
+                                ReminderEntity.KIND_AUTO_RESTORE,
+                                if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null
+                            )
+                        } else {
+                            withNotificationPermission(true) {
+                                onSaveReminder(
+                                    targetChecklist.id,
+                                    targetItem?.id,
+                                    saveHour,
+                                    saveMinute,
+                                    remMask,
+                                    onlyIfUnchecked,
+                                    ReminderEntity.KIND_REMINDER,
+                                    if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    ) { _ ->
+        ReminderConfigBody(
+            sessionKey = sessionKey,
+            selectedHour = selectedHour,
+            selectedMinute = selectedMinute,
+            repeatMask = repeatMask,
+            onlyIfUnchecked = onlyIfUnchecked,
+            hasExistingReminder = if (isAutoRestoreMode) {
+                existingAutoRestore != null
+            } else {
+                existingReminder != null
+            },
+            onlyIfUncheckedTitle = onlyIfUncheckedTitle,
+            isDirectInputMode = isDirectInputMode,
+            smartTimeState = smartTimeState,
+            invalidShakeSignal = invalidShakeSignal,
+            primaryFocus = primaryFocus,
+            activeCancelSignal = activeCancelSignal,
+            systemImeHideSignal = systemImeHideSignal,
+            onHourChange = { h ->
+                if (isAutoRestoreMode) arHour = h else remHour = h
+            },
+            onMinuteChange = { m ->
+                if (isAutoRestoreMode) arMinute = m else remMinute = m
+            },
+            onSmartTimeStateChange = { smartTimeState = it },
+            onRepeatMaskChange = { mask ->
+                if (isAutoRestoreMode) arMask = mask else remMask = mask
+            },
+            onOnlyIfUncheckedChange = { onlyIfUnchecked = it },
+            onEnterDirectInput = {
+                isDirectInputMode = true
+                onExpectImeChange(true)
+                onPrimaryInputFocusedChange(true)
+                runCatching {
+                    primaryFocus.requestFocus()
+                    keyboardController?.show()
+                }
+            },
+            onExitDirectInput = { imeAlreadyDismissed ->
+                isDirectInputMode = false
+                if (!imeAlreadyDismissed) {
+                    onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
+                    onExpectImeChange(false)
+                    onPrimaryInputFocusedChange(false)
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                }
+            },
+            onDirectInputFocusChanged = { focused ->
+                onPrimaryInputFocusedChange(focused)
+                if (focused && isDirectInputMode) {
+                    onExpectImeChange(true)
+                    keyboardController?.show()
+                }
+            },
+            onDeleteExisting = {
+                val targetId = if (isAutoRestoreMode) {
+                    existingAutoRestore?.id
+                } else {
+                    existingReminder?.id
+                } ?: return@ReminderConfigBody
+                if (isOpen) onDeleteReminder(targetId, activeScheduleKind)
+            },
+            isAutoRestoreMode = isAutoRestoreMode,
+            selectedTargetDateEpochDay = selectedTargetDateEpochDay,
+            onTargetDateEpochDayChange = { epochDay ->
+                if (isAutoRestoreMode) {
+                    arTargetDateEpochDay = epochDay
+                } else {
+                    remTargetDateEpochDay = epochDay
+                }
+            },
+            onOpenDatePicker = {
+                val captureAutoRestore = isAutoRestoreMode
+                onOpenDatePicker(selectedTargetDateEpochDay) { chosenEpochDay ->
+                    val curHour = if (captureAutoRestore) arHour else remHour
+                    val curMinute = if (captureAutoRestore) arMinute else remMinute
+                    val resolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+                        hour = curHour,
+                        minute = curMinute,
+                        repeatDaysBitmask = 0,
+                        targetDateEpochDay = chosenEpochDay
+                    )
+                    val effectiveEpochDay = resolved.targetDateEpochDay ?: chosenEpochDay
+                    if (captureAutoRestore) {
+                        arMask = 0
+                        arTargetDateEpochDay = effectiveEpochDay
+                    } else {
+                        remMask = 0
+                        remTargetDateEpochDay = effectiveEpochDay
+                    }
+                }
+            }
+        )
+    }
+}
