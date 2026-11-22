@@ -77,6 +77,7 @@ internal fun ConfigureReminderModalBody(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val reliabilityStatus = rememberReminderReliabilityStatus()
 
     val targetChecklist = modalContent.checklist
     val targetItem = modalContent.item
@@ -288,6 +289,13 @@ internal fun ConfigureReminderModalBody(
                         .testTag("item_schedule_mode_tabs")
                 )
             }
+            if (reliabilityStatus.hasIssueForMode(isAutoRestoreMode)) {
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+            ReminderReliabilityInlineBanner(
+                status = reliabilityStatus,
+                isAutoRestoreMode = isAutoRestoreMode
+            )
             Spacer(modifier = Modifier.height(14.dp))
         },
         footerContent = { onFocusIndexChanged ->

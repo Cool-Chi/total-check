@@ -649,6 +649,8 @@ fun TotalCheckScreen(
         }
     }
 
+    val reliabilityStatus = rememberReminderReliabilityStatus()
+
     CompositionLocalProvider(LocalKeyboardFocusVisible provides keyboardFocusController) {
         Box(modifier = modifier.fillMaxSize()) {
             Scaffold(
@@ -685,7 +687,8 @@ fun TotalCheckScreen(
                         onToggleTheme = onToggleTheme,
                         onToggleDynamicColor = onToggleDynamicColor,
                         onPreCaptureTheme = onPreCaptureTheme,
-                        onCancelPreCaptureTheme = onCancelPreCaptureTheme
+                        onCancelPreCaptureTheme = onCancelPreCaptureTheme,
+                        hasReliabilityWarning = reliabilityStatus.hasAnyIssue
                     )
 
                     Box(
@@ -1378,6 +1381,7 @@ fun TotalCheckScreen(
                     onSetHapticsHoldAndWheelEnabled = { enabled ->
                         viewModel.setHapticsHoldAndWheelEnabled(enabled)
                     },
+                    reliabilityStatus = reliabilityStatus,
                     globalTagPool = tagPool,
                     onCreateGlobalTag = { name, iconKey ->
                         viewModel.createTagInPool(

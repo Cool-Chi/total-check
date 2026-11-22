@@ -45,14 +45,17 @@ object NotificationHelper {
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val appContext = context.applicationContext
+        val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
-                context.applicationContext,
+                appContext,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
         } else {
             true
         }
+        if (!runtimeGranted) return false
+        return NotificationManagerCompat.from(appContext).areNotificationsEnabled()
     }
 
     suspend fun evaluateAndNotifyIfNeeded(

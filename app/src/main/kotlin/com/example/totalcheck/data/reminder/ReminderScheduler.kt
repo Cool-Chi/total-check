@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.example.totalcheck.MainActivity
 import com.example.totalcheck.data.local.ReminderEntity
 import java.time.Instant
 import java.time.LocalDate
@@ -21,6 +22,7 @@ data class ResolvedSchedule(
 object ReminderScheduler {
 
     private const val REQ_FIRE_BASE = 200_000
+    private const val REQ_SHOW_ALARM_BASE = 250_000
     private const val REQ_SNOOZE_BASE = 300_000
     private const val MILLIS_PER_DAY = 86_400_000L
 
@@ -188,7 +190,14 @@ object ReminderScheduler {
             )
         }
         val pi = buildFirePendingIntent(appContext, reminder.id)
-        scheduleExactOrFallback(appContext, triggerAtMillis, pi)
+        val useAlarmClock = reminder.scheduleKind != ReminderEntity.KIND_AUTO_RESTORE
+        scheduleExactOrFallback(
+            context = appContext,
+            triggerAtMillis = triggerAtMillis,
+            pendingIntent = pi,
+            useAlarmClock = useAlarmClock,
+            checklistId = reminder.checklistId,
+        )
     }
 
     fun scheduleSnooze(
@@ -208,7 +217,13 @@ object ReminderScheduler {
             itemId = itemId,
             onlyIfUnchecked = onlyIfUnchecked,
         )
-        scheduleExactOrFallback(appContext, triggerAtMillis, pi)
+        scheduleExactOrFallback(
+            context = appContext,
+            triggerAtMillis = triggerAtMillis,
+            pendingIntent = pi,
+            useAlarmClock = true,
+            checklistId = checklistId,
+        )
     }
 
     fun cancelReminder(context: Context, reminderId: Long) {
@@ -281,20 +296,52 @@ object ReminderScheduler {
         )
     }
 
+    private fun buildAlarmShowPendingIntent(
+        context: Context,
+        checklistId: Long,
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (checklistId > 0L) {
+                putExtra(MainActivity.EXTRA_WIDGET_CHECKLIST_ID, checklistId)
+            }
+            data = Uri.parse("totalcheck://alarm/open/$checklistId")
+        }
+        val reqCode = REQ_SHOW_ALARM_BASE + (checklistId.toInt() and 0xFFFF)
+        return PendingIntent.getActivity(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun scheduleExactOrFallback(
         context: Context,
         triggerAtMillis: Long,
         pendingIntent: PendingIntent,
+        useAlarmClock: Boolean,
+        checklistId: Long,
     ) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
         if (canExact) {
             try {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMillis,
-                    pendingIntent
-                )
+                if (useAlarmClock) {
+                    val showIntent = buildAlarmShowPendingIntent(context, checklistId)
+                    alarmManager.setAlarmClock(
+                        AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent),
+                        pendingIntent
+                    )
+                } else {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerAtMillis,
+                        pendingIntent
+                    )
+                }
                 return
             } catch (_: SecurityException) {
                 // Smooth fallback to inexact Doze-safe alarm when exact alarm permission is revoked.

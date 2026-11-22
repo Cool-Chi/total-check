@@ -1,11 +1,21 @@
 package com.example.totalcheck.ui.main
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
@@ -46,7 +56,8 @@ internal fun TopAppHeaderBar(
     onToggleTheme: (originInRoot: Offset) -> Unit,
     onToggleDynamicColor: (originInRoot: Offset) -> Unit,
     onPreCaptureTheme: () -> Unit,
-    onCancelPreCaptureTheme: () -> Unit
+    onCancelPreCaptureTheme: () -> Unit,
+    hasReliabilityWarning: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val tactileHaptics = rememberTactileHaptics()
@@ -73,37 +84,63 @@ internal fun TopAppHeaderBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TactileIconButton(
-                onClick = {
-                    val origin = settingsButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
-                        ?: Offset.Unspecified
-                    onOpenGlobalSettings(origin)
-                },
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("global_settings_button")
-                    .onGloballyPositioned { coords ->
-                        settingsButtonCoords = coords
-                        if (coords.isAttached) {
-                            onSettingsAnchorPositioned(coords.boundsInRoot().center)
-                        }
+            Box(contentAlignment = Alignment.Center) {
+                TactileIconButton(
+                    onClick = {
+                        val origin = settingsButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
+                            ?: Offset.Unspecified
+                        onOpenGlobalSettings(origin)
                     },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = colorScheme.surfaceContainerHigh,
-                contentColor = colorScheme.onSurfaceVariant,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.cd_global_settings),
                     modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer {
-                            if (!isReducedMotion) {
-                                rotationZ = settingsRotationProgressProvider().coerceIn(0f, 1f) * 120f
+                        .size(40.dp)
+                        .testTag("global_settings_button")
+                        .onGloballyPositioned { coords ->
+                            settingsButtonCoords = coords
+                            if (coords.isAttached) {
+                                onSettingsAnchorPositioned(coords.boundsInRoot().center)
                             }
-                        }
-                )
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = colorScheme.surfaceContainerHigh,
+                    contentColor = colorScheme.onSurfaceVariant,
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(
+                            if (hasReliabilityWarning) {
+                                R.string.cd_global_settings_attention
+                            } else {
+                                R.string.cd_global_settings
+                            }
+                        ),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer {
+                                if (!isReducedMotion) {
+                                    rotationZ = settingsRotationProgressProvider().coerceIn(0f, 1f) * 120f
+                                }
+                            }
+                    )
+                }
+
+                val dotDuration = if (isReducedMotion) 1 else 180
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = hasReliabilityWarning,
+                    enter = fadeIn(tween(dotDuration)) + scaleIn(tween(dotDuration), initialScale = 0.4f),
+                    exit = fadeOut(tween(dotDuration)) + scaleOut(tween(dotDuration), targetScale = 0.4f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 1.dp, y = (-1).dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(colorScheme.error, CircleShape)
+                            .border(1.5.dp, colorScheme.surface, CircleShape)
+                            .testTag("global_settings_attention_dot")
+                    )
+                }
             }
 
             TactileIconButton(

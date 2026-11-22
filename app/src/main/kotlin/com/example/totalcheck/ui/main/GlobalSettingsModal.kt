@@ -109,6 +109,7 @@ import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.reminder.ReminderReliabilityStatus
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,7 +131,7 @@ private data class PendingBackupReview(
  * 全域設定面板（UI-47c）：
  * - 採全螢幕浮動彈窗架構，佔據安全區域內近乎完整螢幕空間（水平 12.dp、垂直 10.dp 邊距、26.dp 圓角）。
  * - 進出場以頂欄設定鈕中心為真實 TransformOrigin 錨點，零重組平滑縮放展開並收縮回按鈕位置，同步帶動齒輪按鈕旋轉。
- * - 內容採單頁垂直捲動、分組膠囊卡片版面：1. 應用程式語言、2. 觸覺回饋（總開關＋3 分組開關）、3. 全域標籤（固定 6 格非滑動圖示列）、4. 設定與資料備份。
+ * - 內容採單頁垂直捲動、分組膠囊卡片版面：1. 應用程式語言、2. 觸覺回饋（總開關＋3 分組開關）、3. 通知與背景可靠度（3 項即時狀態健檢）、4. 全域標籤（固定 6 格非滑動圖示列）、5. 設定與資料備份。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -147,6 +148,7 @@ internal fun GlobalSettingsModalOverlay(
     onSetHapticsUiClicksEnabled: (Boolean) -> Unit,
     onSetHapticsListAndDragEnabled: (Boolean) -> Unit,
     onSetHapticsHoldAndWheelEnabled: (Boolean) -> Unit,
+    reliabilityStatus: ReminderReliabilityStatus,
     globalTagPool: List<TagDefinition>,
     onCreateGlobalTag: (name: String, iconKey: String) -> Unit,
     onDeleteGlobalTag: (TagDefinition) -> Unit,
@@ -426,7 +428,12 @@ internal fun GlobalSettingsModalOverlay(
                                 }
                             )
 
-                            // 卡片 3：全域標籤（自資訊卡設定面板遷移至此，沿用固定 6 格非滑動圖示列＋氣泡浮窗）
+                            // 卡片 3：通知與背景可靠度（ON_RESUME 即時狀態健檢）
+                            NotificationReliabilitySettingsCard(
+                                status = reliabilityStatus
+                            )
+
+                            // 卡片 4：全域標籤（自資訊卡設定面板遷移至此，沿用固定 6 格非滑動圖示列＋氣泡浮窗）
                             GlobalTagsSettingsCard(
                                 tags = globalTagPool,
                                 newTagName = newGlobalTagName,

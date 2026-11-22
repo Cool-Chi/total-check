@@ -3,6 +3,7 @@ package com.example.totalcheck.data.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.repository.ChecklistRepository
@@ -23,6 +24,17 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
 
         val pendingResult = goAsync()
+        val wakeLock = runCatching {
+            val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            powerManager?.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                WAKE_LOCK_TAG
+            )?.apply {
+                setReferenceCounted(false)
+                acquire(WAKE_LOCK_TIMEOUT_MS)
+            }
+        }.getOrNull()
+
         receiverScope.launch {
             try {
                 val db = AppDatabase.getInstance(appContext)
@@ -137,6 +149,11 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                     }
                 }
             } finally {
+                runCatching {
+                    if (wakeLock?.isHeld == true) {
+                        wakeLock.release()
+                    }
+                }
                 pendingResult.finish()
             }
         }
@@ -154,6 +171,9 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
         const val EXTRA_ITEM_ID = "extra_reminder_item_id"
         const val EXTRA_ONLY_IF_UNCHECKED = "extra_reminder_only_if_unchecked"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+
+        private const val WAKE_LOCK_TAG = "totalcheck:reminder_wake"
+        private const val WAKE_LOCK_TIMEOUT_MS = 10_000L
 
         private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
