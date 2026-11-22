@@ -93,7 +93,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -105,7 +104,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -253,7 +251,6 @@ internal fun ScopedModalHost(
 
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isReducedMotion = LocalReducedMotion.current
@@ -1604,13 +1601,12 @@ internal fun ScopedModalHost(
                                         onClick = {
                                             if (isSelected) {
                                                 selectedTags = selectedTags - token
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             } else if (canToggle) {
                                                 selectedTags = selectedTags + token
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             }
                                         },
                                         enabled = canToggle,
+                                        clickHaptic = TactileClickFeedback.ToggleConfirm,
                                         shape = RoundedCornerShape(50),
                                         containerColor = if (isSelected) {
                                             colorScheme.primaryContainer
@@ -1820,7 +1816,6 @@ internal fun ScopedModalHost(
                                     TactileButton(
                                         onClick = {
                                             if (isOpen) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onSwitchToCreateChecklist()
                                             }
                                         },
@@ -1904,7 +1899,6 @@ internal fun ScopedModalHost(
                                         testTag = "migrate_target_checklist_${targetChecklist.id}",
                                         onClick = {
                                             if (isOpen) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onConfirmMigrateItem(
                                                     targetItem,
                                                     targetChecklist.id,

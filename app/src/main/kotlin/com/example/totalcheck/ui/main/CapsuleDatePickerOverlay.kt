@@ -42,10 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -198,7 +196,6 @@ private fun CapsuleDatePickerBody(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
 
     val today = remember { LocalDate.now() }
     val todayEpochDay = remember(today) { today.toEpochDay() }
@@ -364,11 +361,11 @@ private fun CapsuleDatePickerBody(
                     onClick = {
                         val chosen = selectedEpochDay ?: return@TactileButton
                         if (interactive && chosen >= todayEpochDay) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onConfirmDate(chosen)
                         }
                     },
                     enabled = selectedEpochDay != null && selectedEpochDay >= todayEpochDay,
+                    clickHaptic = TactileClickFeedback.ToggleConfirm,
                     shape = RoundedCornerShape(50),
                     containerColor = colorScheme.primary,
                     contentColor = colorScheme.onPrimary,

@@ -166,6 +166,7 @@ fun Modifier.slideOutCancelClickable(
     onLongClick: (() -> Unit)? = null,
     onLongClickWithLocalOffset: ((Offset) -> Unit)? = null,
     onClickWithLocalOffset: ((Offset) -> Unit)? = null,
+    clickHaptic: TactileClickFeedback = TactileClickFeedback.LightClick,
     onClick: () -> Unit
 ): Modifier = composed {
     val colorScheme = MaterialTheme.colorScheme
@@ -173,6 +174,7 @@ fun Modifier.slideOutCancelClickable(
     val keyboardFocusController = LocalKeyboardFocusVisible.current
     val viewConfig = LocalViewConfiguration.current
     val isReducedMotion = LocalReducedMotion.current
+    val tactileHaptics = rememberTactileHaptics()
     val scope = rememberCoroutineScope()
 
     val currentEnabled by rememberUpdatedState(enabled)
@@ -185,6 +187,7 @@ fun Modifier.slideOutCancelClickable(
     val currentOnPressDown by rememberUpdatedState(onPressDown)
     val currentOnPressCancelled by rememberUpdatedState(onPressCancelled)
     val currentOnPressChanged by rememberUpdatedState(onPressChanged)
+    val currentClickHaptic by rememberUpdatedState(clickHaptic)
 
     val cancelRadiusPx = with(density) { SLIDE_OUT_CANCEL_DISTANCE.toPx() }
     val sinkTranslationPx = with(density) { sinkTranslationY.toPx() }
@@ -261,6 +264,7 @@ fun Modifier.slideOutCancelClickable(
             ) {
                 when (event.key) {
                     Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                        tactileHaptics.performClickFeedback(currentClickHaptic)
                         currentOnClick()
                         true
                     }
@@ -276,6 +280,7 @@ fun Modifier.slideOutCancelClickable(
                 disabled()
             } else {
                 onClick {
+                    tactileHaptics.performClickFeedback(currentClickHaptic)
                     currentOnClick()
                     true
                 }
@@ -392,6 +397,7 @@ fun Modifier.slideOutCancelClickable(
                             if (!longPressFired) {
                                 if (isInsideBounds) {
                                     animateToRest()
+                                    tactileHaptics.performClickFeedback(currentClickHaptic)
                                     val withOffset = currentOnClickWithLocalOffset
                                     if (withOffset != null) {
                                         withOffset(lastPos)
@@ -463,6 +469,7 @@ fun TactileButton(
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
     onPressChanged: ((Boolean) -> Unit)? = null,
+    clickHaptic: TactileClickFeedback = TactileClickFeedback.LightClick,
     content: @Composable RowScope.() -> Unit
 ) {
     val resolvedContainer = if (enabled) containerColor else disabledContainerColor
@@ -479,6 +486,7 @@ fun TactileButton(
                 onLongClickLabel = onLongClickLabel,
                 onLongClick = onLongClick,
                 onPressChanged = onPressChanged,
+                clickHaptic = clickHaptic,
                 onClick = onClick
             ),
         shape = shape,
@@ -506,6 +514,7 @@ fun TactileTextButton(
     contentColor: Color = MaterialTheme.colorScheme.primary,
     disabledContentColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    clickHaptic: TactileClickFeedback = TactileClickFeedback.LightClick,
     content: @Composable RowScope.() -> Unit
 ) {
     val resolvedContent = if (enabled) contentColor else disabledContentColor
@@ -518,6 +527,7 @@ fun TactileTextButton(
                         enabled = enabled,
                         shape = shape,
                         role = Role.Button,
+                        clickHaptic = clickHaptic,
                         onClick = onClick
                     )
                     .padding(contentPadding),
@@ -549,6 +559,7 @@ fun TactileIconButton(
     onPressDown: (() -> Unit)? = null,
     onPressCancelled: (() -> Unit)? = null,
     onClickWithLocalOffset: ((Offset) -> Unit)? = null,
+    clickHaptic: TactileClickFeedback = TactileClickFeedback.LightClick,
     content: @Composable BoxScope.() -> Unit
 ) {
     val resolvedContainer = if (enabled) containerColor else disabledContainerColor
@@ -568,6 +579,7 @@ fun TactileIconButton(
                 onPressDown = onPressDown,
                 onPressCancelled = onPressCancelled,
                 onClickWithLocalOffset = onClickWithLocalOffset,
+                clickHaptic = clickHaptic,
                 onClick = onClick
             ),
         shape = shape,
@@ -596,7 +608,8 @@ fun TactileFilterChip(
     selectedLabelColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
     unselectedLabelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     selectedLeadingIconColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    unselectedLeadingIconColor: Color = MaterialTheme.colorScheme.primary
+    unselectedLeadingIconColor: Color = MaterialTheme.colorScheme.primary,
+    clickHaptic: TactileClickFeedback = TactileClickFeedback.ToggleConfirm
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val containerColor = if (selected) selectedContainerColor else unselectedContainerColor
@@ -621,6 +634,7 @@ fun TactileFilterChip(
                     enabled = enabled,
                     shape = shape,
                     role = Role.Checkbox,
+                    clickHaptic = clickHaptic,
                     onClick = onClick
                 ),
             shape = shape,
@@ -660,6 +674,7 @@ internal fun Modifier.expandingTabSlideOutCancel(
     val density = LocalDensity.current
     val viewConfig = LocalViewConfiguration.current
     val isReducedMotion = LocalReducedMotion.current
+    val tactileHaptics = rememberTactileHaptics()
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -800,6 +815,7 @@ internal fun Modifier.expandingTabSlideOutCancel(
                             if (!longPressFired) {
                                 if (isInsideBounds) {
                                     animateToRest()
+                                    tactileHaptics.performUiClick()
                                     currentOnSelect()
                                 } else {
                                     animateToRest()

@@ -84,7 +84,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -97,7 +96,6 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -348,7 +346,7 @@ internal fun ExpandingChecklistTabBar(
     val rawItemsByChecklist = itemsByChecklist.map
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val viewConfig = LocalViewConfiguration.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -476,7 +474,7 @@ internal fun ExpandingChecklistTabBar(
                 selection = TextRange(0, currentTarget.name.length)
             )
             editingChecklistId = targetId
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            tactileHaptics.performUiToggle()
         }
     }
 
@@ -560,7 +558,7 @@ internal fun ExpandingChecklistTabBar(
                     val moved = mutable.removeAt(currentIndex)
                     mutable.add(targetIndex, moved)
                     workingChecklists = mutable
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    tactileHaptics.performDragReorderSwap()
                 }
             }
         }
@@ -799,7 +797,7 @@ internal fun ExpandingChecklistTabBar(
                         pointerXInViewportState.floatValue = latestPointerXRef.floatValue
                         workingChecklists = currentChecklistsState.value.toList()
                         draggedChecklistId = checklistId
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        tactileHaptics.performDragPickup()
                     }
                 }
             }
@@ -978,6 +976,9 @@ internal fun ExpandingChecklistTabBar(
                                             }
                                             val realIdx = currentChecklistsState.value.indexOfFirst { it.id == hitId }
                                             if (realIdx >= 0) {
+                                                if (!wasAlreadySelectedOnDown) {
+                                                    tactileHaptics.performUiClick()
+                                                }
                                                 currentOnSelectPage(realIdx)
                                             }
                                         }

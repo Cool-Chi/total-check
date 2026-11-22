@@ -85,7 +85,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -93,7 +92,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -137,7 +135,7 @@ fun TotalCheckScreen(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -151,6 +149,7 @@ fun TotalCheckScreen(
     val pendingAutoFocusInput by viewModel.pendingAutoFocusInput.collectAsStateWithLifecycle()
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val hapticSettings by viewModel.hapticSettings.collectAsStateWithLifecycle()
     val isDarkMode = themeConfig?.isDarkMode ?: true
     val useDynamicColor = themeConfig?.useDynamicColor ?: false
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
@@ -300,7 +299,7 @@ fun TotalCheckScreen(
     }
     val triggerReminderLongPress: (Long, Long?, Boolean) -> Unit = { checklistId, itemId, hasActiveEnabledReminder ->
         commitActiveInlineEdit()
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        tactileHaptics.performHoldChargeComplete()
         val executeLongPress: () -> Unit = {
             viewModel.handleReminderLongPress(
                 checklistId = checklistId,
@@ -680,7 +679,6 @@ fun TotalCheckScreen(
 
     val onStartInlineEditStable = remember<(Long, String) -> Unit> {
         { itemId, label ->
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             editingDraftHolder.text = label
             editingItemId = itemId
         }
@@ -702,7 +700,7 @@ fun TotalCheckScreen(
             editingDraftHolder.text = ""
             softwareKeyboardController?.hide()
             focusManager.clearFocus()
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            tactileHaptics.performUiToggle()
         }
     }
     val onCancelInlineEditStable = remember<() -> Unit> {
@@ -1010,7 +1008,7 @@ fun TotalCheckScreen(
                                     val currentChecklistId = checklists[pagerState.currentPage].id
                                     viewModel.addItem(currentChecklistId, trimmed)
                                     inputTextState.value = ""
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tactileHaptics.performUiToggle()
                                 }
                             }
                             submitHolder.onSubmit = submitNewItem
@@ -1536,6 +1534,19 @@ fun TotalCheckScreen(
                 onSelectAppLanguage = { lang ->
                     viewModel.setAppLanguage(lang)
                 },
+                hapticSettings = hapticSettings,
+                onSetHapticsMasterEnabled = { enabled ->
+                    viewModel.setHapticsMasterEnabled(enabled)
+                },
+                onSetHapticsUiClicksEnabled = { enabled ->
+                    viewModel.setHapticsUiClicksEnabled(enabled)
+                },
+                onSetHapticsListAndDragEnabled = { enabled ->
+                    viewModel.setHapticsListAndDragEnabled(enabled)
+                },
+                onSetHapticsHoldAndWheelEnabled = { enabled ->
+                    viewModel.setHapticsHoldAndWheelEnabled(enabled)
+                },
                 globalTagPool = tagPool,
                 onCreateGlobalTag = { name, iconKey ->
                     viewModel.createTagInPool(
@@ -1687,7 +1698,7 @@ private fun ChecklistPageContent(
     val itemAutoRestoresById = stableItemAutoRestoresById.map
     val viewModel = viewModelHolder.viewModel
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val imeInsets = WindowInsets.ime
@@ -2007,7 +2018,7 @@ private fun ChecklistPageContent(
                         val moved = mutable.removeAt(currentIndex)
                         mutable.add(targetSlotIdx, moved)
                         workingItems = mutable
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        tactileHaptics.performDragReorderSwap()
                     }
                 } else if (initialWorkingItems.isNotEmpty() && currentList != initialWorkingItems) {
                     workingItems = initialWorkingItems
@@ -2088,7 +2099,7 @@ private fun ChecklistPageContent(
                 },
                 onToggleFilter = { viewModel.toggleFilterUncheckedOnly() },
                 onLongClickFilter = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tactileHaptics.performHoldChargeComplete()
                     onOpenModal(
                         ChecklistModalContent.SelectFilterTag(
                             activeTagToken = filterState.effectiveSelectedTagsForChecklist(checklist.id).firstOrNull(),
@@ -2102,7 +2113,6 @@ private fun ChecklistPageContent(
                     stagingJobs.values.forEach { it.cancel() }
                     stagingJobs.clear()
                     stagingCheckedItemIds = emptySet()
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     val checkedInOrder = items.filter { it.isChecked }.map { it.id }
                     if (!isReducedMotion && checkedInOrder.isNotEmpty()) {
                         val delays = checkedInOrder.mapIndexed { idx, id ->
@@ -2423,7 +2433,7 @@ private fun ChecklistPageContent(
                             stackedListState.draggedItemKey = hitItemId
                             draggedItemId = hitItemId
                             onCancelEdit()
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            tactileHaptics.performDragPickup()
 
                             var gestureCancelled = false
                             var scopeDisposed = false
@@ -2450,7 +2460,7 @@ private fun ChecklistPageContent(
                                     }
                                     if (nextArmed != isMoveToBottomArmed) {
                                         isMoveToBottomArmed = nextArmed
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        tactileHaptics.performDragReorderSwap()
                                         if (isMoveToBottomArmed) {
                                             if (initialWorkingItems.isNotEmpty() && workingItems != initialWorkingItems) {
                                                 workingItems = initialWorkingItems
@@ -2668,7 +2678,7 @@ private fun ChecklistPageContent(
                                     }
                                 }
                                 viewModel.toggleItemChecked(item)
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tactileHaptics.performUiToggle()
                                 stackedListState.triggerNeighborRipple(
                                     sourceKey = item.id,
                                     intensity = 1f,
@@ -2704,7 +2714,7 @@ private fun ChecklistPageContent(
                             stackDepthProvider = { slotState.depthState.floatValue },
                             isCompressedProvider = { slotState.isCompressed },
                             onCompressedClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                tactileHaptics.performUiClick()
                                 scope.launch {
                                     stackedListState.scrollToExpandItem(
                                         index = index,
@@ -2764,7 +2774,6 @@ private fun ChecklistPageContent(
                                 preEditScrollOffsetHolder.value = -1f
                                 stackedListState.handoffPinnedAnchorBeforeRemoval(item.id)
                                 onFinishEditForArchive()
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 viewModel.archiveItem(item) { archivedItem ->
                                     scope.launch {
                                         snackbarHostState.currentSnackbarData?.dismiss()
@@ -2787,7 +2796,6 @@ private fun ChecklistPageContent(
                                 stagingCheckedItemIds = stagingCheckedItemIds - item.id
                                 preEditScrollOffsetHolder.value = -1f
                                 onFinishEditForArchive()
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onOpenModal(
                                     ChecklistModalContent.MigrateItem(
                                         item = item,
@@ -2824,7 +2832,7 @@ private fun ChecklistPageContent(
                             canMoveDown = index < displayedItems.lastIndex && draggedItemId == null,
                             onMoveUp = {
                                 if (!slotState.isCompressed) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tactileHaptics.performDragReorderSwap()
                                     viewModel.moveItemByStep(
                                         checklistId = checklist.id,
                                         itemId = item.id,
@@ -2835,7 +2843,7 @@ private fun ChecklistPageContent(
                             },
                             onMoveDown = {
                                 if (!slotState.isCompressed) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tactileHaptics.performDragReorderSwap()
                                     viewModel.moveItemByStep(
                                         checklistId = checklist.id,
                                         itemId = item.id,

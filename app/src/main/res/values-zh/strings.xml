@@ -291,6 +291,13 @@
     <string name="global_settings_lang_system">跟隨系統</string>
     <string name="global_settings_lang_zh_hant">繁體中文</string>
     <string name="global_settings_lang_en">English</string>
+    <string name="global_settings_haptics_title">觸覺回饋</string>
+    <string name="global_settings_haptics_ui_clicks_title">介面點擊</string>
+    <string name="global_settings_haptics_ui_clicks_desc">按鈕、頁籤、項目勾選與彈窗操作</string>
+    <string name="global_settings_haptics_list_drag_title">列表與拖曳</string>
+    <string name="global_settings_haptics_list_drag_desc">列表跨項滾動、邊界回彈與拖曳排序</string>
+    <string name="global_settings_haptics_hold_wheel_title">長按蓄力與滾輪</string>
+    <string name="global_settings_haptics_hold_wheel_desc">資訊卡蓄力、長按刪除環與 3D 時間滾輪</string>
     <string name="global_settings_backup_title">設定與資料備份</string>
     <string name="global_settings_stat_checklists">清單</string>
     <string name="global_settings_stat_items">項目</string>

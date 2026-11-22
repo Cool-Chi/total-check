@@ -14,7 +14,7 @@
 | **持久化架構** | Room `AppDatabase` `version = 5`（含 `MIGRATION_1_2`～`4_5`）+ Preferences DataStore (`user_preferences`) |
 | **正式 UI 元件數** | **51 項**（`UI-01`～`UI-49` 含子號，`UI-47` 已退役移除，完整定義於 [docs/COMPONENTS.md](docs/COMPONENTS.md)） |
 | **可複用動效技能數** | **18 項**（`#1`～`#18`，索引於 [docs/skills/README.md](docs/skills/README.md)） |
-| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **300 項鍵值** 100% 對齊（0 未引用鍵值，全台灣繁體中文慣用語） |
+| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **310 項鍵值** 100% 對齊（0 未引用鍵值，全台灣繁體中文慣用語） |
 | **待優化審查清單** | 詳見 [docs/AUDIT_TODO.md](docs/AUDIT_TODO.md)（19 項 `BUG-01..06`、`PERF-01..05`、`DUP-01..04`、`CLEAN-01..04` 已全數完成） |
 
 ---
@@ -53,7 +53,7 @@
 │   └── [UI-34] 項目拖曳佔位槽 (DashedCapsuleEmptySlot)
 ├── [UI-35] 底部快速輸入列 (QuickInputBar, 隨 IME 升降 + 設定面板鍵盤收合即恢復 + 方向性 320ms 提示文字滑動轉場 + 未聚焦雙重防線長按編輯提示文字)
 ├── [UI-36] 底部提示條 (SnackbarHost)
-├── [UI-47c] 全域設定面板 (GlobalSettingsModalOverlay, top = 62.dp 露出頂欄設定鈕：語言切換 / 全域實心標籤 / 全量 JSON 備份還原)
+├── [UI-47c] 全域設定面板 (GlobalSettingsModalOverlay, top = 62.dp 露出頂欄設定鈕：語言切換 / 觸覺回饋總開關＋3 分組開關 / 全域實心標籤 / 全量 JSON 備份還原)
 └── [UI-37] 彈窗遮罩宿主 (ScopedModalHost, 記憶鍵盤高度首幀零跳動) ── 內含 [UI-38] 彈窗液態分頁列 (LiquidTabBar)
     ├── [UI-39] 新增清單彈窗 / [UI-40] 清單改名彈窗 / [UI-41] 清單刪除彈窗
     ├── [UI-42] 提醒排程彈窗 (內含 [UI-43] 3D 時間滾輪 + [UI-44] 時間快捷與週期列)
@@ -72,7 +72,7 @@
 
 | 檔案路徑 (`app/src/main/kotlin/com/example/totalcheck/...`) | 行數 | 核心類別 / Composable | 對應 UI / 技能 | 職責摘要 |
 | :--- | :---: | :--- | :---: | :--- |
-| `MainActivity.kt` | 117 | `MainActivity` | `UI-01` | 首幀 `ThemeConfig?` 防閃爍、`AppLanguage` Context 包裹、`enableEdgeToEdge`、`RadialThemeTransitionContainer`、Widget/通知 Intent 導頁 |
+| `MainActivity.kt` | 128 | `MainActivity` | `UI-01` | 首幀 `ThemeConfig?` 防閃爍、`AppLanguage` Context 包裹、全域單例 `TactileHaptics` + `LocalHapticSettings` 注入、`enableEdgeToEdge`、`RadialThemeTransitionContainer`、Widget/通知 Intent 導頁 |
 | `ui/main/MainViewModel.kt` | 1419 | `MainViewModel`, `DeletedTagSnapshot`, `ClipboardImportOutcome`, `AppBackupImportOutcome` | 全域狀態 | 組合 Room + DataStore `StateFlow`、樂觀更新覆蓋層、Undo 快照、雙層標籤池、單清單/全量備份匯出入 |
 | `ui/main/TotalCheckScreen.kt` | 2852 | `TotalCheckScreen`, `ChecklistPageContent` | `UI-01, 36` | 主畫面根容器、水平清單 Pager、IME 1:1 進度卡收合校準、連刪加速計時器、彈窗與 Snackbar 路由 |
 | `ui/main/TopAppHeaderBar.kt` | 158 | `TopAppHeaderBar` | `UI-03..06` | 頂部標題列、頂欄品牌標題、頂欄設定鈕（`0° ⇄ +120°` 旋轉錨點）與頂欄主題鈕 |
@@ -80,17 +80,17 @@
 | `ui/main/LiquidFixedTagIconRow.kt` | 955 | `TagPoolEditorSection`, `LiquidFixedTagIconRow`, `MoreTagIconsPopup`, `smoothstep` | `UI-21, 47c` | 共用標籤池編輯區塊（緊湊／標準雙模式＋安全焦點上報）、固定 6 格非滑動液態圖示選擇列＋錨定「⋯」微彈簧展開／加速收回氣泡浮窗與共用 `smoothstep` 函式 |
 | `ui/main/CapsuleComponents.kt` | 2590 | `CapsuleProgressModule`, `CapsuleCheckItemRow`, `DashedCapsuleEmptySlot` | `UI-11..18, 24..34`, `SKILL-11, 12, 16` | 清單資訊卡（8 階蓄力震動＋單軸 `smoothstep` 展收＋重置鈕變形）、項目卡片（狀態窗 3D 翻轉、長按外圈刪除環、行內編輯工具列） |
 | `ui/main/InfoCardSettingsPanel.kt` | 1840 | `InfoCardSettingsPanelContent`, `LiquidSettingsPageIndicator`, `TagScopeSettingsCard`, `ArchivedItemsSettingsCard`, `ImportExportSettingsCard`, `ChecklistGeneralSettingsCard` | `UI-19..22c`, `SKILL-17, 18` | 資訊卡設定面板：三層液態圖示⇄圓點指示條（第 4 格 `TextFields`）、4 卡片無限循環 Center-focus Scaling 輪播與「顯示文字」三區即時迷你元件對照表單 |
-| `ui/main/GlobalSettingsModal.kt` | 1276 | `GlobalSettingsModalOverlay`, `AppLanguageSettingsCard`, `GlobalTagsSettingsCard`, `AppBackupSettingsCard` | `UI-47c` | 全域設定面板：錨定頂欄設定鈕縮放（`top = 62.dp`）、APP 語言切換、全域實心標籤管理、全量 JSON 備份匯出入與摘要確認 |
+| `ui/main/GlobalSettingsModal.kt` | 1477 | `GlobalSettingsModalOverlay`, `AppLanguageSettingsCard`, `HapticSettingsCard`, `GlobalTagsSettingsCard`, `AppBackupSettingsCard` | `UI-47c` | 全域設定面板：錨定頂欄設定鈕縮放（`top = 62.dp`）、APP 語言切換、觸覺回饋（總開關＋介面點擊／列表與拖曳／長按蓄力與滾輪 3 分組開關與即時預覽）、全域實心標籤管理、全量 JSON 備份匯出入與摘要確認 |
 | `ui/main/ScopedModalOverlay.kt` | 2291 | `ScopedModalHost`, `ChecklistModalContent`, `ModalPanelContainer` | `UI-37, 39..42, 45..47b`, `SKILL-05, 15` | 局部模態彈窗宿主：跨會話記憶軟鍵盤高度首幀零跳動定錨、凍結背景 IME、7 種業務彈窗內容 |
 | `ui/main/ExpandingChecklistTabBar.kt` | 1921 | `ExpandingChecklistTabBar`, `ExpandingChecklistTag`, `InlineEditingChecklistTag`, `DistantTabTransition` | `UI-07..10`, `SKILL-02, 09` | 頂部清單頁籤列：選中放大 `1.08f` 推擠鄰項、遠距預熱過渡、長按懸浮拖曳排序、雙擊原地改名、右側 `32.dp` `DstIn` 漸層淡化 |
 | `ui/main/StackedCardScrollLayout.kt` | 1688 | `BidirectionalStackedCardList`, `StackedCardListState`, `StackedCardSlotState` | `UI-23`, `SKILL-07, 08, 13, 14` | 自訂零重組堆疊列表：頂底 3 層立體堆疊、手風琴過捲動、進度卡高度 1:1 推移、鄰項波紋擴散、磁吸拖曳重排 |
 | `ui/main/ReminderConfigContent.kt` | 1585 | `ReminderConfigBody`, `TactileDrumWheel`, `SmartFourSlotTimeInput` | `UI-42..44` | 提醒／自動復原雙分頁設定、3D 圓柱時間滾輪（快滑門檻 `950 dp/s`）、4 格智慧數字直輸、4 格液態分頁列（平日／假日／每天／指定日期）與星期週期選取 |
 | `ui/main/CapsuleDatePickerOverlay.kt` | 298 | `CapsuleDatePickerOverlay`, `CapsuleDatePickerBody` | `UI-42, 44`, `[HOOK-05]` | 專案風格局部模態膠囊日曆彈窗（內嵌未來日期 Material 3 `DatePicker`、UTC 無時區誤差轉換與自訂日曆替換掛鉤 `[HOOK-05]`） |
-| `ui/main/SlideOutCancelModifier.kt` | 849 | `Modifier.slideOutCancelClickable`, `TactileButton`, `TactileTextButton`, `TactileIconButton`, `TactileFilterChip` | `SKILL-04` | 全域觸控回饋修飾符：按壓 `0.94f` 下沉、`44.dp` 滑出衰減取消與鍵盤無障礙焦點外框 |
+| `ui/main/SlideOutCancelModifier.kt` | 880 | `Modifier.slideOutCancelClickable`, `TactileButton`, `TactileTextButton`, `TactileIconButton`, `TactileFilterChip` | `SKILL-04` | 全域觸控回饋修飾符：按壓 `0.94f` 下沉、`44.dp` 滑出衰減取消、統一 `TactileClickFeedback` 分級點擊震動與鍵盤無障礙焦點外框 |
 | `ui/main/SkeletonShimmer.kt` | 696 | `TotalCheckSkeletonShimmer` | `UI-02`, `SKILL-06` | `withFrameNanos` 單時鐘微光掃描啟動骨架屏（最短顯示 `700ms`） |
 | `ui/main/LiquidTabBar.kt` | 400 | `LiquidTabBar` | `UI-38`, `SKILL-01` | 非對稱雙彈簧液態分段指示器（雙層文字 `clipPath` 反色） |
 | `ui/main/TagCatalog.kt` | 342 | `TagCatalog`, `TagDefinition`, `TagScope`, `TagIconOption` | `UI-21, 29, 45..47c` | 12 組實心（全域）／空心（清單）圖示對照、`#list:` Token 編解碼、預設「重要」五角星與 JSON 序列化 |
-| `ui/main/TactileHaptics.kt` | 210 | `TactileHaptics`, `rememberTactileHaptics` | `SKILL-07, 16` | 零配置預建硬體震動：列表跨項 `PRIMITIVE_LOW_TICK`、邊界 `PRIMITIVE_THUD`、8 階漸進長按蓄力震動陣列（含 API 26–29 降級） |
+| `ui/main/TactileHaptics.kt` | 400 | `TactileHaptics`, `TactileClickFeedback`, `HapticPreviewGroup`, `LocalHapticSettings`, `LocalTactileHaptics`, `rememberTactileHaptics` | `SKILL-07, 16` | 全域零配置分層硬體震動協調器（總開關＋3 分組防抖閘控、介面點擊／切換／破壞確認、列表跨項與邊界、拖曳抓起與換位、8 階漸進蓄力與 3D 滾輪刻度，含 API 26–29 降級） |
 | `ui/main/ItemMoveToBottomTransition.kt` | 145 | `DragSwipeBottomTransitionSpec`, `ItemMoveToBottomState` | `UI-31`, `[HOOK-02]` | 項目拖曳手把左滑 `> 56.dp` 置底之物理過渡動畫狀態機接口 |
 | `ui/main/ChecklistFilterState.kt` | 64 | `ChecklistFilterState` | `UI-15, 46`, `[HOOK-03]` | 項目篩選模型（`showUncheckedOnly`、`selectedTags`、`selectedTagChecklistId` 及預留 `selectedCategories`） |
 | `ui/theme/RadialThemeTransitionContainer.kt` | 482 | `RadialThemeTransitionContainer`, `rememberReducedMotion` | `UI-06`, `SKILL-03` | `0.6f` 降採樣離屏快照 + 多波次 `clipPath` 圓形擴散主題／動態取色轉場容器 |
@@ -104,12 +104,12 @@
 | `local/ChecklistEntity.kt` / `CheckItemEntity.kt` / `ReminderEntity.kt` / `ItemStatusLogEntity.kt` | 147 | 4 張 Room Entity | `checklists`、`check_items`（含 `isArchived`, `tags`, 時間戳）、`reminders`（`REMINDER` / `AUTO_RESTORE`）、`item_status_logs` |
 | `local/ChecklistDao.kt` / `ReminderDao.kt` / `ItemStatusLogDao.kt` | 291 | 3 組 Room DAO | 維持 `ORDER BY sortOrder ASC, id DESC` 原位排序之 SQL 查詢與批次更新 |
 | `repository/ChecklistRepository.kt` | 1054 | `ChecklistRepository` | 封裝 Room 讀寫、狀態異動紀錄、項目跨清單遷移、鬧鐘連動、單清單／全量備份匯入與 `WidgetSyncManager` 觸發 |
-| `preferences/UserPreferencesRepository.kt` | 519 | `UserPreferencesRepository`, `ThemeConfig`, `WidgetPreferences` | DataStore 讀寫：主題、語言、全域／清單標籤池、清單顯示設定、按 `appWidgetId` 隔離之小工具狀態 |
+| `preferences/UserPreferencesRepository.kt` | 575 | `UserPreferencesRepository`, `ThemeConfig`, `HapticSettings`, `WidgetPreferences` | DataStore 讀寫：主題、語言、觸覺回饋 4 項分組開關、全域／清單標籤池、清單顯示設定、按 `appWidgetId` 隔離之小工具狀態 |
 | `preferences/ChecklistDisplayConfig.kt` | 129 | `ChecklistDisplayConfig` | 單清單自訂狀態文案（待備／已備／尚缺前綴／全完成）、快速輸入提示與 JSON 映射 |
 | `preferences/AppLanguage.kt` | 92 | `AppLanguage`, `AppLanguageManager` | `SYSTEM` / `ZH_HANT` / `EN` 語系枚舉、SharedPreferences 同步快取與 `wrapContext` |
 | `parser/ChecklistTextParser.kt` | 430 | `ChecklistTextParser` | 單行分隔／多行 Markdown／表格／CSV／TSV／JSON 高容錯雙模式清單文字解析器 |
 | `parser/ChecklistTransferCodec.kt` | 413 | `ChecklistTransferCodec` | `totalcheck.checklist.v1` 單清單完整 JSON 與 Markdown 文字匯出入編解碼器 |
-| `parser/AppBackupCodec.kt` | 389 | `AppBackupCodec` | `totalcheck.app_backup` (`schemaVersion = 1`) 全量偏好、標籤、清單、封存與排程備份編解碼器 |
+| `parser/AppBackupCodec.kt` | 316 | `AppBackupCodec` | `totalcheck.app_backup.v1` (`schemaVersion = 1`) 全量偏好（含向下相容可選 `haptics` 欄位）、標籤、清單、封存與排程備份編解碼器 |
 | `reminder/ReminderScheduler.kt` / `ReminderFormatter.kt` | 337 | `ReminderScheduler`, `ReminderFormatter` | `AlarmManager.setExactAndAllowWhileIdle` 排程、單次／週期／略過一次時間推算與徽章格式化 |
 | `reminder/NotificationHelper.kt` | 247 | `NotificationHelper` | 通知頻道建立、「有缺才響」檢查、清單／單品通知推播與「延後 15 分鐘／標為已備」Direct Actions |
 | `reminder/ReminderBroadcastReceiver.kt` / `ReminderBootReceiver.kt` | 261 | 2 個 `BroadcastReceiver` | 處理鬧鐘到點、AUTO_RESTORE 靜默復原、延後 15m、一鍵勾選，以及重開機／改時區重掛鬧鐘 |

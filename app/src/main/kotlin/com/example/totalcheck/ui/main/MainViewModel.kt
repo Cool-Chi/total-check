@@ -16,6 +16,7 @@ import com.example.totalcheck.data.parser.ClipboardImportPayload
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.reminder.NotificationHelper
@@ -256,6 +257,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = AppLanguageManager.readCachedLanguage(application)
+        )
+
+    val hapticSettings: StateFlow<HapticSettings> = preferencesRepository.hapticSettings
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = HapticSettings()
         )
 
     val tagPool: StateFlow<List<TagDefinition>> = preferencesRepository.tagPool
@@ -551,6 +559,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppLanguage(language: AppLanguage) {
         viewModelScope.launch {
             preferencesRepository.setAppLanguage(language)
+        }
+    }
+
+    fun setHapticsMasterEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHapticsMasterEnabled(enabled)
+        }
+    }
+
+    fun setHapticsUiClicksEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHapticsUiClicksEnabled(enabled)
+        }
+    }
+
+    fun setHapticsListAndDragEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHapticsListAndDragEnabled(enabled)
+        }
+    }
+
+    fun setHapticsHoldAndWheelEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHapticsHoldAndWheelEnabled(enabled)
         }
     }
 
@@ -1203,7 +1235,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     preferences = AppBackupPreferences(
                         isDarkMode = snapshot.themeConfig.isDarkMode,
                         useDynamicColor = snapshot.themeConfig.useDynamicColor,
-                        appLanguage = snapshot.appLanguage
+                        appLanguage = snapshot.appLanguage,
+                        haptics = snapshot.hapticSettings
                     ),
                     globalTags = snapshot.globalTags,
                     checklists = allChecklists,

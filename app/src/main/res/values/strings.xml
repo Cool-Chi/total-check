@@ -291,6 +291,13 @@
     <string name="global_settings_lang_system">System</string>
     <string name="global_settings_lang_zh_hant">繁體中文</string>
     <string name="global_settings_lang_en">English</string>
+    <string name="global_settings_haptics_title">Haptics</string>
+    <string name="global_settings_haptics_ui_clicks_title">UI clicks</string>
+    <string name="global_settings_haptics_ui_clicks_desc">Buttons, tabs, item check-offs, and dialogs</string>
+    <string name="global_settings_haptics_list_drag_title">List &amp; drag</string>
+    <string name="global_settings_haptics_list_drag_desc">List scroll detents, edge bounce, and drag reorder</string>
+    <string name="global_settings_haptics_hold_wheel_title">Hold charge &amp; wheel</string>
+    <string name="global_settings_haptics_hold_wheel_desc">Info card hold charge, delete ring, and 3D time wheel</string>
     <string name="global_settings_backup_title">Settings &amp; Data Backup</string>
     <string name="global_settings_stat_checklists">Lists</string>
     <string name="global_settings_stat_items">Items</string>

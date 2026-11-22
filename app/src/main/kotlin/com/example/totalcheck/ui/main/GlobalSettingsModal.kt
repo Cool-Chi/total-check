@@ -10,6 +10,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +68,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -84,12 +89,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -105,6 +108,7 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.preferences.AppLanguage
+import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,7 +130,7 @@ private data class PendingBackupReview(
  * 全域設定面板（UI-47c）：
  * - 採全螢幕浮動彈窗架構，佔據安全區域內近乎完整螢幕空間（水平 12.dp、垂直 10.dp 邊距、26.dp 圓角）。
  * - 進出場以頂欄設定鈕中心為真實 TransformOrigin 錨點，零重組平滑縮放展開並收縮回按鈕位置，同步帶動齒輪按鈕旋轉。
- * - 內容採單頁垂直捲動、分組膠囊卡片版面：1. 應用程式語言、2. 全域標籤（固定 6 格非滑動圖示列）、3. 設定與資料備份。
+ * - 內容採單頁垂直捲動、分組膠囊卡片版面：1. 應用程式語言、2. 觸覺回饋（總開關＋3 分組開關）、3. 全域標籤（固定 6 格非滑動圖示列）、4. 設定與資料備份。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -138,6 +142,11 @@ internal fun GlobalSettingsModalOverlay(
     onExited: () -> Unit,
     appLanguage: AppLanguage,
     onSelectAppLanguage: (AppLanguage) -> Unit,
+    hapticSettings: HapticSettings,
+    onSetHapticsMasterEnabled: (Boolean) -> Unit,
+    onSetHapticsUiClicksEnabled: (Boolean) -> Unit,
+    onSetHapticsListAndDragEnabled: (Boolean) -> Unit,
+    onSetHapticsHoldAndWheelEnabled: (Boolean) -> Unit,
     globalTagPool: List<TagDefinition>,
     onCreateGlobalTag: (name: String, iconKey: String) -> Unit,
     onDeleteGlobalTag: (TagDefinition) -> Unit,
@@ -160,7 +169,7 @@ internal fun GlobalSettingsModalOverlay(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isReducedMotion = LocalReducedMotion.current
@@ -237,7 +246,7 @@ internal fun GlobalSettingsModalOverlay(
                     sourceLabel = sourceLabel,
                     payload = result.payload
                 )
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                tactileHaptics.performUiToggle()
             }
         }
     }
@@ -354,10 +363,7 @@ internal fun GlobalSettingsModalOverlay(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             TactileIconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onRequestClose()
-                                },
+                                onClick = onRequestClose,
                                 modifier = Modifier
                                     .size(36.dp)
                                     .testTag("close_global_settings_button"),
@@ -388,13 +394,39 @@ internal fun GlobalSettingsModalOverlay(
                             // 卡片 1：應用程式語言
                             AppLanguageSettingsCard(
                                 selectedLanguage = appLanguage,
-                                onSelectLanguage = { lang ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelectAppLanguage(lang)
+                                onSelectLanguage = onSelectAppLanguage
+                            )
+
+                            // 卡片 2：觸覺回饋（總開關＋3 分組開關）
+                            HapticSettingsCard(
+                                settings = hapticSettings,
+                                onMasterChange = { enabled ->
+                                    onSetHapticsMasterEnabled(enabled)
+                                    if (enabled) {
+                                        tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.Master)
+                                    }
+                                },
+                                onUiClicksChange = { enabled ->
+                                    onSetHapticsUiClicksEnabled(enabled)
+                                    if (enabled) {
+                                        tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.UiClicks)
+                                    }
+                                },
+                                onListAndDragChange = { enabled ->
+                                    onSetHapticsListAndDragEnabled(enabled)
+                                    if (enabled) {
+                                        tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.ListAndDrag)
+                                    }
+                                },
+                                onHoldAndWheelChange = { enabled ->
+                                    onSetHapticsHoldAndWheelEnabled(enabled)
+                                    if (enabled) {
+                                        tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.HoldAndWheel)
+                                    }
                                 }
                             )
 
-                            // 卡片 2：全域標籤（自資訊卡設定面板遷移至此，沿用固定 6 格非滑動圖示列＋氣泡浮窗）
+                            // 卡片 3：全域標籤（自資訊卡設定面板遷移至此，沿用固定 6 格非滑動圖示列＋氣泡浮窗）
                             GlobalTagsSettingsCard(
                                 tags = globalTagPool,
                                 newTagName = newGlobalTagName,
@@ -406,12 +438,12 @@ internal fun GlobalSettingsModalOverlay(
                                     newGlobalTagName = ""
                                     keyboardController?.hide()
                                     focusManager.clearFocus()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tactileHaptics.performUiToggle()
                                 },
                                 onDeleteTag = onDeleteGlobalTag
                             )
 
-                            // 卡片 3：設定與資料備份（SAF 檔案匯出匯入為主，另附剪貼簿複製與貼上）
+                            // 卡片 4：設定與資料備份（SAF 檔案匯出匯入為主，另附剪貼簿複製與貼上）
                             AppBackupSettingsCard(
                                 totalChecklistCount = totalChecklistCount,
                                 totalActiveItemCount = totalActiveItemCount,
@@ -424,27 +456,22 @@ internal fun GlobalSettingsModalOverlay(
                                 isOverwriteArmed = isOverwriteArmed,
                                 isApplyingBackup = isApplyingBackup,
                                 onDismissError = { backupErrorMessage = null },
-                                onExportToFile = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onExportBackupToFile()
-                                },
-                                onCopyJsonToClipboard = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCopyBackupJsonToClipboard()
-                                },
+                                onExportToFile = onExportBackupToFile,
+                                onCopyJsonToClipboard = onCopyBackupJsonToClipboard,
                                 onImportFromFile = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     openBackupFileLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                                 },
                                 onImportFromClipboard = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val clipText = onReadClipboardText()
                                     handleParsedResult(
                                         context.getString(R.string.global_settings_backup_source_clipboard),
                                         clipText
                                     )
                                 },
-                                onToggleApplyPrefsOnMerge = { applyPrefsOnMerge = !applyPrefsOnMerge },
+                                onToggleApplyPrefsOnMerge = {
+                                    applyPrefsOnMerge = !applyPrefsOnMerge
+                                    tactileHaptics.performUiToggle()
+                                },
                                 onCancelPendingBackup = {
                                     pendingBackup = null
                                     isOverwriteArmed = false
@@ -455,7 +482,7 @@ internal fun GlobalSettingsModalOverlay(
                                     if (isApplyingBackup) return@AppBackupSettingsCard
                                     isApplyingBackup = true
                                     isOverwriteArmed = false
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tactileHaptics.performUiToggle()
                                     onApplyAppBackup(
                                         review.payload,
                                         false,
@@ -471,11 +498,11 @@ internal fun GlobalSettingsModalOverlay(
                                     if (isApplyingBackup) return@AppBackupSettingsCard
                                     if (!isOverwriteArmed) {
                                         isOverwriteArmed = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        tactileHaptics.performDestructiveConfirm()
                                     } else {
                                         isApplyingBackup = true
                                         isOverwriteArmed = false
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        tactileHaptics.performDestructiveConfirm()
                                         onApplyAppBackup(
                                             review.payload,
                                             true,
@@ -627,6 +654,175 @@ private fun AppLanguageSettingsCard(
                     .testTag("global_settings_language_bar")
             )
         }
+    }
+}
+
+@Composable
+private fun HapticSettingsCard(
+    settings: HapticSettings,
+    onMasterChange: (Boolean) -> Unit,
+    onUiClicksChange: (Boolean) -> Unit,
+    onListAndDragChange: (Boolean) -> Unit,
+    onHoldAndWheelChange: (Boolean) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isReducedMotion = LocalReducedMotion.current
+    val groupsAlpha by animateFloatAsState(
+        targetValue = if (settings.masterEnabled) 1f else 0.45f,
+        animationSpec = tween(durationMillis = if (isReducedMotion) 1 else 180),
+        label = "hapticsSubgroupsAlpha"
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("global_settings_haptics_card"),
+        shape = RoundedCornerShape(20.dp),
+        color = colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.72f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // 標題列內建總開關，維持 [INV-04] 潔淨卡片標頭規範（不置放右上角說明副標）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        role = Role.Switch,
+                        onClick = { onMasterChange(!settings.masterEnabled) }
+                    )
+                    .testTag("global_settings_haptics_master_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Vibration,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.global_settings_haptics_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Switch(
+                    checked = settings.masterEnabled,
+                    onCheckedChange = onMasterChange,
+                    modifier = Modifier.testTag("global_settings_haptics_master_switch")
+                )
+            }
+
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(groupsAlpha),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                HapticGroupToggleRow(
+                    title = stringResource(R.string.global_settings_haptics_ui_clicks_title),
+                    description = stringResource(R.string.global_settings_haptics_ui_clicks_desc),
+                    checked = settings.uiClicksEnabled,
+                    enabled = settings.masterEnabled,
+                    rowTestTag = "global_settings_haptics_ui_clicks_row",
+                    switchTestTag = "global_settings_haptics_ui_clicks_switch",
+                    onCheckedChange = onUiClicksChange
+                )
+                HapticGroupToggleRow(
+                    title = stringResource(R.string.global_settings_haptics_list_drag_title),
+                    description = stringResource(R.string.global_settings_haptics_list_drag_desc),
+                    checked = settings.listAndDragEnabled,
+                    enabled = settings.masterEnabled,
+                    rowTestTag = "global_settings_haptics_list_drag_row",
+                    switchTestTag = "global_settings_haptics_list_drag_switch",
+                    onCheckedChange = onListAndDragChange
+                )
+                HapticGroupToggleRow(
+                    title = stringResource(R.string.global_settings_haptics_hold_wheel_title),
+                    description = stringResource(R.string.global_settings_haptics_hold_wheel_desc),
+                    checked = settings.holdAndWheelEnabled,
+                    enabled = settings.masterEnabled,
+                    rowTestTag = "global_settings_haptics_hold_wheel_row",
+                    switchTestTag = "global_settings_haptics_hold_wheel_switch",
+                    onCheckedChange = onHoldAndWheelChange
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HapticGroupToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    enabled: Boolean,
+    rowTestTag: String,
+    switchTestTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) }
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag(rowTestTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            modifier = Modifier.testTag(switchTestTag)
+        )
     }
 }
 
@@ -915,8 +1111,11 @@ private fun AppBackupSettingsCard(
                             Box(
                                 modifier = Modifier
                                     .size(22.dp)
-                                    .clip(CircleShape)
-                                    .clickable(role = Role.Button, onClick = onDismissError),
+                                    .slideOutCancelClickable(
+                                        shape = CircleShape,
+                                        role = Role.Button,
+                                        onClick = onDismissError
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1001,8 +1200,11 @@ private fun AppBackupSettingsCard(
                                 Box(
                                     modifier = Modifier
                                         .size(26.dp)
-                                        .clip(CircleShape)
-                                        .clickable(role = Role.Button, onClick = onCancelPendingBackup),
+                                        .slideOutCancelClickable(
+                                            shape = CircleShape,
+                                            role = Role.Button,
+                                            onClick = onCancelPendingBackup
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -1088,6 +1290,7 @@ private fun AppBackupSettingsCard(
                                         .slideOutCancelClickable(
                                             shape = RoundedCornerShape(12.dp),
                                             role = Role.Checkbox,
+                                            clickHaptic = TactileClickFeedback.ToggleConfirm,
                                             onClick = onToggleApplyPrefsOnMerge
                                         )
                                         .testTag("global_settings_merge_apply_prefs_toggle")
@@ -1202,6 +1405,7 @@ private fun AppBackupSettingsCard(
                                 TactileButton(
                                     onClick = onTapOverwrite,
                                     enabled = !isApplyingBackup,
+                                    clickHaptic = TactileClickFeedback.DestructiveConfirm,
                                     shape = RoundedCornerShape(12.dp),
                                     containerColor = if (isOverwriteArmed) {
                                         colorScheme.error

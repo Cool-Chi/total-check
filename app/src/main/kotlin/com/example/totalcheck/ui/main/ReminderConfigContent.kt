@@ -76,7 +76,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -84,7 +83,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -290,7 +288,7 @@ internal fun ReminderConfigBody(
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val isReducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
 
@@ -306,7 +304,7 @@ internal fun ReminderConfigBody(
     val currentSmartTimeState by rememberUpdatedState(smartTimeState)
 
     fun triggerInvalidSlotShake() {
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        tactileHaptics.performDestructiveConfirm()
         directInputErrorHint = true
         if (!isReducedMotion) {
             shakeJob?.cancel()
@@ -481,7 +479,7 @@ internal fun ReminderConfigBody(
                             triggerInvalidSlotShake()
                         } else {
                             directInputErrorHint = false
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tactileHaptics.performUiClick()
                             onSmartTimeStateChange(nextState)
                         }
                     },
@@ -489,7 +487,7 @@ internal fun ReminderConfigBody(
                         directInputErrorHint = false
                         val nextState = applySmartBackspace(currentSmartTimeState)
                         if (nextState != currentSmartTimeState) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tactileHaptics.performUiClick()
                             onSmartTimeStateChange(nextState)
                         }
                     },
@@ -520,7 +518,6 @@ internal fun ReminderConfigBody(
             commitBeforeQuickAction()
             val total = ((currentHour * 60 + currentMinute) + deltaMinutes) % 1440
             val normalizedTotal = if (total < 0) total + 1440 else total
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onHourChange(normalizedTotal / 60)
             onMinuteChange(normalizedTotal % 60)
         }
@@ -553,7 +550,6 @@ internal fun ReminderConfigBody(
                 onClick = {
                     commitBeforeQuickAction()
                     val now = LocalTime.now()
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onHourChange(now.hour)
                     onMinuteChange(now.minute)
                 },
@@ -711,6 +707,7 @@ internal fun ReminderConfigBody(
                 Switch(
                     checked = onlyIfUnchecked,
                     onCheckedChange = { checked ->
+                        tactileHaptics.performUiToggle()
                         onOnlyIfUncheckedChange(checked)
                         if (!isReducedMotion) {
                             scope.launch {
@@ -736,6 +733,7 @@ internal fun ReminderConfigBody(
             Spacer(modifier = Modifier.height(14.dp))
             TactileButton(
                 onClick = onDeleteExisting,
+                clickHaptic = TactileClickFeedback.DestructiveConfirm,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("reminder_delete_button"),
@@ -787,7 +785,7 @@ private fun TactileDrumWheel(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val viewConfig = LocalViewConfiguration.current
     val isReducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
@@ -876,7 +874,7 @@ private fun TactileDrumWheel(
                 if (abs(currentTickInt - lastVibratedTick) >= requiredStep) {
                     val nowMs = SystemClock.uptimeMillis()
                     if (nowMs - lastHapticMs >= HAPTIC_DEBOUNCE_MS) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        tactileHaptics.performWheelTick()
                         lastHapticMs = nowMs
                     }
                     lastVibratedTick = currentTickInt

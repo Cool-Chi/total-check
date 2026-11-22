@@ -65,7 +65,7 @@
 | `UI-30` | **項目編輯鈕** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `edit_item_button_<id>` | **項目卡片**右側鉛筆按鈕（`34.dp`），點擊進入行內編輯模式 |
 | `UI-31` | **項目拖曳手把** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `drag_handle_<id>` | **項目卡片**最右側六點手把（`34.dp`）；上下拖曳懸浮排序、左滑超過 `56.dp` 移至清單底部 |
 | `UI-32` | **項目編輯工具列** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` | `archive_item_button_<id>` / `migrate_item_button_<id>` / `confirm_edit_button_<id>` / `cancel_edit_button_<id>` | 行內編輯時於右側展開之四鈕工具列 `[封存][遷移][確認 ✓][取消 ✗]`（確認鍵對齊原**項目編輯鈕**座標） |
-| `UI-33` | **項目長按刪除環** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` (`buildClockwisePerimeterPath`) | — | 長按**項目卡片** `120ms` 後沿外框順時針填滿之 `errorContainer` 進度環（首刪 `800ms`，4 秒內連刪遞減至最低 `450ms`） |
+| `UI-33` | **項目長按刪除環** | `CapsuleComponents.kt` | `CapsuleCheckItemRow` (`buildClockwisePerimeterPath`) | — | 長按**項目卡片** `120ms` 後沿外框順時針填滿之 `errorContainer` 進度環（首刪 `800ms`，4 秒內連刪遞減至最低 `450ms`，並隨進度釋放 8 階漸進觸覺震動） |
 | `UI-34` | **項目拖曳佔位槽** | `CapsuleComponents.kt` | `DashedCapsuleEmptySlot` | — | 拖曳**項目卡片**排序時於原位顯示的虛線膠囊佔位框 |
 
 ---
@@ -95,7 +95,7 @@
 | `UI-46` | **標籤篩選彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.SelectFilterTag` | — | 長按**資訊卡篩選鈕**開啟的單一標籤篩選彈窗（含「全部項目」清除選項） |
 | `UI-47` | **獨立封存彈窗（已退役）** | — | *(已於 `v0.23.3` 移除)* | — | 舊版獨立彈窗封存檢視器（已由 `UI-22` **設定面板封存區**完整取代並於 `CLEAN-01` 移除死碼） |
 | `UI-47b` | **項目遷移彈窗** | `ScopedModalOverlay.kt` | `ChecklistModalContent.MigrateItem` | — | 點擊**項目編輯工具列**遷移鈕開啟的跨清單搬移彈窗（自動剔除不相容清單標籤、保留提醒排程並支援復原） |
-| `UI-47c` | **全域設定面板** | `GlobalSettingsModal.kt` | `GlobalSettingsModalOverlay` | `global_settings_modal_overlay` / `global_settings_modal_sheet` | 點擊**頂欄設定鈕**自按鈕座標錨點縮放展開、頂部保留 `62.dp` 間距以露出**頂欄設定鈕**之單頁設定面板（標題列僅保留主文字與關閉鈕，各分組卡片無右上角副標小字）；內含 APP 語言切換、全域實心標籤管理與全量 JSON 備份／還原 |
+| `UI-47c` | **全域設定面板** | `GlobalSettingsModal.kt` | `GlobalSettingsModalOverlay` / `HapticSettingsCard` | `global_settings_modal_overlay` / `global_settings_modal_sheet` / `global_settings_haptics_card` | 點擊**頂欄設定鈕**自按鈕座標錨點縮放展開、頂部保留 `62.dp` 間距以露出**頂欄設定鈕**之單頁設定面板（標題列僅保留主文字與關閉鈕，各分組卡片無右上角副標小字）；內含 APP 語言切換、觸覺回饋（總開關＋介面點擊／列表與拖曳／長按蓄力與滾輪 3 分組開關）、全域實心標籤管理與全量 JSON 備份／還原 |
 
 ---
 

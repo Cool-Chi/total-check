@@ -92,13 +92,11 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -231,7 +229,7 @@ internal fun InfoCardSettingsPanelContent(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isReducedMotion = LocalReducedMotion.current
@@ -259,12 +257,17 @@ internal fun InfoCardSettingsPanelContent(
 
     // 業務選擇與視覺焦點分離：僅於卡片真正穩定停靠（settledPage）後同步激活索引、收合鍵盤與觸發段位震動
     var hasTrackedInitialPage by remember { mutableStateOf(false) }
+    var suppressNextSettleHaptic by remember { mutableStateOf(false) }
     LaunchedEffect(settledLogicalIndex) {
         onActiveCardIndexChanged(settledLogicalIndex)
         if (hasTrackedInitialPage) {
             keyboardController?.hide()
             focusManager.clearFocus()
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (suppressNextSettleHaptic) {
+                suppressNextSettleHaptic = false
+            } else {
+                tactileHaptics.performUiClick()
+            }
         } else {
             hasTrackedInitialPage = true
         }
@@ -305,6 +308,7 @@ internal fun InfoCardSettingsPanelContent(
                 isDraggingProvider = { pagerState.isScrollInProgress },
                 onSelectIndex = { targetLogical ->
                     if (targetLogical != currentLogicalIndex) {
+                        suppressNextSettleHaptic = true
                         val forward = (targetLogical - currentLogicalIndex + SETTINGS_CARD_COUNT) % SETTINGS_CARD_COUNT
                         val backward = forward - SETTINGS_CARD_COUNT
                         val delta = if (forward <= -backward) forward else backward
@@ -443,7 +447,7 @@ internal fun InfoCardSettingsPanelContent(
                             checklistNewTagName = ""
                             keyboardController?.hide()
                             focusManager.clearFocus()
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tactileHaptics.performUiToggle()
                         },
                         onDeleteTag = onDeleteTagFromPool,
                         onTextInputFocusChanged = onSettingsTextInputFocusChanged,
@@ -691,6 +695,11 @@ private fun LiquidSettingsPageIndicator(
                                 sinkScale = 1f,
                                 sinkTranslationY = 0.dp,
                                 maxDeepenAlpha = 0.08f,
+                                clickHaptic = if (isSelected) {
+                                    TactileClickFeedback.None
+                                } else {
+                                    TactileClickFeedback.LightClick
+                                },
                                 onClick = { onSelectIndex(index) }
                             ),
                         contentAlignment = Alignment.Center
@@ -876,7 +885,6 @@ private fun ArchivedItemsSettingsCard(
     cardTestTag: String
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
 
     Surface(
         modifier = Modifier
@@ -979,10 +987,8 @@ private fun ArchivedItemsSettingsCard(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         TactileIconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onUnarchiveItem(archivedItem)
-                                            },
+                                            onClick = { onUnarchiveItem(archivedItem) },
+                                            clickHaptic = TactileClickFeedback.ToggleConfirm,
                                             modifier = Modifier
                                                 .size(28.dp)
                                                 .testTag("inline_unarchive_${archivedItem.id}"),
@@ -1000,10 +1006,8 @@ private fun ArchivedItemsSettingsCard(
                                             )
                                         }
                                         TactileIconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onDeleteArchivedItemForever(archivedItem)
-                                            },
+                                            onClick = { onDeleteArchivedItemForever(archivedItem) },
+                                            clickHaptic = TactileClickFeedback.DestructiveConfirm,
                                             modifier = Modifier
                                                 .size(28.dp)
                                                 .testTag("inline_delete_archived_${archivedItem.id}"),
@@ -1041,7 +1045,6 @@ private fun ImportExportSettingsCard(
     cardTestTag: String
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
 
     Surface(
         modifier = Modifier
@@ -1070,10 +1073,7 @@ private fun ImportExportSettingsCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 TactileButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onImportFromClipboard()
-                    },
+                    onClick = onImportFromClipboard,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings_import_from_clipboard_button"),
@@ -1118,30 +1118,21 @@ private fun ImportExportSettingsCard(
                         label = stringResource(R.string.transfer_export_text_clipboard),
                         testTag = "settings_export_text_clipboard_button",
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onExportTextToClipboard()
-                        }
+                        onClick = onExportTextToClipboard
                     )
                     TransferExportActionButton(
                         icon = Icons.Rounded.DataObject,
                         label = stringResource(R.string.transfer_export_json_clipboard),
                         testTag = "settings_export_json_clipboard_button",
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onExportJsonToClipboard()
-                        }
+                        onClick = onExportJsonToClipboard
                     )
                     TransferExportActionButton(
                         icon = Icons.Rounded.FileDownload,
                         label = stringResource(R.string.transfer_export_json_file),
                         testTag = "settings_export_json_file_button",
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onExportJsonToFile()
-                        }
+                        onClick = onExportJsonToFile
                     )
                 }
             }
@@ -1204,7 +1195,6 @@ private fun ChecklistGeneralSettingsCard(
     cardTestTag: String
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -1314,10 +1304,10 @@ private fun ChecklistGeneralSettingsCard(
                     onClick = {
                         keyboardController?.hide()
                         focusManager.clearFocus()
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onResetDisplayConfig()
                     },
                     enabled = canReset,
+                    clickHaptic = TactileClickFeedback.ToggleConfirm,
                     modifier = Modifier
                         .height(26.dp)
                         .testTag("settings_reset_display_config_button"),
@@ -1390,10 +1380,14 @@ private fun ChecklistGeneralSettingsCard(
                                 .slideOutCancelClickable(
                                     shape = RoundedCornerShape(50),
                                     role = Role.RadioButton,
+                                    clickHaptic = if (isSelectedPreset) {
+                                        TactileClickFeedback.None
+                                    } else {
+                                        TactileClickFeedback.ToggleConfirm
+                                    },
                                     onClick = {
                                         keyboardController?.hide()
                                         focusManager.clearFocus()
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onUpdateDisplayConfig(preset.config)
                                     }
                                 )

@@ -5,6 +5,7 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.ui.main.TagCatalog
 import com.example.totalcheck.ui.main.TagDefinition
@@ -17,7 +18,8 @@ import java.time.format.DateTimeFormatter
 data class AppBackupPreferences(
     val isDarkMode: Boolean,
     val useDynamicColor: Boolean,
-    val appLanguage: AppLanguage
+    val appLanguage: AppLanguage,
+    val haptics: HapticSettings = HapticSettings()
 )
 
 data class AppBackupChecklistEntry(
@@ -209,6 +211,15 @@ object AppBackupCodec {
                     put("isDarkMode", preferences.isDarkMode)
                     put("useDynamicColor", preferences.useDynamicColor)
                     put("appLanguage", preferences.appLanguage.storageCode)
+                    put(
+                        "haptics",
+                        JSONObject().apply {
+                            put("masterEnabled", preferences.haptics.masterEnabled)
+                            put("uiClicksEnabled", preferences.haptics.uiClicksEnabled)
+                            put("listAndDragEnabled", preferences.haptics.listAndDragEnabled)
+                            put("holdAndWheelEnabled", preferences.haptics.holdAndWheelEnabled)
+                        }
+                    )
                 }
             )
             put("globalTags", globalTagsArray)
@@ -239,10 +250,22 @@ object AppBackupCodec {
 
         val prefsObj = root.optJSONObject("preferences")
         val preferences = prefsObj?.let { obj ->
+            val hapticsObj = obj.optJSONObject("haptics")
+            val parsedHaptics = if (hapticsObj != null) {
+                HapticSettings(
+                    masterEnabled = hapticsObj.optBoolean("masterEnabled", true),
+                    uiClicksEnabled = hapticsObj.optBoolean("uiClicksEnabled", true),
+                    listAndDragEnabled = hapticsObj.optBoolean("listAndDragEnabled", true),
+                    holdAndWheelEnabled = hapticsObj.optBoolean("holdAndWheelEnabled", true)
+                )
+            } else {
+                HapticSettings()
+            }
             AppBackupPreferences(
                 isDarkMode = obj.optBoolean("isDarkMode", true),
                 useDynamicColor = obj.optBoolean("useDynamicColor", false),
-                appLanguage = AppLanguage.fromStorageCode(obj.optString("appLanguage", AppLanguage.SYSTEM.storageCode))
+                appLanguage = AppLanguage.fromStorageCode(obj.optString("appLanguage", AppLanguage.SYSTEM.storageCode)),
+                haptics = parsedHaptics
             )
         }
 

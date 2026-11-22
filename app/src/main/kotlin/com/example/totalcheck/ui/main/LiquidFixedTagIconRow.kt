@@ -65,12 +65,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -127,7 +125,6 @@ internal fun ColumnScope.TagPoolEditorSection(
     onTextInputFocusChanged: (Boolean) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
     val sanitizedName = TagCatalog.sanitizeTagName(newTagName)
     val canCreate = sanitizedName.isNotEmpty()
     val scopeKey = scope.name.lowercase()
@@ -262,10 +259,7 @@ internal fun ColumnScope.TagPoolEditorSection(
     LiquidFixedTagIconRow(
         scope = scope,
         selectedKey = selectedIconKey,
-        onSelectKey = { key ->
-            onSelectIconKey(key)
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        },
+        onSelectKey = onSelectIconKey,
         modifier = Modifier.fillMaxWidth()
     )
 
@@ -335,7 +329,6 @@ private fun TagPoolChipFlowGrid(
     onDeleteTag: (TagDefinition) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
     val spacing = if (compact) 6.dp else 8.dp
 
     FlowRow(
@@ -392,10 +385,8 @@ private fun TagPoolChipFlowGrid(
                     )
                     Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
                     TactileIconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onDeleteTag(tagDef)
-                        },
+                        onClick = { onDeleteTag(tagDef) },
+                        clickHaptic = TactileClickFeedback.DestructiveConfirm,
                         modifier = Modifier
                             .size(if (compact) 20.dp else 22.dp)
                             .testTag(deleteTestTag),
@@ -432,7 +423,6 @@ internal fun LiquidFixedTagIconRow(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isReducedMotion = LocalReducedMotion.current
-    val haptic = LocalHapticFeedback.current
 
     val primaryOptions = remember { TagCatalog.PRESET_ICONS.take(PRIMARY_TAG_ICON_COUNT) }
     val extraOptions = remember { TagCatalog.PRESET_ICONS.drop(PRIMARY_TAG_ICON_COUNT) }
@@ -563,7 +553,6 @@ internal fun LiquidFixedTagIconRow(
                     onSelectKey(key)
                 },
                 onToggleMorePopup = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     isMorePopupOpen = !isMorePopupOpen
                 },
                 onSelectMoreIcon = { key ->
@@ -681,6 +670,11 @@ private fun LiquidFixedIconTrackRow(
                                     sinkScale = 1f,
                                     sinkTranslationY = 0.dp,
                                     maxDeepenAlpha = 0.08f,
+                                    clickHaptic = if (isSelected) {
+                                        TactileClickFeedback.None
+                                    } else {
+                                        TactileClickFeedback.LightClick
+                                    },
                                     onClick = { onSelectPrimary(option.key) }
                                 )
                                 .testTag("settings_tag_icon_${scopeKey}_${option.key}")
@@ -772,7 +766,6 @@ private fun MoreTagIconsPopup(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
     val isReducedMotion = LocalReducedMotion.current
     val currentOnExitFinished by rememberUpdatedState(onExitFinished)
 
@@ -910,10 +903,12 @@ private fun MoreTagIconsPopup(
                                             enabled = visible,
                                             shape = RoundedCornerShape(10.dp),
                                             role = Role.RadioButton,
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSelectKey(option.key)
-                                            }
+                                            clickHaptic = if (isSelected) {
+                                                TactileClickFeedback.None
+                                            } else {
+                                                TactileClickFeedback.LightClick
+                                            },
+                                            onClick = { onSelectKey(option.key) }
                                         )
                                         .testTag("settings_tag_more_icon_${scopeKey}_${option.key}"),
                                     shape = RoundedCornerShape(10.dp),

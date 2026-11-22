@@ -105,7 +105,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -120,7 +119,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -214,7 +212,6 @@ fun CapsuleProgressModule(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
     val tactileHaptics = rememberTactileHaptics()
     val viewConfig = LocalViewConfiguration.current
     val scope = rememberCoroutineScope()
@@ -740,6 +737,7 @@ fun CapsuleProgressModule(
                             onLongClick = onLongClickFilter,
                             onLongClickLabel = filterLongClickLabel,
                             longPressTimeoutMs = 350L,
+                            clickHaptic = TactileClickFeedback.ToggleConfirm,
                             onPressChanged = { pressed -> isChildActionButtonPressed = pressed },
                             modifier = Modifier
                                 .size(40.dp)
@@ -978,6 +976,11 @@ fun CapsuleProgressModule(
                         enabled = morphButtonEnabled,
                         shape = morphShape,
                         role = androidx.compose.ui.semantics.Role.Button,
+                        clickHaptic = if (isCloseRole) {
+                            TactileClickFeedback.LightClick
+                        } else {
+                            TactileClickFeedback.ToggleConfirm
+                        },
                         onPressChanged = { pressed ->
                             if (!currentIsSettingsPanelActive) {
                                 isChildActionButtonPressed = pressed
@@ -1154,7 +1157,7 @@ fun CapsuleCheckItemRow(
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val density = LocalDensity.current
     val keyboardFocusController = LocalKeyboardFocusVisible.current
     val scope = rememberCoroutineScope()
@@ -1316,7 +1319,7 @@ fun CapsuleCheckItemRow(
         if (!isDeleting) {
             isDeleting = true
             isPressed = false
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            tactileHaptics.performHoldChargeComplete()
             if (isReducedMotion) {
                 currentOnDelete()
             } else {
@@ -1608,16 +1611,34 @@ fun CapsuleCheckItemRow(
                                 return@launch
                             }
                             holdEngaged = true
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             val startVal = holdRingProgress.value.coerceIn(0f, 1f)
                             val baseFillMs = currentHoldDeleteFillDurationMsProvider().coerceIn(450, 1200)
                             val fillDurationMs = ((1f - startVal) * baseFillMs.toFloat())
                                 .roundToInt()
                                 .coerceAtLeast(1)
-                            holdRingProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = fillDurationMs, easing = LinearEasing)
-                            )
+                            if (isReducedMotion) {
+                                tactileHaptics.performHoldChargePulse(0.45f)
+                                holdRingProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = fillDurationMs, easing = LinearEasing)
+                                )
+                            } else {
+                                coroutineScope {
+                                    val pulseJob = launch {
+                                        while (isActive && !cancelledOrLeft && !isDeleting) {
+                                            val p = holdRingProgress.value.coerceIn(0f, 1f)
+                                            tactileHaptics.performHoldChargePulse(p)
+                                            val intervalMs = lerp(78f, 36f, p).toLong().coerceAtLeast(32L)
+                                            delay(intervalMs)
+                                        }
+                                    }
+                                    holdRingProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = fillDurationMs, easing = LinearEasing)
+                                    )
+                                    pulseJob.cancel()
+                                }
+                            }
                             if (
                                 !cancelledOrLeft &&
                                 !isDeleting &&
@@ -1909,7 +1930,7 @@ fun CapsuleCheckItemRow(
                                 .testTag("item_reminder_badge_${item.id}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isSpecificDateBadge) {
+                            if (isSpecificDateBadge && specificDateEpochDay != null) {
                                 val dateLabel = ReminderFormatter.formatDateTabLabel(specificDateEpochDay)
                                 val timeLabel = ReminderFormatter.formatTime(
                                     activeItemReminder.hour,
@@ -2335,8 +2356,8 @@ fun CapsuleCheckItemRow(
                                                     if (!didSwipeFlip && !currentIsEditing && !isDeleting) {
                                                         didLongPress = true
                                                         isBellPressed = false
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                         if (startedOnTagsFace) {
+                                                            tactileHaptics.performHoldChargeComplete()
                                                             currentOnLongClickItemTags()
                                                         } else {
                                                             currentOnQuickItemReminder15m()
@@ -2370,7 +2391,7 @@ fun CapsuleCheckItemRow(
                                                             longPressJob?.cancel()
                                                             isBellPressed = false
                                                             isShowingTagsFace = !currentIsShowingTagsFace
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            tactileHaptics.performUiToggle()
                                                         }
                                                     } else if (!didSwipeFlip && abs(dy) > touchSlop && abs(dy) > abs(dx)) {
                                                         // 讓垂直捲動順暢接手
@@ -2392,10 +2413,11 @@ fun CapsuleCheckItemRow(
                                                                 change.consume()
                                                                 when {
                                                                     currentIsShowingTagsFace -> {
-                                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                        tactileHaptics.performUiClick()
                                                                         currentOnEditTags()
                                                                     }
                                                                     !currentVisualChecked -> {
+                                                                        tactileHaptics.performUiClick()
                                                                         currentOnOpenReminder()
                                                                     }
                                                                     else -> {

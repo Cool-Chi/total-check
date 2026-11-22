@@ -2,9 +2,11 @@ package com.example.totalcheck.ui.main
 
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.parser.AppBackupPreferences
 import com.example.totalcheck.data.parser.ChecklistTextParser
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import org.junit.Assert.assertEquals
@@ -243,5 +245,41 @@ class MainScreenViewModelTest {
         )
         assertEquals(christmas.toEpochDay(), specificDateSpec.targetDateEpochDay)
         assertEquals(ReminderEntity.KIND_AUTO_RESTORE, specificDateSpec.scheduleKind)
+    }
+
+    @Test
+    fun hapticSettings_gatesGroupsByMasterAndPreservesSubFlags() {
+        val defaults = HapticSettings()
+        assertTrue(defaults.masterEnabled)
+        assertTrue(defaults.effectiveUiClicks)
+        assertTrue(defaults.effectiveListAndDrag)
+        assertTrue(defaults.effectiveHoldAndWheel)
+
+        val partial = HapticSettings(
+            masterEnabled = true,
+            uiClicksEnabled = true,
+            listAndDragEnabled = false,
+            holdAndWheelEnabled = true
+        )
+        assertTrue(partial.effectiveUiClicks)
+        assertFalse(partial.effectiveListAndDrag)
+        assertTrue(partial.effectiveHoldAndWheel)
+
+        // Turning master OFF disables all effective groups while preserving sub-flag selections
+        val masterOff = partial.copy(masterEnabled = false)
+        assertFalse(masterOff.effectiveUiClicks)
+        assertFalse(masterOff.effectiveListAndDrag)
+        assertFalse(masterOff.effectiveHoldAndWheel)
+        assertTrue(masterOff.uiClicksEnabled)
+        assertFalse(masterOff.listAndDragEnabled)
+        assertTrue(masterOff.holdAndWheelEnabled)
+
+        // Backward-compatible default haptics on AppBackupPreferences
+        val legacyPrefs = AppBackupPreferences(
+            isDarkMode = true,
+            useDynamicColor = false,
+            appLanguage = AppLanguage.SYSTEM
+        )
+        assertEquals(HapticSettings(), legacyPrefs.haptics)
     }
 }

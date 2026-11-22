@@ -54,14 +54,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -194,7 +192,7 @@ private fun QuickInputBar(
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val viewConfig = LocalViewConfiguration.current
@@ -238,7 +236,7 @@ private fun QuickInputBar(
     val enterPlaceholderEditMode = remember {
         {
             if (currentCanSubmit && currentActiveChecklistId != null && !currentIsEditingPlaceholder) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                tactileHaptics.performHoldChargeComplete()
                 val initial = currentCustomPlaceholder
                 placeholderDraft = TextFieldValue(
                     text = initial,
@@ -263,7 +261,7 @@ private fun QuickInputBar(
         isEditingPlaceholder = false
         keyboardController?.hide()
         focusManager.clearFocus()
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        tactileHaptics.performUiToggle()
         onSaveCustomPlaceholder(clean)
     }
 
@@ -664,7 +662,6 @@ private fun QuickInputBar(
                                             if (singleLine.isEmpty()) {
                                                 onClipboardEmpty()
                                             } else {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onValueChange(singleLine)
                                             }
                                         },

@@ -17,7 +17,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.data.preferences.AppLanguageManager
+import com.example.totalcheck.ui.main.LocalHapticSettings
+import com.example.totalcheck.ui.main.LocalTactileHaptics
 import com.example.totalcheck.ui.main.MainViewModel
+import com.example.totalcheck.ui.main.TactileHaptics
 import com.example.totalcheck.ui.main.TotalCheckScreen
 import com.example.totalcheck.ui.theme.RadialThemeTransitionContainer
 import com.example.totalcheck.ui.theme.TotalCheckTheme
@@ -37,15 +40,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeConfig by mainViewModel.themeConfig.collectAsStateWithLifecycle()
             val appLanguage by mainViewModel.appLanguage.collectAsStateWithLifecycle()
+            val hapticSettings by mainViewModel.hapticSettings.collectAsStateWithLifecycle()
             val currentTheme = themeConfig ?: return@setContent
 
             val localizedContext = remember(this, appLanguage) {
                 AppLanguageManager.createLocalizedActivityContext(this, appLanguage)
             }
+            val tactileHaptics = remember(this) { TactileHaptics(this) }
+            tactileHaptics.settings = hapticSettings
 
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
-                LocalConfiguration provides localizedContext.resources.configuration
+                LocalConfiguration provides localizedContext.resources.configuration,
+                LocalHapticSettings provides hapticSettings,
+                LocalTactileHaptics provides tactileHaptics
             ) {
                 TotalCheckTheme(
                     darkTheme = currentTheme.isDarkMode,

@@ -384,6 +384,11 @@ private fun LiquidTabContentRow(
                                 sinkScale = 1f,
                                 sinkTranslationY = 0.dp,
                                 maxDeepenAlpha = 0.08f,
+                                clickHaptic = if (useTabSemantics && isSelected) {
+                                    TactileClickFeedback.None
+                                } else {
+                                    TactileClickFeedback.LightClick
+                                },
                                 onClick = { onSelect(index) }
                             )
                     } else {

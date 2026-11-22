@@ -24,11 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +49,7 @@ internal fun TopAppHeaderBar(
     onCancelPreCaptureTheme: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
+    val tactileHaptics = rememberTactileHaptics()
     val isReducedMotion = LocalReducedMotion.current
     var settingsButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var themeButtonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -77,7 +75,6 @@ internal fun TopAppHeaderBar(
         ) {
             TactileIconButton(
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     val origin = settingsButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
                         ?: Offset.Unspecified
                     onOpenGlobalSettings(origin)
@@ -127,7 +124,7 @@ internal fun TopAppHeaderBar(
                     if (useDynamicColor) R.string.cd_disable_dynamic_color else R.string.cd_enable_dynamic_color
                 ),
                 onLongClickWithLocalOffset = { localPos ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tactileHaptics.performHoldChargeComplete()
                     val coords = themeButtonCoords?.takeIf { it.isAttached }
                     val origin = when {
                         coords != null && localPos.isSpecified -> coords.localToRoot(localPos)
@@ -136,6 +133,7 @@ internal fun TopAppHeaderBar(
                     }
                     onToggleDynamicColor(origin)
                 },
+                clickHaptic = TactileClickFeedback.ToggleConfirm,
                 modifier = Modifier
                     .size(40.dp)
                     .testTag("theme_toggle_button")

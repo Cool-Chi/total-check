@@ -31,9 +31,22 @@ data class WidgetPreferences(
     val showUncheckedOnly: Boolean = false
 )
 
+@androidx.compose.runtime.Immutable
+data class HapticSettings(
+    val masterEnabled: Boolean = true,
+    val uiClicksEnabled: Boolean = true,
+    val listAndDragEnabled: Boolean = true,
+    val holdAndWheelEnabled: Boolean = true
+) {
+    val effectiveUiClicks: Boolean get() = masterEnabled && uiClicksEnabled
+    val effectiveListAndDrag: Boolean get() = masterEnabled && listAndDragEnabled
+    val effectiveHoldAndWheel: Boolean get() = masterEnabled && holdAndWheelEnabled
+}
+
 data class AppPreferencesSnapshot(
     val themeConfig: ThemeConfig,
     val appLanguage: AppLanguage,
+    val hapticSettings: HapticSettings = HapticSettings(),
     val globalTags: List<TagDefinition>,
     val checklistTagPools: Map<Long, List<TagDefinition>>,
     val checklistDisplayConfigs: Map<Long, ChecklistDisplayConfig>
@@ -62,6 +75,16 @@ class UserPreferencesRepository(context: Context) {
         } else {
             AppLanguageManager.readCachedLanguage(appContext)
         }
+    }
+
+    /** 觸覺震動分組偏好（總開關＋介面點擊／列表與拖曳／長按蓄力與滾輪，預設全開） */
+    val hapticSettings: Flow<HapticSettings> = dataStore.data.map { prefs ->
+        HapticSettings(
+            masterEnabled = prefs[KEY_HAPTICS_MASTER_ENABLED] ?: true,
+            uiClicksEnabled = prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] ?: true,
+            listAndDragEnabled = prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] ?: true,
+            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true
+        )
     }
 
     /** 全域標籤池（跨清單共用，預設內建實心五角星「重要」標籤） */
@@ -357,6 +380,30 @@ class UserPreferencesRepository(context: Context) {
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
+    suspend fun setHapticsMasterEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_MASTER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setHapticsUiClicksEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setHapticsListAndDragEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setHapticsHoldAndWheelEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = enabled
+        }
+    }
+
     suspend fun readAllPreferencesSnapshot(): AppPreferencesSnapshot {
         val prefs = dataStore.data.first()
         val theme = ThemeConfig(
@@ -365,6 +412,12 @@ class UserPreferencesRepository(context: Context) {
         )
         val language = prefs[KEY_APP_LANGUAGE]?.let { AppLanguage.fromStorageCode(it) }
             ?: AppLanguageManager.readCachedLanguage(appContext)
+        val haptics = HapticSettings(
+            masterEnabled = prefs[KEY_HAPTICS_MASTER_ENABLED] ?: true,
+            uiClicksEnabled = prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] ?: true,
+            listAndDragEnabled = prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] ?: true,
+            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true
+        )
         val globalTags = TagCatalog.deserializeTagPool(
             rawJson = prefs[KEY_TAG_POOL_JSON],
             scope = TagScope.GLOBAL,
@@ -375,6 +428,7 @@ class UserPreferencesRepository(context: Context) {
         return AppPreferencesSnapshot(
             themeConfig = theme,
             appLanguage = language,
+            hapticSettings = haptics,
             globalTags = globalTags,
             checklistTagPools = checklistTags,
             checklistDisplayConfigs = displayConfigs
@@ -447,6 +501,10 @@ class UserPreferencesRepository(context: Context) {
             prefs[KEY_IS_DARK_MODE] = backupPrefs.isDarkMode
             prefs[KEY_USE_DYNAMIC_COLOR] = backupPrefs.useDynamicColor
             prefs[KEY_APP_LANGUAGE] = backupPrefs.appLanguage.storageCode
+            prefs[KEY_HAPTICS_MASTER_ENABLED] = backupPrefs.haptics.masterEnabled
+            prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
+            prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = backupPrefs.haptics.listAndDragEnabled
+            prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.haptics.holdAndWheelEnabled
         }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
@@ -493,6 +551,10 @@ class UserPreferencesRepository(context: Context) {
         val KEY_IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
+        val KEY_HAPTICS_MASTER_ENABLED = booleanPreferencesKey("haptics_master_enabled")
+        val KEY_HAPTICS_UI_CLICKS_ENABLED = booleanPreferencesKey("haptics_ui_clicks_enabled")
+        val KEY_HAPTICS_LIST_AND_DRAG_ENABLED = booleanPreferencesKey("haptics_list_and_drag_enabled")
+        val KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED = booleanPreferencesKey("haptics_hold_and_wheel_enabled")
         val KEY_TAG_POOL_JSON = stringPreferencesKey("tag_pool_json")
         val KEY_CHECKLIST_TAG_POOLS_JSON = stringPreferencesKey("checklist_tag_pools_json")
         val KEY_CHECKLIST_DISPLAY_CONFIGS_JSON = stringPreferencesKey("checklist_display_configs_json")
