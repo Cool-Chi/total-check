@@ -379,7 +379,23 @@ fun TotalCheckScreen(
 
     var isTabInlineRenameActive by remember { mutableStateOf(false) }
     var openSettingsChecklistIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val isHeaderOrCardInputActive = isTabInlineRenameActive || openSettingsChecklistIds.isNotEmpty()
+    var settingsFocusedInputCount by remember { mutableIntStateOf(0) }
+    var isSettingsImeOpen by remember { mutableStateOf(false) }
+
+    val activeChecklistIdForQuickBar = selectedChecklistId ?: checklists.firstOrNull()?.id
+    val activeChecklistIndexForQuickBar = remember(checklists, activeChecklistIdForQuickBar) {
+        if (activeChecklistIdForQuickBar == null) {
+            -1
+        } else {
+            checklists.indexOfFirst { it.id == activeChecklistIdForQuickBar }
+        }
+    }
+    val isActiveChecklistSettingsOpen = activeChecklistIdForQuickBar != null &&
+        activeChecklistIdForQuickBar in openSettingsChecklistIds
+    val isSettingsTextInputFocused = settingsFocusedInputCount > 0
+    val isSettingsEditingText = isActiveChecklistSettingsOpen && (isSettingsTextInputFocused || isSettingsImeOpen)
+    // 嚴守 [INV-01]：頁籤改名或目前作用中清單設定面板展開期間，主資訊卡維持凍結不塌縮
+    val isHeaderOrCardInputActive = isTabInlineRenameActive || isActiveChecklistSettingsOpen
 
     val imeInsets = WindowInsets.ime
     val navBarInsets = WindowInsets.navigationBars
@@ -388,8 +404,64 @@ fun TotalCheckScreen(
     val isModalPresent = isModalOpen || modalContent != null || isGlobalSettingsOpen || isGlobalSettingsMounted
     val shouldFreezeMainIme = isModalPresent || suppressMainImeUntilClosed || isHeaderOrCardInputActive
     val shouldFreezeMainImeState = rememberUpdatedState(shouldFreezeMainIme)
+    val shouldFreezeQuickBarIme = isModalPresent || suppressMainImeUntilClosed || isTabInlineRenameActive || isSettingsEditingText
+    val shouldFreezeQuickBarImeState = rememberUpdatedState(shouldFreezeQuickBarIme)
     val isModalPresentState = rememberUpdatedState(isModalPresent)
-    val isHeaderOrCardInputActiveState = rememberUpdatedState(isHeaderOrCardInputActive)
+    val isTabInlineRenameActiveState = rememberUpdatedState(isTabInlineRenameActive)
+    val isSettingsTextInputFocusedState = rememberUpdatedState(isSettingsTextInputFocused)
+    val isSettingsImeOpenState = rememberUpdatedState(isSettingsImeOpen)
+
+    val onSettingsTextInputFocusChangedStable = remember<(Boolean) -> Unit> {
+        { focused ->
+            settingsFocusedInputCount = if (focused) {
+                settingsFocusedInputCount + 1
+            } else {
+                (settingsFocusedInputCount - 1).coerceAtLeast(0)
+            }
+        }
+    }
+
+    // 切換作用中清單時主動清除前頁設定面板殘留之文字焦點，確保跨頁絕不互卡
+    LaunchedEffect(activeChecklistIdForQuickBar) {
+        if (settingsFocusedInputCount > 0) {
+            softwareKeyboardController?.hide()
+            focusManager.clearFocus()
+        }
+        isSettingsImeOpen = false
+    }
+
+    // 設定面板文字編輯專屬 IME 監聽：軟鍵盤收合歸零時立即清除焦點並恢復底部快速輸入列
+    LaunchedEffect(isActiveChecklistSettingsOpen, density) {
+        if (!isActiveChecklistSettingsOpen) {
+            isSettingsImeOpen = false
+            return@LaunchedEffect
+        }
+        var seenImeOpenForSettings = false
+        val openThresholdPx = with(density) { 40.dp.toPx() }
+        val closeThresholdPx = with(density) { 4.dp.toPx() }
+        snapshotFlow {
+            val imeBottom = imeInsets.getBottom(density).toFloat()
+            val navBottom = navBarInsets.getBottom(density).toFloat()
+            val imeExtra = (imeBottom - navBottom).coerceAtLeast(0f)
+            Triple(imeExtra, isImeVisibleState.value, isSettingsTextInputFocusedState.value)
+        }.collect { (imeExtra, imeVisible, settingsFocused) ->
+            if (isModalPresentState.value) {
+                seenImeOpenForSettings = false
+                isSettingsImeOpen = false
+                return@collect
+            }
+            if (settingsFocused && imeExtra > openThresholdPx && imeVisible) {
+                seenImeOpenForSettings = true
+                isSettingsImeOpen = true
+            } else if (seenImeOpenForSettings && imeExtra <= closeThresholdPx && !imeVisible) {
+                seenImeOpenForSettings = false
+                isSettingsImeOpen = false
+                if (isSettingsTextInputFocusedState.value) {
+                    focusManager.clearFocus()
+                }
+            }
+        }
+    }
 
     // 彈窗完全關閉或編輯封存離場後：待軟鍵盤收合完成或最多 320ms 即自動解除主畫面 IME 凍結，確保背景零跳動且永不卡死
     LaunchedEffect(isModalPresent, suppressMainImeUntilClosed) {
@@ -445,7 +517,13 @@ fun TotalCheckScreen(
             val imeExtra = (imeBottom - navBottom).coerceAtLeast(0f)
             imeExtra to isImeVisibleState.value
         }.collect { (imeExtra, imeVisible) ->
-            if (isModalPresentState.value || editingItemId != null || isHeaderOrCardInputActiveState.value) {
+            if (
+                isModalPresentState.value ||
+                editingItemId != null ||
+                isTabInlineRenameActiveState.value ||
+                isSettingsTextInputFocusedState.value ||
+                isSettingsImeOpenState.value
+            ) {
                 wasQuickInputImeOpen = false
                 return@collect
             }
@@ -554,7 +632,8 @@ fun TotalCheckScreen(
         }
     }
 
-    val shouldHideQuickInput = editingItemId != null || isHeaderOrCardInputActive
+    // 底部快速輸入列僅於單項行內編輯、頁籤改名，或設定面板文字編輯期間隱藏；鍵盤收合即立即重新彈出
+    val shouldHideQuickInput = editingItemId != null || isTabInlineRenameActive || isSettingsEditingText
     val quickInputHideAnim = remember { Animatable(if (shouldHideQuickInput) 1f else 0f) }
     LaunchedEffect(shouldHideQuickInput, isReducedMotionGlobal) {
         val target = if (shouldHideQuickInput) 1f else 0f
@@ -575,11 +654,11 @@ fun TotalCheckScreen(
         density,
         quickBarBodyHeightHolder,
         quickInputHideAnim,
-        shouldFreezeMainImeState
+        shouldFreezeQuickBarImeState
     ) {
         {
             val navPx = navBarInsets.getBottom(density).toFloat()
-            val imePx = if (shouldFreezeMainImeState.value) {
+            val imePx = if (shouldFreezeQuickBarImeState.value) {
                 0f
             } else {
                 imeInsets.getBottom(density).toFloat()
@@ -867,6 +946,11 @@ fun TotalCheckScreen(
 
                             val checklistIdsKey = checklists.map { it.id }
                             LaunchedEffect(checklistIdsKey) {
+                                val validIds = checklistIdsKey.toHashSet()
+                                if (openSettingsChecklistIds.any { it !in validIds }) {
+                                    openSettingsChecklistIds = openSettingsChecklistIds
+                                        .filterTo(mutableSetOf()) { it in validIds }
+                                }
                                 val currentActiveId = activeChecklistIdState.value
                                 if (currentActiveId == null) {
                                     val firstId = checklistIdsKey.firstOrNull()
@@ -1127,6 +1211,7 @@ fun TotalCheckScreen(
                                                 onOpenModal = onOpenModalStable,
                                                 onReminderLongPress = triggerReminderLongPress,
                                                 onSettingsPanelOpenChanged = onSettingsPanelOpenChangedPage,
+                                                onSettingsTextInputFocusChanged = onSettingsTextInputFocusChangedStable,
                                                 onExportChecklistJsonFile = onExportChecklistJsonFileStable
                                             )
                                         }
@@ -1192,12 +1277,12 @@ fun TotalCheckScreen(
                     }
                 }
 
-                    val activeChecklistIdForQuickBar = selectedChecklistId ?: checklists.firstOrNull()?.id
                     val activeQuickInputPlaceholder = activeChecklistIdForQuickBar
                         ?.let { checklistDisplayConfigs[it]?.quickInputPlaceholder }
                         .orEmpty()
                     QuickInputBarHost(
                         activeChecklistId = activeChecklistIdForQuickBar,
+                        activeChecklistIndex = activeChecklistIndexForQuickBar,
                         customPlaceholder = activeQuickInputPlaceholder,
                         inputTextState = inputTextState,
                         onValueChange = {
@@ -1234,7 +1319,7 @@ fun TotalCheckScreen(
                         },
                         imeInsets = imeInsets,
                         navBarInsets = navBarInsets,
-                        shouldFreezeImeProvider = { shouldFreezeMainImeState.value },
+                        shouldFreezeImeProvider = { shouldFreezeQuickBarImeState.value },
                         hideProgressProvider = { quickInputHideAnim.value },
                         onBodyHeightChanged = { quickBarBodyHeightHolder.value = it },
                         onInputFocused = { suppressMainImeUntilClosed = false },
@@ -1587,6 +1672,7 @@ private fun ChecklistPageContent(
     onOpenModal: (ChecklistModalContent, FocusRequester?) -> Unit,
     onReminderLongPress: (Long, Long?, Boolean) -> Unit,
     onSettingsPanelOpenChanged: (Boolean) -> Unit,
+    onSettingsTextInputFocusChanged: (Boolean) -> Unit,
     onExportChecklistJsonFile: (Long) -> Unit
 ) {
     val items = stableItems.items
@@ -2247,6 +2333,7 @@ private fun ChecklistPageContent(
                     )
                 },
                 onSettingsPanelOpenChanged = onSettingsPanelOpenChanged,
+                onSettingsTextInputFocusChanged = onSettingsTextInputFocusChanged,
                 reminderButtonFocusRequester = reminderButtonFocusRequester,
                 renameButtonFocusRequester = renameButtonFocusRequester,
                 deleteButtonFocusRequester = deleteButtonFocusRequester,

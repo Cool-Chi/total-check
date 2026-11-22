@@ -40,6 +40,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +48,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -79,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.ui.theme.LocalReducedMotion
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -130,6 +133,7 @@ private object NoOpTextToolbar : TextToolbar {
 @Composable
 internal fun QuickInputBarHost(
     activeChecklistId: Long?,
+    activeChecklistIndex: Int = -1,
     customPlaceholder: String,
     inputTextState: MutableState<String>,
     onValueChange: (String) -> Unit,
@@ -148,6 +152,7 @@ internal fun QuickInputBarHost(
 ) {
     QuickInputBar(
         activeChecklistId = activeChecklistId,
+        activeChecklistIndex = activeChecklistIndex,
         customPlaceholder = customPlaceholder,
         value = inputTextState.value,
         onValueChange = onValueChange,
@@ -169,6 +174,7 @@ internal fun QuickInputBarHost(
 @Composable
 private fun QuickInputBar(
     activeChecklistId: Long?,
+    activeChecklistIndex: Int,
     customPlaceholder: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -268,58 +274,104 @@ private fun QuickInputBar(
     val defaultPlaceholder = stringResource(R.string.quick_add_placeholder)
     val resolvedPlaceholder = customPlaceholder.trim().ifEmpty { defaultPlaceholder }
     var displayedPlaceholder by remember { mutableStateOf(resolvedPlaceholder) }
+    var lastTrackedChecklistId by remember { mutableStateOf(activeChecklistId) }
+    var lastTrackedChecklistIndex by remember { mutableIntStateOf(activeChecklistIndex) }
     val placeholderAlphaAnim = remember { Animatable(1f) }
+    val placeholderOffsetXAnim = remember { Animatable(0f) }
+    val placeholderOffsetYAnim = remember { Animatable(0f) }
+    val slideDistanceXPx = with(density) { 22.dp.toPx() }
+    val slideDistanceYPx = with(density) { 14.dp.toPx() }
 
-    // 切換清單或同清單更新提示文字時，僅於新舊文字不同才觸發「160ms 淡出 → 換字 → 160ms 浮現」（總長 320ms）
-    LaunchedEffect(resolvedPlaceholder, isReducedMotion) {
+    // 方向性提示文字轉場（總長 320ms = 160ms 滑出淡出 + 160ms 滑入浮現，精準對齊頂部清單切換）：
+    // - 向右切換清單 (+1)：左右滑入滑出（舊文字向左滑出、新文字自右側滑入）
+    // - 向左切換清單 (-1)：上下滑入滑出（舊文字向下滑出、新文字自上方滑入）
+    // - 同清單更新 (0)：原地柔順淡出浮現
+    // - 新舊文字相同：保持靜止、不觸發動畫
+    LaunchedEffect(activeChecklistId, activeChecklistIndex, resolvedPlaceholder, isReducedMotion) {
+        val prevChecklistId = lastTrackedChecklistId
+        val prevChecklistIndex = lastTrackedChecklistIndex
+        val switchDirection = when {
+            prevChecklistId == null || activeChecklistId == null -> 0
+            prevChecklistId == activeChecklistId -> 0
+            prevChecklistIndex >= 0 && activeChecklistIndex > prevChecklistIndex -> 1
+            prevChecklistIndex >= 0 && activeChecklistIndex < prevChecklistIndex -> -1
+            else -> 0
+        }
+        lastTrackedChecklistId = activeChecklistId
+        lastTrackedChecklistIndex = activeChecklistIndex
+
         if (resolvedPlaceholder == displayedPlaceholder) {
-            if (placeholderAlphaAnim.value != 1f) {
+            val needsRecover = placeholderAlphaAnim.value != 1f ||
+                placeholderOffsetXAnim.value != 0f ||
+                placeholderOffsetYAnim.value != 0f
+            if (needsRecover) {
                 if (isReducedMotion) {
                     placeholderAlphaAnim.snapTo(1f)
+                    placeholderOffsetXAnim.snapTo(0f)
+                    placeholderOffsetYAnim.snapTo(0f)
                 } else {
                     val remainingFadeInMs = (
                         (1f - placeholderAlphaAnim.value).coerceIn(0f, 1f) *
                             PLACEHOLDER_FADE_HALF_DURATION_MS
                         ).roundToInt().coerceAtLeast(1)
-                    placeholderAlphaAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = remainingFadeInMs,
-                            easing = FastOutSlowInEasing
-                        )
+                    val recoverSpec = tween<Float>(
+                        durationMillis = remainingFadeInMs,
+                        easing = FastOutSlowInEasing
                     )
+                    coroutineScope {
+                        launch { placeholderAlphaAnim.animateTo(1f, recoverSpec) }
+                        launch { placeholderOffsetXAnim.animateTo(0f, recoverSpec) }
+                        launch { placeholderOffsetYAnim.animateTo(0f, recoverSpec) }
+                    }
                 }
             }
             return@LaunchedEffect
         }
+
         if (isReducedMotion) {
             displayedPlaceholder = resolvedPlaceholder
             placeholderAlphaAnim.snapTo(1f)
+            placeholderOffsetXAnim.snapTo(0f)
+            placeholderOffsetYAnim.snapTo(0f)
             return@LaunchedEffect
         }
+
+        val exitTargetX = if (switchDirection > 0) -slideDistanceXPx else 0f
+        val exitTargetY = if (switchDirection < 0) slideDistanceYPx else 0f
+        val enterStartX = if (switchDirection > 0) slideDistanceXPx else 0f
+        val enterStartY = if (switchDirection < 0) -slideDistanceYPx else 0f
+
         val currentAlpha = placeholderAlphaAnim.value.coerceIn(0f, 1f)
         if (currentAlpha > 0.001f) {
-            val fadeOutMs = (currentAlpha * PLACEHOLDER_FADE_HALF_DURATION_MS)
+            val exitDurationMs = (currentAlpha * PLACEHOLDER_FADE_HALF_DURATION_MS)
                 .roundToInt()
                 .coerceAtLeast(1)
-            placeholderAlphaAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(
-                    durationMillis = fadeOutMs,
-                    easing = FastOutSlowInEasing
-                )
+            val exitSpec = tween<Float>(
+                durationMillis = exitDurationMs,
+                easing = FastOutSlowInEasing
             )
+            coroutineScope {
+                launch { placeholderAlphaAnim.animateTo(0f, exitSpec) }
+                launch { placeholderOffsetXAnim.animateTo(exitTargetX, exitSpec) }
+                launch { placeholderOffsetYAnim.animateTo(exitTargetY, exitSpec) }
+            }
         } else {
             placeholderAlphaAnim.snapTo(0f)
         }
+
         displayedPlaceholder = resolvedPlaceholder
-        placeholderAlphaAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = PLACEHOLDER_FADE_HALF_DURATION_MS,
-                easing = FastOutSlowInEasing
-            )
+        placeholderOffsetXAnim.snapTo(enterStartX)
+        placeholderOffsetYAnim.snapTo(enterStartY)
+
+        val enterSpec = tween<Float>(
+            durationMillis = PLACEHOLDER_FADE_HALF_DURATION_MS,
+            easing = FastOutSlowInEasing
         )
+        coroutineScope {
+            launch { placeholderAlphaAnim.animateTo(1f, enterSpec) }
+            launch { placeholderOffsetXAnim.animateTo(0f, enterSpec) }
+            launch { placeholderOffsetYAnim.animateTo(0f, enterSpec) }
+        }
     }
 
     val editPlaceholderA11yLabel = stringResource(R.string.cd_edit_quick_input_placeholder)
@@ -583,14 +635,22 @@ private fun QuickInputBar(
                                         }
                                         .testTag("quick_input_text_field"),
                                     placeholder = {
-                                        Text(
-                                            text = displayedPlaceholder,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.graphicsLayer {
-                                                alpha = placeholderAlphaAnim.value
-                                            }
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clipToBounds()
+                                        ) {
+                                            Text(
+                                                text = displayedPlaceholder,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.graphicsLayer {
+                                                    alpha = placeholderAlphaAnim.value
+                                                    translationX = placeholderOffsetXAnim.value
+                                                    translationY = placeholderOffsetYAnim.value
+                                                }
+                                            )
+                                        }
                                     },
                                 trailingIcon = {
                                     TactileIconButton(

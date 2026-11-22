@@ -38,10 +38,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPasteGo
@@ -52,13 +54,14 @@ import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -68,6 +71,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +117,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
@@ -218,6 +223,7 @@ internal fun InfoCardSettingsPanelContent(
     displayConfig: ChecklistDisplayConfig,
     onUpdateDisplayConfig: (ChecklistDisplayConfig) -> Unit,
     onResetDisplayConfig: () -> Unit,
+    onSettingsTextInputFocusChanged: (Boolean) -> Unit = {},
     headerRevealProvider: () -> Float,
     activeCardRevealProvider: () -> Float,
     neighborCardsRevealProvider: () -> Float,
@@ -440,6 +446,7 @@ internal fun InfoCardSettingsPanelContent(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onDeleteTag = onDeleteTagFromPool,
+                        onTextInputFocusChanged = onSettingsTextInputFocusChanged,
                         cardTestTag = "settings_card_checklist_tags"
                     )
 
@@ -465,6 +472,7 @@ internal fun InfoCardSettingsPanelContent(
                         displayConfig = displayConfig,
                         onUpdateDisplayConfig = onUpdateDisplayConfig,
                         onResetDisplayConfig = onResetDisplayConfig,
+                        onTextInputFocusChanged = onSettingsTextInputFocusChanged,
                         cardTestTag = "settings_card_general"
                     )
                 }
@@ -507,7 +515,7 @@ private class LiquidDragStretchHolder {
 
 /**
  * 依據 `docs/skills/liquid-tab-indicator/SKILL.md` 建構之設定面板頂部液態指示條：
- * - 底層：4 個極簡純線條圖示（標籤 / 封存 / 匯入匯出 / 設定），各自獨立可點擊切換。
+ * - 底層：4 個極簡純線條圖示（標籤 / 封存 / 匯入匯出 / 顯示文字），各自獨立可點擊切換。
  * - 中層：非對稱前後緣快慢彈簧驅動之實心 `primary` 液態膠囊，並於手指左右拖曳卡片時朝方向跟手預拉伸。
  * - 頂層：以 `clipPath(indicatorPath)` 像素級裁切之 `onPrimary` 極簡圓點；膠囊滑過圖示時無極轉換為圓點。
  */
@@ -528,7 +536,7 @@ private fun LiquidSettingsPageIndicator(
             Icons.Outlined.LocalOffer,
             Icons.Outlined.Archive,
             Icons.Rounded.SwapVert,
-            Icons.Rounded.Tune
+            Icons.Rounded.TextFields
         )
     }
 
@@ -819,6 +827,7 @@ private fun TagScopeSettingsCard(
     onSelectIconKey: (String) -> Unit,
     onCreateTag: (cleanName: String, iconKey: String) -> Unit,
     onDeleteTag: (TagDefinition) -> Unit,
+    onTextInputFocusChanged: (Boolean) -> Unit,
     cardTestTag: String
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -851,7 +860,8 @@ private fun TagScopeSettingsCard(
                 selectedIconKey = selectedIconKey,
                 onSelectIconKey = onSelectIconKey,
                 onCreateTag = onCreateTag,
-                onDeleteTag = onDeleteTag
+                onDeleteTag = onDeleteTag,
+                onTextInputFocusChanged = onTextInputFocusChanged
             )
         }
     }
@@ -1190,6 +1200,7 @@ private fun ChecklistGeneralSettingsCard(
     displayConfig: ChecklistDisplayConfig,
     onUpdateDisplayConfig: (ChecklistDisplayConfig) -> Unit,
     onResetDisplayConfig: () -> Unit,
+    onTextInputFocusChanged: (Boolean) -> Unit,
     cardTestTag: String
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -1206,7 +1217,6 @@ private fun ChecklistGeneralSettingsCard(
     val presetChecklistTitle = stringResource(R.string.settings_preset_checklist)
     val presetTodoTitle = stringResource(R.string.settings_preset_todo)
     val presetShoppingTitle = stringResource(R.string.settings_preset_shopping)
-    val presetWatchlistTitle = stringResource(R.string.settings_preset_watchlist)
 
     val todoUnchecked = stringResource(R.string.settings_preset_todo_unchecked)
     val todoChecked = stringResource(R.string.settings_preset_todo_checked)
@@ -1220,13 +1230,7 @@ private fun ChecklistGeneralSettingsCard(
     val shoppingAllDone = stringResource(R.string.settings_preset_shopping_all_done)
     val shoppingPlaceholder = stringResource(R.string.settings_preset_shopping_placeholder)
 
-    val watchlistUnchecked = stringResource(R.string.settings_preset_watchlist_unchecked)
-    val watchlistChecked = stringResource(R.string.settings_preset_watchlist_checked)
-    val watchlistRemaining = stringResource(R.string.settings_preset_watchlist_remaining)
-    val watchlistAllDone = stringResource(R.string.settings_preset_watchlist_all_done)
-    val watchlistPlaceholder = stringResource(R.string.settings_preset_watchlist_placeholder)
-
-    val presets = remember(presetChecklistTitle, presetTodoTitle, presetShoppingTitle, presetWatchlistTitle) {
+    val presets = remember(presetChecklistTitle, presetTodoTitle, presetShoppingTitle) {
         listOf(
             DisplayPresetOption(
                 key = "checklist",
@@ -1254,22 +1258,15 @@ private fun ChecklistGeneralSettingsCard(
                     allDoneLabel = shoppingAllDone,
                     quickInputPlaceholder = shoppingPlaceholder
                 )
-            ),
-            DisplayPresetOption(
-                key = "watchlist",
-                title = presetWatchlistTitle,
-                config = ChecklistDisplayConfig(
-                    uncheckedLabel = watchlistUnchecked,
-                    checkedLabel = watchlistChecked,
-                    remainingPrefix = watchlistRemaining,
-                    allDoneLabel = watchlistAllDone,
-                    quickInputPlaceholder = watchlistPlaceholder
-                )
             )
         )
     }
 
     val normalizedConfig = remember(displayConfig) { displayConfig.normalized() }
+    val previewUnchecked = displayConfig.resolveUncheckedLabel(defaultUnchecked)
+    val previewChecked = displayConfig.resolveCheckedLabel(defaultChecked)
+    val previewRemainingPrefix = displayConfig.remainingPrefix.trim().ifEmpty { defaultRemainingPrefix }
+    val previewAllDone = displayConfig.resolveAllDoneLabel(defaultAllDone)
 
     Surface(
         modifier = Modifier
@@ -1295,7 +1292,7 @@ private fun ChecklistGeneralSettingsCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
+                        imageVector = Icons.Rounded.TextFields,
                         contentDescription = null,
                         tint = colorScheme.primary,
                         modifier = Modifier.size(15.dp)
@@ -1351,11 +1348,12 @@ private fun ChecklistGeneralSettingsCard(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                // 3 組語意範本（清點 / 待辦 / 採買），確保英文語系下字寬充裕不截斷
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     presets.forEach { preset ->
@@ -1407,7 +1405,7 @@ private fun ChecklistGeneralSettingsCard(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 2.dp),
+                                    .padding(horizontal = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -1423,79 +1421,281 @@ private fun ChecklistGeneralSettingsCard(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // 區塊 1：項目狀態窗對照區（迷你琥珀橘待備膠囊＋迷你灰隱已備膠囊即時預覽）
+                DisplayTextVisualSection(
+                    sectionTitle = stringResource(R.string.settings_section_item_status),
+                    previewContent = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = colorScheme.tertiaryContainer
+                            ) {
+                                Text(
+                                    text = previewUnchecked,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onTertiaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = colorScheme.surfaceContainerHighest
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                    Text(
+                                        text = previewChecked,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp
+                                        ),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CompactSettingsTextField(
+                            syncKey = checklistId,
+                            label = stringResource(R.string.settings_field_unchecked),
+                            value = displayConfig.uncheckedLabel,
+                            placeholder = defaultUnchecked,
+                            maxLength = ChecklistDisplayConfig.MAX_SHORT_STATUS_LEN,
+                            onValueChange = { next ->
+                                onUpdateDisplayConfig(displayConfig.copy(uncheckedLabel = next))
+                            },
+                            onTextInputFocusChanged = onTextInputFocusChanged,
+                            fieldTestTag = "settings_input_unchecked_label",
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactSettingsTextField(
+                            syncKey = checklistId,
+                            label = stringResource(R.string.settings_field_checked),
+                            value = displayConfig.checkedLabel,
+                            placeholder = defaultChecked,
+                            maxLength = ChecklistDisplayConfig.MAX_SHORT_STATUS_LEN,
+                            onValueChange = { next ->
+                                onUpdateDisplayConfig(displayConfig.copy(checkedLabel = next))
+                            },
+                            onTextInputFocusChanged = onTextInputFocusChanged,
+                            fieldTestTag = "settings_input_checked_label",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // 區塊 2：資訊卡進度摘要對照區（迷你雙色狀態摘要即時預覽）
+                DisplayTextVisualSection(
+                    sectionTitle = stringResource(R.string.settings_section_progress_summary),
+                    previewContent = {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colorScheme.surfaceContainerHighest.copy(alpha = 0.78f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "$previewRemainingPrefix 2",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.tertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "·",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp
+                                    ),
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                )
+                                Text(
+                                    text = previewAllDone,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CompactSettingsTextField(
+                            syncKey = checklistId,
+                            label = stringResource(R.string.settings_field_remaining_prefix),
+                            value = displayConfig.remainingPrefix,
+                            placeholder = defaultRemainingPrefix,
+                            maxLength = ChecklistDisplayConfig.MAX_SHORT_STATUS_LEN,
+                            onValueChange = { next ->
+                                onUpdateDisplayConfig(displayConfig.copy(remainingPrefix = next))
+                            },
+                            onTextInputFocusChanged = onTextInputFocusChanged,
+                            fieldTestTag = "settings_input_remaining_prefix",
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactSettingsTextField(
+                            syncKey = checklistId,
+                            label = stringResource(R.string.settings_field_all_done),
+                            value = displayConfig.allDoneLabel,
+                            placeholder = defaultAllDone,
+                            maxLength = ChecklistDisplayConfig.MAX_ALL_DONE_LEN,
+                            onValueChange = { next ->
+                                onUpdateDisplayConfig(displayConfig.copy(allDoneLabel = next))
+                            },
+                            onTextInputFocusChanged = onTextInputFocusChanged,
+                            fieldTestTag = "settings_input_all_done_label",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // 區塊 3：底部快速輸入列對照區（迷你輸入框＋發送圓鈕視覺示意）
+                DisplayTextVisualSection(
+                    sectionTitle = stringResource(R.string.settings_section_quick_input),
+                    previewContent = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(0.8.dp, colorScheme.outlineVariant),
+                                modifier = Modifier.size(width = 36.dp, height = 14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(18.dp)
+                                            .height(2.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = null,
+                                        tint = colorScheme.onPrimary,
+                                        modifier = Modifier.size(8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 ) {
                     CompactSettingsTextField(
                         syncKey = checklistId,
-                        label = stringResource(R.string.settings_field_unchecked),
-                        value = displayConfig.uncheckedLabel,
-                        placeholder = defaultUnchecked,
-                        maxLength = ChecklistDisplayConfig.MAX_SHORT_STATUS_LEN,
+                        label = stringResource(R.string.settings_field_quick_input_placeholder),
+                        value = displayConfig.quickInputPlaceholder,
+                        placeholder = defaultQuickPlaceholder,
+                        maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN,
                         onValueChange = { next ->
-                            onUpdateDisplayConfig(displayConfig.copy(uncheckedLabel = next))
+                            onUpdateDisplayConfig(displayConfig.copy(quickInputPlaceholder = next))
                         },
-                        fieldTestTag = "settings_input_unchecked_label",
-                        modifier = Modifier.weight(1f)
-                    )
-                    CompactSettingsTextField(
-                        syncKey = checklistId,
-                        label = stringResource(R.string.settings_field_checked),
-                        value = displayConfig.checkedLabel,
-                        placeholder = defaultChecked,
-                        maxLength = ChecklistDisplayConfig.MAX_SHORT_STATUS_LEN,
-                        onValueChange = { next ->
-                            onUpdateDisplayConfig(displayConfig.copy(checkedLabel = next))
-                        },
-                        fieldTestTag = "settings_input_checked_label",
-                        modifier = Modifier.weight(1f)
+                        onTextInputFocusChanged = onTextInputFocusChanged,
+                        fieldTestTag = "settings_input_quick_placeholder",
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CompactSettingsTextField(
-                        syncKey = checklistId,
-                        label = stringResource(R.string.settings_field_remaining_prefix),
-                        value = displayConfig.remainingPrefix,
-                        placeholder = defaultRemainingPrefix,
-                        maxLength = ChecklistDisplayConfig.MAX_SHORT_STATUS_LEN,
-                        onValueChange = { next ->
-                            onUpdateDisplayConfig(displayConfig.copy(remainingPrefix = next))
-                        },
-                        fieldTestTag = "settings_input_remaining_prefix",
-                        modifier = Modifier.weight(1f)
-                    )
-                    CompactSettingsTextField(
-                        syncKey = checklistId,
-                        label = stringResource(R.string.settings_field_all_done),
-                        value = displayConfig.allDoneLabel,
-                        placeholder = defaultAllDone,
-                        maxLength = ChecklistDisplayConfig.MAX_ALL_DONE_LEN,
-                        onValueChange = { next ->
-                            onUpdateDisplayConfig(displayConfig.copy(allDoneLabel = next))
-                        },
-                        fieldTestTag = "settings_input_all_done_label",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                CompactSettingsTextField(
-                    syncKey = checklistId,
-                    label = stringResource(R.string.settings_field_quick_input_placeholder),
-                    value = displayConfig.quickInputPlaceholder,
-                    placeholder = defaultQuickPlaceholder,
-                    maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN,
-                    onValueChange = { next ->
-                        onUpdateDisplayConfig(displayConfig.copy(quickInputPlaceholder = next))
-                    },
-                    fieldTestTag = "settings_input_quick_placeholder",
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
+        }
+    }
+}
+
+@Composable
+private fun DisplayTextVisualSection(
+    sectionTitle: String,
+    previewContent: @Composable () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.42f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 7.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = sectionTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                previewContent()
+            }
+            content()
         }
     }
 }
@@ -1508,6 +1708,7 @@ private fun CompactSettingsTextField(
     placeholder: String,
     maxLength: Int,
     onValueChange: (String) -> Unit,
+    onTextInputFocusChanged: (Boolean) -> Unit = {},
     fieldTestTag: String,
     modifier: Modifier = Modifier
 ) {
@@ -1517,6 +1718,16 @@ private fun CompactSettingsTextField(
 
     var localText by remember(syncKey) { mutableStateOf(value) }
     var isFocused by remember(syncKey) { mutableStateOf(false) }
+    val currentOnTextInputFocusChanged by rememberUpdatedState(onTextInputFocusChanged)
+
+    DisposableEffect(syncKey) {
+        onDispose {
+            if (isFocused) {
+                isFocused = false
+                currentOnTextInputFocusChanged(false)
+            }
+        }
+    }
 
     LaunchedEffect(value, isFocused) {
         if (!isFocused && localText != value) {
@@ -1595,8 +1806,12 @@ private fun CompactSettingsTextField(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { focusState ->
-                                isFocused = focusState.isFocused
-                                if (!focusState.isFocused) {
+                                val nextFocused = focusState.isFocused
+                                if (isFocused != nextFocused) {
+                                    isFocused = nextFocused
+                                    currentOnTextInputFocusChanged(nextFocused)
+                                }
+                                if (!nextFocused) {
                                     val trimmed = localText.trim()
                                     if (trimmed != localText) {
                                         localText = trimmed

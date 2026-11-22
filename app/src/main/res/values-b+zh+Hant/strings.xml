@@ -259,14 +259,13 @@
     <string name="cd_clear_text">清除文字</string>
     <string name="snackbar_quick_input_placeholder_saved">已更新輸入列提示文字</string>
 
-    <!-- Info Card Settings: General Settings Card -->
-    <string name="info_settings_card_general_title">設定</string>
+    <!-- Info Card Settings: Display Text Card -->
+    <string name="info_settings_card_general_title">顯示文字</string>
     <string name="action_reset_defaults">恢復預設</string>
     <string name="cd_reset_display_config">恢復清單預設文字</string>
     <string name="settings_preset_checklist">清點</string>
     <string name="settings_preset_todo">待辦</string>
     <string name="settings_preset_shopping">採買</string>
-    <string name="settings_preset_watchlist">觀影</string>
     <string name="settings_preset_todo_unchecked">待辦</string>
     <string name="settings_preset_todo_checked">完成</string>
     <string name="settings_preset_todo_remaining">待辦</string>
@@ -277,11 +276,9 @@
     <string name="settings_preset_shopping_remaining">尚需</string>
     <string name="settings_preset_shopping_all_done">全買齊</string>
     <string name="settings_preset_shopping_placeholder">輸入想購買的品項…</string>
-    <string name="settings_preset_watchlist_unchecked">想看</string>
-    <string name="settings_preset_watchlist_checked">已看</string>
-    <string name="settings_preset_watchlist_remaining">未看</string>
-    <string name="settings_preset_watchlist_all_done">全看完</string>
-    <string name="settings_preset_watchlist_placeholder">加入想看的作品…</string>
+    <string name="settings_section_item_status">項目狀態窗</string>
+    <string name="settings_section_progress_summary">資訊卡進度摘要</string>
+    <string name="settings_section_quick_input">底部快速輸入列</string>
     <string name="settings_field_unchecked">未勾選</string>
     <string name="settings_field_checked">已勾選</string>
     <string name="settings_field_remaining_prefix">尚缺前綴</string>

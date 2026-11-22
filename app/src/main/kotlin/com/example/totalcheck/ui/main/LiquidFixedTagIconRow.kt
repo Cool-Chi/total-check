@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -121,13 +123,24 @@ internal fun ColumnScope.TagPoolEditorSection(
     selectedIconKey: String,
     onSelectIconKey: (String) -> Unit,
     onCreateTag: (cleanName: String, iconKey: String) -> Unit,
-    onDeleteTag: (TagDefinition) -> Unit
+    onDeleteTag: (TagDefinition) -> Unit,
+    onTextInputFocusChanged: (Boolean) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val sanitizedName = TagCatalog.sanitizeTagName(newTagName)
     val canCreate = sanitizedName.isNotEmpty()
     val scopeKey = scope.name.lowercase()
+    var isTagInputFocused by remember { mutableStateOf(false) }
+    val currentOnTextInputFocusChanged by rememberUpdatedState(onTextInputFocusChanged)
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isTagInputFocused) {
+                isTagInputFocused = false
+                currentOnTextInputFocusChanged(false)
+            }
+        }
+    }
 
     val submit: () -> Unit = {
         if (canCreate) {
@@ -202,6 +215,13 @@ internal fun ColumnScope.TagPoolEditorSection(
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            val nextFocused = focusState.isFocused
+                            if (isTagInputFocused != nextFocused) {
+                                isTagInputFocused = nextFocused
+                                currentOnTextInputFocusChanged(nextFocused)
+                            }
+                        }
                         .testTag(inputTestTag)
                 )
             }

@@ -259,14 +259,13 @@
     <string name="cd_clear_text">Clear text</string>
     <string name="snackbar_quick_input_placeholder_saved">Updated input placeholder</string>
 
-    <!-- Info Card Settings: General Settings Card -->
-    <string name="info_settings_card_general_title">Settings</string>
+    <!-- Info Card Settings: Display Text Card -->
+    <string name="info_settings_card_general_title">Display Text</string>
     <string name="action_reset_defaults">Reset</string>
     <string name="cd_reset_display_config">Reset checklist labels to defaults</string>
     <string name="settings_preset_checklist">Checklist</string>
     <string name="settings_preset_todo">To-Do</string>
     <string name="settings_preset_shopping">Shopping</string>
-    <string name="settings_preset_watchlist">Watchlist</string>
     <string name="settings_preset_todo_unchecked">Todo</string>
     <string name="settings_preset_todo_checked">Done</string>
     <string name="settings_preset_todo_remaining">Todo</string>
@@ -277,11 +276,9 @@
     <string name="settings_preset_shopping_remaining">Need</string>
     <string name="settings_preset_shopping_all_done">All Bought</string>
     <string name="settings_preset_shopping_placeholder">Add an item to buy…</string>
-    <string name="settings_preset_watchlist_unchecked">Want</string>
-    <string name="settings_preset_watchlist_checked">Seen</string>
-    <string name="settings_preset_watchlist_remaining">Left</string>
-    <string name="settings_preset_watchlist_all_done">All Seen</string>
-    <string name="settings_preset_watchlist_placeholder">Add a title to watch…</string>
+    <string name="settings_section_item_status">Item Status Pill</string>
+    <string name="settings_section_progress_summary">Info Card Summary</string>
+    <string name="settings_section_quick_input">Quick Input Bar</string>
     <string name="settings_field_unchecked">Unchecked</string>
     <string name="settings_field_checked">Checked</string>
     <string name="settings_field_remaining_prefix">Remaining</string>

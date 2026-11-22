@@ -14,7 +14,7 @@
 | **持久化架構** | Room `AppDatabase` `version = 5`（含 `MIGRATION_1_2`～`4_5`）+ Preferences DataStore (`user_preferences`) |
 | **正式 UI 元件數** | **51 項**（`UI-01`～`UI-49` 含子號，`UI-47` 已退役移除，完整定義於 [docs/COMPONENTS.md](docs/COMPONENTS.md)） |
 | **可複用動效技能數** | **18 項**（`#1`～`#18`，索引於 [docs/skills/README.md](docs/skills/README.md)） |
-| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **303 項鍵值** 100% 對齊（0 未引用鍵值，全台灣繁體中文慣用語） |
+| **多語系資源狀態** | `values`、`values-zh`、`values-b+zh+Hant` 三語系各 **300 項鍵值** 100% 對齊（0 未引用鍵值，全台灣繁體中文慣用語） |
 | **待優化審查清單** | 詳見 [docs/AUDIT_TODO.md](docs/AUDIT_TODO.md)（19 項 `BUG-01..06`、`PERF-01..05`、`DUP-01..04`、`CLEAN-01..04` 已全數完成） |
 
 ---
@@ -37,11 +37,11 @@
 │   │            [UI-15] 資訊卡篩選鈕 (短按只看未帶、長按開 [UI-46] 標籤篩選彈窗)
 │   │            [UI-16] 資訊卡提醒鈕 / [UI-17] 資訊卡編輯鈕 (短按開 [UI-40] 清單改名彈窗) / [UI-18] 資訊卡刪除鈕 (開 [UI-41])
 │   └── [UI-19] 資訊卡設定面板 (InfoCardSettingsPanelContent, 1:1 向下推移項目堆疊列表, Center-focus Scaling 4 卡無限輪播)
-│       ├── [UI-20] 設定面板頂部標題列 (LiquidSettingsPageIndicator: 22.dp 三層零重組液態圖示⇄圓點指示條，與 ✕ 同軸齊平)
+│       ├── [UI-20] 設定面板頂部標題列 (LiquidSettingsPageIndicator: 22.dp 三層零重組液態圖示⇄圓點指示條，第 4 格為 TextFields 圖示，與 ✕ 同軸齊平)
 │       ├── [UI-21] 設定面板標籤管理區 (Card 0: 清單空心標籤 + 6 格 LiquidFixedTagIconRow + MoreTagIconsPopup)
 │       ├── [UI-22] 設定面板封存區 (Card 1: 封存項目還原／永久刪除)
 │       ├── [UI-22b] 設定面板匯入匯出區 (Card 2: 剪貼簿智慧匯入 / 複製文字 / 複製 JSON / 存 JSON 檔)
-│       └── [UI-22c] 設定面板設定區 (Card 3: 單清單 ChecklistDisplayConfig 狀態文案、輸入提示與 4 組語意範本)
+│       └── [UI-22c] 設定面板設定區 (Card 3「顯示文字」: 3 組語意範本清點／待辦／採買 + 三區即時迷你元件對照表單)
 ├── [UI-23] 項目堆疊列表 (BidirectionalStackedCardList, 自訂零重組 Layout + 頂底 3 層堆疊 + 沉厚觸覺 + 手風琴過捲動)
 │   ├── [UI-24] 項目卡片 (CapsuleCheckItemRow) ── 長按 120ms 外框順時針填滿：[UI-33] 項目長按刪除環
 │   │   ├── [UI-25] 項目狀態指示條 (啟用自動復原時與卡片外框同步轉為 primary 藍色)
@@ -51,7 +51,7 @@
 │   │   ├── [UI-30] 項目編輯鈕 (鉛筆) ── 點擊切換右側為 → [UI-32] 項目編輯工具列 [封存][遷移][✓][✗]
 │   │   └── [UI-31] 項目拖曳手把 (上下懸浮拖曳排序 / 左滑 > 56.dp 移至清單底部)
 │   └── [UI-34] 項目拖曳佔位槽 (DashedCapsuleEmptySlot)
-├── [UI-35] 底部快速輸入列 (QuickInputBar, 隨 IME 升降 + 右側一鍵貼上鈕 + 320ms 提示文字順序淡出浮現 + 未聚焦雙重防線長按原地編輯提示文字)
+├── [UI-35] 底部快速輸入列 (QuickInputBar, 隨 IME 升降 + 設定面板鍵盤收合即恢復 + 方向性 320ms 提示文字滑動轉場 + 未聚焦雙重防線長按編輯提示文字)
 ├── [UI-36] 底部提示條 (SnackbarHost)
 ├── [UI-47c] 全域設定面板 (GlobalSettingsModalOverlay, top = 62.dp 露出頂欄設定鈕：語言切換 / 全域實心標籤 / 全量 JSON 備份還原)
 └── [UI-37] 彈窗遮罩宿主 (ScopedModalHost, 記憶鍵盤高度首幀零跳動) ── 內含 [UI-38] 彈窗液態分頁列 (LiquidTabBar)
@@ -76,10 +76,10 @@
 | `ui/main/MainViewModel.kt` | 1419 | `MainViewModel`, `DeletedTagSnapshot`, `ClipboardImportOutcome`, `AppBackupImportOutcome` | 全域狀態 | 組合 Room + DataStore `StateFlow`、樂觀更新覆蓋層、Undo 快照、雙層標籤池、單清單/全量備份匯出入 |
 | `ui/main/TotalCheckScreen.kt` | 2852 | `TotalCheckScreen`, `ChecklistPageContent` | `UI-01, 36` | 主畫面根容器、水平清單 Pager、IME 1:1 進度卡收合校準、連刪加速計時器、彈窗與 Snackbar 路由 |
 | `ui/main/TopAppHeaderBar.kt` | 158 | `TopAppHeaderBar` | `UI-03..06` | 頂部標題列、頂欄品牌標題、頂欄設定鈕（`0° ⇄ +120°` 旋轉錨點）與頂欄主題鈕 |
-| `ui/main/QuickInputBar.kt` | 637 | `QuickInputBarHost`, `QuickInputBar`, `ClipboardHelper` | `UI-35` | 底部快速輸入列（隨 IME 升降、一鍵貼上、`160ms+160ms` 提示文字淡出浮現、未聚焦手勢消費＋空 `LocalTextToolbar` 穩定長按編輯提示文字）與零警告原生剪貼簿輔助物件 |
-| `ui/main/LiquidFixedTagIconRow.kt` | 917 | `TagPoolEditorSection`, `LiquidFixedTagIconRow`, `MoreTagIconsPopup`, `smoothstep` | `UI-21, 47c` | 共用標籤池編輯區塊（緊湊／標準雙模式）、固定 6 格非滑動液態圖示選擇列＋錨定「⋯」微彈簧展開／加速收回氣泡浮窗與共用 `smoothstep` 函式 |
-| `ui/main/CapsuleComponents.kt` | 2540 | `CapsuleProgressModule`, `CapsuleCheckItemRow`, `DashedCapsuleEmptySlot` | `UI-11..18, 24..34`, `SKILL-11, 12, 16` | 清單資訊卡（8 階蓄力震動＋單軸 `smoothstep` 展收＋重置鈕變形）、項目卡片（狀態窗 3D 翻轉、長按外圈刪除環、行內編輯工具列） |
-| `ui/main/InfoCardSettingsPanel.kt` | 1639 | `InfoCardSettingsPanelContent`, `LiquidSettingsPageIndicator`, `TagScopeSettingsCard`, `ArchivedItemsSettingsCard`, `ImportExportSettingsCard`, `ChecklistGeneralSettingsCard` | `UI-19..22c`, `SKILL-17, 18` | 資訊卡設定面板：三層液態圖示⇄圓點指示條、4 卡片無限循環 Center-focus Scaling 輪播 |
+| `ui/main/QuickInputBar.kt` | 695 | `QuickInputBarHost`, `QuickInputBar`, `ClipboardHelper` | `UI-35` | 底部快速輸入列（隨 IME 升降、一鍵貼上、方向性 `160ms+160ms` 提示文字滑動轉場：右切水平滑／左切垂直滑／同清單原地淡化、未聚焦手勢消費＋空 `LocalTextToolbar` 穩定長按編輯提示文字）與零警告原生剪貼簿輔助物件 |
+| `ui/main/LiquidFixedTagIconRow.kt` | 955 | `TagPoolEditorSection`, `LiquidFixedTagIconRow`, `MoreTagIconsPopup`, `smoothstep` | `UI-21, 47c` | 共用標籤池編輯區塊（緊湊／標準雙模式＋安全焦點上報）、固定 6 格非滑動液態圖示選擇列＋錨定「⋯」微彈簧展開／加速收回氣泡浮窗與共用 `smoothstep` 函式 |
+| `ui/main/CapsuleComponents.kt` | 2590 | `CapsuleProgressModule`, `CapsuleCheckItemRow`, `DashedCapsuleEmptySlot` | `UI-11..18, 24..34`, `SKILL-11, 12, 16` | 清單資訊卡（8 階蓄力震動＋單軸 `smoothstep` 展收＋重置鈕變形）、項目卡片（狀態窗 3D 翻轉、長按外圈刪除環、行內編輯工具列） |
+| `ui/main/InfoCardSettingsPanel.kt` | 1840 | `InfoCardSettingsPanelContent`, `LiquidSettingsPageIndicator`, `TagScopeSettingsCard`, `ArchivedItemsSettingsCard`, `ImportExportSettingsCard`, `ChecklistGeneralSettingsCard` | `UI-19..22c`, `SKILL-17, 18` | 資訊卡設定面板：三層液態圖示⇄圓點指示條（第 4 格 `TextFields`）、4 卡片無限循環 Center-focus Scaling 輪播與「顯示文字」三區即時迷你元件對照表單 |
 | `ui/main/GlobalSettingsModal.kt` | 1276 | `GlobalSettingsModalOverlay`, `AppLanguageSettingsCard`, `GlobalTagsSettingsCard`, `AppBackupSettingsCard` | `UI-47c` | 全域設定面板：錨定頂欄設定鈕縮放（`top = 62.dp`）、APP 語言切換、全域實心標籤管理、全量 JSON 備份匯出入與摘要確認 |
 | `ui/main/ScopedModalOverlay.kt` | 2291 | `ScopedModalHost`, `ChecklistModalContent`, `ModalPanelContainer` | `UI-37, 39..42, 45..47b`, `SKILL-05, 15` | 局部模態彈窗宿主：跨會話記憶軟鍵盤高度首幀零跳動定錨、凍結背景 IME、7 種業務彈窗內容 |
 | `ui/main/ExpandingChecklistTabBar.kt` | 1921 | `ExpandingChecklistTabBar`, `ExpandingChecklistTag`, `InlineEditingChecklistTag`, `DistantTabTransition` | `UI-07..10`, `SKILL-02, 09` | 頂部清單頁籤列：選中放大 `1.08f` 推擠鄰項、遠距預熱過渡、長按懸浮拖曳排序、雙擊原地改名、右側 `32.dp` `DstIn` 漸層淡化 |
