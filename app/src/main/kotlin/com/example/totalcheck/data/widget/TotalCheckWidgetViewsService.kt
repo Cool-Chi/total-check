@@ -6,6 +6,8 @@ import android.content.Intent
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.example.totalcheck.data.local.CheckItemEntity
+import com.example.totalcheck.data.preferences.AppLanguageManager
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.ThemeConfig
 import kotlinx.coroutines.runBlocking
 
@@ -27,6 +29,8 @@ private class TotalCheckViewsFactory(
     private var rows: List<List<CheckItemEntity>> = emptyList()
     private var activeChecklistId: Long = -1L
     private var activeItemReminderIds: Set<Long> = emptySet()
+    private var activeAutoRestoreItemIds: Set<Long> = emptySet()
+    private var activeDisplayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig()
     private var columnCount: Int = 2
     private var hasBlankRows: Boolean = false
     private var style: WidgetThemeStyle = resolveWidgetStyle(
@@ -43,9 +47,12 @@ private class TotalCheckViewsFactory(
         style = resolveWidgetStyle(context, snapshot.themeConfig)
         val activeChecklist = snapshot.resolveActiveChecklist(appWidgetId)
         activeChecklistId = activeChecklist?.id ?: -1L
-        activeItemReminderIds = activeChecklist?.let {
-            snapshot.reminderSummaryForChecklist(it.id).activeItemRemindersByItemId.keys
-        }.orEmpty()
+        val summary = activeChecklist?.let { snapshot.reminderSummaryForChecklist(it.id) }
+        activeItemReminderIds = summary?.activeItemRemindersByItemId?.keys.orEmpty()
+        activeAutoRestoreItemIds = summary?.activeAutoRestoreItemIds.orEmpty()
+        activeDisplayConfig = activeChecklist?.let {
+            snapshot.displayConfigForChecklist(it.id)
+        } ?: ChecklistDisplayConfig()
         val items = activeChecklist?.let { snapshot.itemsForChecklist(it.id) }.orEmpty()
         val visibleItems = if (snapshot.stateForWidget(appWidgetId).showUncheckedOnly) {
             items.filter { !it.isChecked }
@@ -64,25 +71,30 @@ private class TotalCheckViewsFactory(
     override fun onDestroy() {
         rows = emptyList()
         activeItemReminderIds = emptySet()
+        activeAutoRestoreItemIds = emptySet()
+        activeDisplayConfig = ChecklistDisplayConfig()
         hasBlankRows = false
     }
 
     override fun getCount(): Int = rows.size + if (hasBlankRows) 2 else 0
 
     override fun getViewAt(position: Int): RemoteViews? {
+        val localizedContext = AppLanguageManager.wrapContext(context)
         if (position in rows.indices) {
             return DirectWidgetRenderer.buildRowRemoteViews(
-                context = context,
+                context = localizedContext,
                 rowItems = rows[position],
                 columnCount = columnCount,
                 style = style,
                 checklistId = activeChecklistId,
+                displayConfig = activeDisplayConfig,
                 activeItemReminderIds = activeItemReminderIds,
+                activeAutoRestoreItemIds = activeAutoRestoreItemIds,
             )
         }
         if (hasBlankRows && position < getCount()) {
             return DirectWidgetRenderer.buildBlankSpaceRowRemoteViews(
-                context = context,
+                context = localizedContext,
                 checklistId = activeChecklistId,
             )
         }

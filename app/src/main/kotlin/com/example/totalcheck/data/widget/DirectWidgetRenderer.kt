@@ -22,6 +22,107 @@ import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.ui.main.TagCatalog
+
+internal object WidgetDisplayTextFormatter {
+    fun formatCounterCountText(
+        isAllDone: Boolean,
+        uncheckedCount: Int,
+        displayConfig: ChecklistDisplayConfig,
+        defaultAllSetShort: String,
+        defaultLeftCount: String,
+    ): String {
+        return if (isAllDone) {
+            val customAllDone = displayConfig.allDoneLabel.trim()
+            if (customAllDone.isNotEmpty()) {
+                "\u2713 $customAllDone"
+            } else {
+                defaultAllSetShort
+            }
+        } else {
+            val customPrefix = displayConfig.remainingPrefix.trim()
+            if (customPrefix.isNotEmpty()) {
+                "$customPrefix $uncheckedCount"
+            } else {
+                defaultLeftCount
+            }
+        }
+    }
+
+    fun formatHeaderFilterLabel(
+        isAllDone: Boolean,
+        showUncheckedOnly: Boolean,
+        uncheckedCount: Int,
+        displayConfig: ChecklistDisplayConfig,
+        defaultAllSetShort: String,
+        defaultLeftCount: String,
+    ): String {
+        return if (isAllDone && !showUncheckedOnly) {
+            val customAllDone = displayConfig.allDoneLabel.trim()
+            if (customAllDone.isNotEmpty()) {
+                "\u2713 $customAllDone"
+            } else {
+                defaultAllSetShort
+            }
+        } else {
+            val customPrefix = displayConfig.remainingPrefix.trim()
+            if (customPrefix.isNotEmpty()) {
+                "$customPrefix $uncheckedCount"
+            } else {
+                defaultLeftCount
+            }
+        }
+    }
+
+    fun formatAllSetBadgeText(
+        totalCount: Int,
+        displayConfig: ChecklistDisplayConfig,
+        defaultAllSetWithCount: String,
+    ): String {
+        val customAllDone = displayConfig.allDoneLabel.trim()
+        return if (customAllDone.isNotEmpty()) {
+            "\u2713 $customAllDone ($totalCount)"
+        } else {
+            defaultAllSetWithCount
+        }
+    }
+
+    fun formatProgressRatioText(
+        checkedCount: Int,
+        totalCount: Int,
+        displayConfig: ChecklistDisplayConfig,
+        defaultProgressRatio: String,
+    ): String {
+        val customChecked = displayConfig.checkedLabel.trim()
+        return if (customChecked.isNotEmpty()) {
+            "$customChecked $checkedCount/$totalCount"
+        } else {
+            defaultProgressRatio
+        }
+    }
+
+    fun formatSingleColumnItemStatus(
+        isChecked: Boolean,
+        displayConfig: ChecklistDisplayConfig,
+        defaultUncheckedLabel: String,
+        defaultCheckedLabel: String,
+    ): String {
+        return if (isChecked) {
+            displayConfig.resolveCheckedLabel(defaultCheckedLabel)
+        } else {
+            displayConfig.resolveUncheckedLabel(defaultUncheckedLabel)
+        }
+    }
+}
+
+private data class TileSlotIds(
+    val containerId: Int,
+    val iconId: Int,
+    val labelId: Int,
+    val reminderIconId: Int,
+    val tagIconId: Int,
+    val statusTextId: Int? = null,
+)
 
 private enum class WidgetSizeTier {
     COMPACT,
@@ -153,6 +254,39 @@ object DirectWidgetRenderer {
         ),
     )
 
+    private val TILE_0_SINGLE_COL_IDS = TileSlotIds(
+        containerId = R.id.tile_0,
+        iconId = R.id.tile_0_icon,
+        labelId = R.id.tile_0_label,
+        reminderIconId = R.id.tile_0_reminder,
+        tagIconId = R.id.tile_0_tag,
+        statusTextId = R.id.tile_0_status,
+    )
+
+    private val TILE_0_MULTI_COL_IDS = TileSlotIds(
+        containerId = R.id.tile_0,
+        iconId = R.id.tile_0_icon,
+        labelId = R.id.tile_0_label,
+        reminderIconId = R.id.tile_0_reminder,
+        tagIconId = R.id.tile_0_tag,
+    )
+
+    private val TILE_1_IDS = TileSlotIds(
+        containerId = R.id.tile_1,
+        iconId = R.id.tile_1_icon,
+        labelId = R.id.tile_1_label,
+        reminderIconId = R.id.tile_1_reminder,
+        tagIconId = R.id.tile_1_tag,
+    )
+
+    private val TILE_2_IDS = TileSlotIds(
+        containerId = R.id.tile_2,
+        iconId = R.id.tile_2_icon,
+        labelId = R.id.tile_2_label,
+        reminderIconId = R.id.tile_2_reminder,
+        tagIconId = R.id.tile_2_tag,
+    )
+
     fun renderAll(context: Context) {
         val snapshot = WidgetSyncManager.snapshotFlow.value ?: return
         renderAll(context, snapshot, isContentFlip = false, isFilterFlip = false)
@@ -282,7 +416,9 @@ object DirectWidgetRenderer {
         columnCount: Int,
         style: WidgetThemeStyle,
         checklistId: Long,
+        displayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig(),
         activeItemReminderIds: Set<Long> = emptySet(),
+        activeAutoRestoreItemIds: Set<Long> = emptySet(),
     ): RemoteViews {
         val rowLayoutRes = when {
             columnCount <= 1 -> R.layout.widget_row_1col
@@ -292,33 +428,42 @@ object DirectWidgetRenderer {
         val rowRv = RemoteViews(context.packageName, rowLayoutRes)
         val item0 = rowItems.getOrNull(0)
         bindTileSlot(
+            context = context,
             rowRv = rowRv,
-            tileId = R.id.tile_0,
+            slotIds = if (columnCount <= 1) TILE_0_SINGLE_COL_IDS else TILE_0_MULTI_COL_IDS,
             item = item0,
             style = style,
             checklistId = checklistId,
+            displayConfig = displayConfig,
             hasItemReminder = item0 != null && item0.id in activeItemReminderIds,
+            hasAutoRestore = item0 != null && item0.id in activeAutoRestoreItemIds,
         )
         if (columnCount >= 2) {
             val item1 = rowItems.getOrNull(1)
             bindTileSlot(
+                context = context,
                 rowRv = rowRv,
-                tileId = R.id.tile_1,
+                slotIds = TILE_1_IDS,
                 item = item1,
                 style = style,
                 checklistId = checklistId,
+                displayConfig = displayConfig,
                 hasItemReminder = item1 != null && item1.id in activeItemReminderIds,
+                hasAutoRestore = item1 != null && item1.id in activeAutoRestoreItemIds,
             )
         }
         if (columnCount >= 3) {
             val item2 = rowItems.getOrNull(2)
             bindTileSlot(
+                context = context,
                 rowRv = rowRv,
-                tileId = R.id.tile_2,
+                slotIds = TILE_2_IDS,
                 item = item2,
                 style = style,
                 checklistId = checklistId,
+                displayConfig = displayConfig,
                 hasItemReminder = item2 != null && item2.id in activeItemReminderIds,
+                hasAutoRestore = item2 != null && item2.id in activeAutoRestoreItemIds,
             )
         }
         return rowRv
@@ -608,16 +753,13 @@ object DirectWidgetRenderer {
             rv.setViewVisibility(slotIds.reminderBadgeId, View.GONE)
         }
 
-        val countText = if (isAllDone) {
-            "\u2713 $checkedCount/$totalCount"
-        } else {
-            val customPrefix = displayConfig.remainingPrefix.trim()
-            if (customPrefix.isNotEmpty()) {
-                "$customPrefix $uncheckedCount"
-            } else {
-                context.getString(R.string.widget_left_count, uncheckedCount)
-            }
-        }
+        val countText = WidgetDisplayTextFormatter.formatCounterCountText(
+            isAllDone = isAllDone,
+            uncheckedCount = uncheckedCount,
+            displayConfig = displayConfig,
+            defaultAllSetShort = context.getString(R.string.widget_all_set_short),
+            defaultLeftCount = context.getString(R.string.widget_left_count, uncheckedCount),
+        )
         rv.setTextViewText(slotIds.countId, countText)
         rv.setTextColor(
             slotIds.countId,
@@ -681,21 +823,14 @@ object DirectWidgetRenderer {
         }
 
         // Lock pill label to concise count so toggling filter never squeezes the checklist title.
-        val filterLabel = if (isAllDone && !showUncheckedOnly) {
-            val customAllDone = displayConfig.allDoneLabel.trim()
-            if (customAllDone.isNotEmpty()) {
-                "\u2713 $customAllDone"
-            } else {
-                context.getString(R.string.widget_all_set_short)
-            }
-        } else {
-            val customPrefix = displayConfig.remainingPrefix.trim()
-            if (customPrefix.isNotEmpty()) {
-                "$customPrefix $uncheckedCount"
-            } else {
-                context.getString(R.string.widget_left_count, uncheckedCount)
-            }
-        }
+        val filterLabel = WidgetDisplayTextFormatter.formatHeaderFilterLabel(
+            isAllDone = isAllDone,
+            showUncheckedOnly = showUncheckedOnly,
+            uncheckedCount = uncheckedCount,
+            displayConfig = displayConfig,
+            defaultAllSetShort = context.getString(R.string.widget_all_set_short),
+            defaultLeftCount = context.getString(R.string.widget_left_count, uncheckedCount),
+        )
         val filterIntent = buildBroadcastPendingIntent(
             context = context,
             requestCodeBase = REQ_TOGGLE_FILTER_BASE,
@@ -835,6 +970,7 @@ object DirectWidgetRenderer {
         )
 
         val activeItemReminderIds = reminderSummary.activeItemRemindersByItemId.keys
+        val activeAutoRestoreItemIds = reminderSummary.activeAutoRestoreItemIds
 
         bindFlipSlotContent(
             context = context,
@@ -847,6 +983,7 @@ object DirectWidgetRenderer {
             totalCount = totalCount,
             visibleItems = visibleItems,
             activeItemReminderIds = activeItemReminderIds,
+            activeAutoRestoreItemIds = activeAutoRestoreItemIds,
             columnCount = columnCount,
             openAppAddIntent = openAppAddIntent,
         )
@@ -867,6 +1004,7 @@ object DirectWidgetRenderer {
                 totalCount = totalCount,
                 visibleItems = visibleItems,
                 activeItemReminderIds = activeItemReminderIds,
+                activeAutoRestoreItemIds = activeAutoRestoreItemIds,
                 columnCount = columnCount,
                 openAppAddIntent = openAppAddIntent,
             )
@@ -886,6 +1024,7 @@ object DirectWidgetRenderer {
         totalCount: Int,
         visibleItems: List<CheckItemEntity>,
         activeItemReminderIds: Set<Long>,
+        activeAutoRestoreItemIds: Set<Long>,
         columnCount: Int,
         openAppAddIntent: PendingIntent,
     ) {
@@ -903,12 +1042,11 @@ object DirectWidgetRenderer {
                 rv.setViewVisibility(slotIds.listViewId, View.GONE)
                 rv.setViewVisibility(slotIds.emptyStateId, View.GONE)
                 rv.setViewVisibility(slotIds.allSetStateId, View.VISIBLE)
-                val customAllDone = displayConfig.allDoneLabel.trim()
-                val allSetBadgeText = if (customAllDone.isNotEmpty()) {
-                    "\u2713 $customAllDone ($totalCount)"
-                } else {
-                    context.getString(R.string.widget_all_set_with_count, totalCount)
-                }
+                val allSetBadgeText = WidgetDisplayTextFormatter.formatAllSetBadgeText(
+                    totalCount = totalCount,
+                    displayConfig = displayConfig,
+                    defaultAllSetWithCount = context.getString(R.string.widget_all_set_with_count, totalCount),
+                )
                 rv.setTextViewText(slotIds.allSetBadgeId, allSetBadgeText)
                 rv.setInt(slotIds.allSetBadgeId, "setBackgroundResource", style.primaryPillBgRes)
                 rv.setTextColor(slotIds.allSetBadgeId, style.onPrimaryContainer)
@@ -966,7 +1104,9 @@ object DirectWidgetRenderer {
                         rv = rv,
                         listViewId = slotIds.listViewId,
                         visibleItems = visibleItems,
+                        displayConfig = displayConfig,
                         activeItemReminderIds = activeItemReminderIds,
+                        activeAutoRestoreItemIds = activeAutoRestoreItemIds,
                         columnCount = columnCount,
                         style = style,
                         checklistId = checklist.id,
@@ -990,7 +1130,9 @@ object DirectWidgetRenderer {
         rv: RemoteViews,
         listViewId: Int,
         visibleItems: List<CheckItemEntity>,
+        displayConfig: ChecklistDisplayConfig,
         activeItemReminderIds: Set<Long>,
+        activeAutoRestoreItemIds: Set<Long>,
         columnCount: Int,
         style: WidgetThemeStyle,
         checklistId: Long,
@@ -1009,7 +1151,9 @@ object DirectWidgetRenderer {
                         columnCount = 1,
                         style = style,
                         checklistId = checklistId,
+                        displayConfig = displayConfig,
                         activeItemReminderIds = activeItemReminderIds,
+                        activeAutoRestoreItemIds = activeAutoRestoreItemIds,
                     )
                 )
             }
@@ -1027,7 +1171,9 @@ object DirectWidgetRenderer {
                         columnCount = columnCount,
                         style = style,
                         checklistId = checklistId,
+                        displayConfig = displayConfig,
                         activeItemReminderIds = activeItemReminderIds,
+                        activeAutoRestoreItemIds = activeAutoRestoreItemIds,
                     )
                 )
                 idx = end
@@ -1043,62 +1189,112 @@ object DirectWidgetRenderer {
     }
 
     private fun bindTileSlot(
+        context: Context,
         rowRv: RemoteViews,
-        tileId: Int,
+        slotIds: TileSlotIds,
         item: CheckItemEntity?,
         style: WidgetThemeStyle,
         checklistId: Long,
+        displayConfig: ChecklistDisplayConfig,
         hasItemReminder: Boolean = false,
+        hasAutoRestore: Boolean = false,
     ) {
         if (item == null) {
-            rowRv.setViewVisibility(tileId, View.VISIBLE)
-            rowRv.setInt(tileId, "setBackgroundResource", android.R.color.transparent)
-            rowRv.setTextViewCompoundDrawablesRelative(tileId, 0, 0, 0, 0)
-            rowRv.setTextViewText(tileId, "")
+            rowRv.setViewVisibility(slotIds.containerId, View.VISIBLE)
+            rowRv.setInt(slotIds.containerId, "setBackgroundResource", android.R.color.transparent)
+            rowRv.setViewVisibility(slotIds.iconId, View.INVISIBLE)
+            rowRv.setTextViewText(slotIds.labelId, "")
+            rowRv.setViewVisibility(slotIds.reminderIconId, View.GONE)
+            rowRv.setViewVisibility(slotIds.tagIconId, View.GONE)
+            slotIds.statusTextId?.let { rowRv.setViewVisibility(it, View.GONE) }
             val fillInIntent = Intent().apply {
                 putExtra(TotalCheckWidgetReceiver.EXTRA_COMMAND, TotalCheckWidgetReceiver.CMD_OPEN_APP)
                 putExtra(TotalCheckWidgetReceiver.EXTRA_CHECKLIST_ID, checklistId)
             }
-            rowRv.setOnClickFillInIntent(tileId, fillInIntent)
+            rowRv.setOnClickFillInIntent(slotIds.containerId, fillInIntent)
             return
         }
-        rowRv.setViewVisibility(tileId, View.VISIBLE)
-        rowRv.setInt(
-            tileId,
-            "setBackgroundResource",
-            if (item.isChecked) style.tileCheckedBgRes else style.tileUncheckedBgRes
-        )
-        rowRv.setTextViewCompoundDrawablesRelative(
-            tileId,
-            if (item.isChecked) style.checkIconRes else style.dotIconRes,
-            0,
-            0,
-            0
-        )
+
+        rowRv.setViewVisibility(slotIds.containerId, View.VISIBLE)
+        val tileBgRes = when {
+            hasAutoRestore && item.isChecked -> style.tileAutoRestoreCheckedBgRes
+            hasAutoRestore -> style.tileAutoRestoreUncheckedBgRes
+            item.isChecked -> style.tileCheckedBgRes
+            else -> style.tileUncheckedBgRes
+        }
+        rowRv.setInt(slotIds.containerId, "setBackgroundResource", tileBgRes)
+
+        val leftIconRes = when {
+            item.isChecked -> style.checkIconRes
+            hasAutoRestore -> style.autoRestoreDotIconRes
+            else -> style.dotIconRes
+        }
+        rowRv.setViewVisibility(slotIds.iconId, View.VISIBLE)
+        rowRv.setImageViewResource(slotIds.iconId, leftIconRes)
+
         rowRv.setTextColor(
-            tileId,
+            slotIds.labelId,
             if (item.isChecked) style.textMuted else style.textPrimary
         )
-        rowRv.setTextViewText(tileId, buildStyledLabel(item.label, item.isChecked, hasItemReminder))
+        rowRv.setTextViewText(slotIds.labelId, buildStyledLabel(item.label, item.isChecked))
+
+        // 右側固定微符號區：提醒鈴鐺（不被長名稱截斷）
+        if (hasItemReminder) {
+            rowRv.setViewVisibility(slotIds.reminderIconId, View.VISIBLE)
+            rowRv.setImageViewResource(
+                slotIds.reminderIconId,
+                if (item.isChecked) style.reminderBellMutedIconRes else style.reminderBellIconRes
+            )
+        } else {
+            rowRv.setViewVisibility(slotIds.reminderIconId, View.GONE)
+        }
+
+        // 右側固定微符號區：標籤極簡圖示（全域實心／清單空心，對齊 [INV-06]）
+        val parsedTags = TagCatalog.parseItemTags(item.tags)
+        if (parsedTags.isNotEmpty()) {
+            val hasGlobalTag = parsedTags.any { !TagCatalog.isChecklistTagToken(it) }
+            rowRv.setViewVisibility(slotIds.tagIconId, View.VISIBLE)
+            rowRv.setImageViewResource(
+                slotIds.tagIconId,
+                if (hasGlobalTag) style.tagSolidIconRes else style.tagOutlineIconRes
+            )
+        } else {
+            rowRv.setViewVisibility(slotIds.tagIconId, View.GONE)
+        }
+
+        // 單欄模式專屬：右側極簡自訂項目狀態短標（多欄版型無此欄位，防止擠壓）
+        slotIds.statusTextId?.let { statusId ->
+            val statusLabel = WidgetDisplayTextFormatter.formatSingleColumnItemStatus(
+                isChecked = item.isChecked,
+                displayConfig = displayConfig,
+                defaultUncheckedLabel = context.getString(R.string.status_unchecked),
+                defaultCheckedLabel = context.getString(R.string.status_checked),
+            )
+            rowRv.setViewVisibility(statusId, View.VISIBLE)
+            rowRv.setTextViewText(statusId, statusLabel)
+            rowRv.setTextColor(
+                statusId,
+                if (item.isChecked) style.textMuted else style.accentTertiary
+            )
+        }
+
         val fillInIntent = Intent().apply {
             putExtra(TotalCheckWidgetReceiver.EXTRA_COMMAND, TotalCheckWidgetReceiver.CMD_TOGGLE_ITEM)
             putExtra(TotalCheckWidgetReceiver.EXTRA_ITEM_ID, item.id)
         }
-        rowRv.setOnClickFillInIntent(tileId, fillInIntent)
+        rowRv.setOnClickFillInIntent(slotIds.containerId, fillInIntent)
     }
 
     private fun buildStyledLabel(
         label: String,
         isChecked: Boolean,
-        hasItemReminder: Boolean,
     ): CharSequence {
-        val displayLabel = if (hasItemReminder) "$label \uD83D\uDD14" else label
         return if (isChecked) {
-            SpannableString(displayLabel).apply {
+            SpannableString(label).apply {
                 setSpan(StrikethroughSpan(), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } else {
-            displayLabel
+            label
         }
     }
 
@@ -1124,12 +1320,12 @@ object DirectWidgetRenderer {
         }
         rv.setProgressBar(targetId, 100, progressPct, false)
         if (ratioViewId != null) {
-            val customChecked = displayConfig.checkedLabel.trim()
-            val ratioText = if (customChecked.isNotEmpty()) {
-                "$customChecked $checkedCount/$totalCount"
-            } else {
-                context.getString(R.string.widget_progress_ratio, checkedCount, totalCount)
-            }
+            val ratioText = WidgetDisplayTextFormatter.formatProgressRatioText(
+                checkedCount = checkedCount,
+                totalCount = totalCount,
+                displayConfig = displayConfig,
+                defaultProgressRatio = context.getString(R.string.widget_progress_ratio, checkedCount, totalCount),
+            )
             rv.setTextViewText(ratioViewId, ratioText)
         }
     }

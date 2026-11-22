@@ -9,6 +9,8 @@ import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
+import com.example.totalcheck.data.widget.WidgetDisplayTextFormatter
+import com.example.totalcheck.data.widget.buildWidgetReminderSummaries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -281,5 +283,185 @@ class MainScreenViewModelTest {
             appLanguage = AppLanguage.SYSTEM
         )
         assertEquals(HapticSettings(), legacyPrefs.haptics)
+    }
+
+    @Test
+    fun widgetDisplayTextFormatter_appliesCustomLabelsAndFallsBackToDefaults() {
+        val shoppingConfig = ChecklistDisplayConfig(
+            uncheckedLabel = "待買",
+            checkedLabel = "已買",
+            remainingPrefix = "尚需",
+            allDoneLabel = "全買齊"
+        ).normalized()
+        val defaultConfig = ChecklistDisplayConfig()
+
+        // Counter bar (UI-49): custom all-done & remaining prefix + default fallbacks
+        assertEquals(
+            "✓ 全買齊",
+            WidgetDisplayTextFormatter.formatCounterCountText(
+                isAllDone = true,
+                uncheckedCount = 0,
+                displayConfig = shoppingConfig,
+                defaultAllSetShort = "✓ 全部備齊",
+                defaultLeftCount = "尚缺 0"
+            )
+        )
+        assertEquals(
+            "✓ 全部備齊",
+            WidgetDisplayTextFormatter.formatCounterCountText(
+                isAllDone = true,
+                uncheckedCount = 0,
+                displayConfig = defaultConfig,
+                defaultAllSetShort = "✓ 全部備齊",
+                defaultLeftCount = "尚缺 0"
+            )
+        )
+        assertEquals(
+            "尚需 3",
+            WidgetDisplayTextFormatter.formatCounterCountText(
+                isAllDone = false,
+                uncheckedCount = 3,
+                displayConfig = shoppingConfig,
+                defaultAllSetShort = "✓ 全部備齊",
+                defaultLeftCount = "尚缺 3"
+            )
+        )
+
+        // Grid widget (UI-48): header filter pill, all-set badge, expanded progress ratio, single-col item status
+        assertEquals(
+            "✓ 全買齊",
+            WidgetDisplayTextFormatter.formatHeaderFilterLabel(
+                isAllDone = true,
+                showUncheckedOnly = false,
+                uncheckedCount = 0,
+                displayConfig = shoppingConfig,
+                defaultAllSetShort = "✓ 全部備齊",
+                defaultLeftCount = "尚缺 0"
+            )
+        )
+        assertEquals(
+            "尚需 0",
+            WidgetDisplayTextFormatter.formatHeaderFilterLabel(
+                isAllDone = true,
+                showUncheckedOnly = true,
+                uncheckedCount = 0,
+                displayConfig = shoppingConfig,
+                defaultAllSetShort = "✓ 全部備齊",
+                defaultLeftCount = "尚缺 0"
+            )
+        )
+        assertEquals(
+            "✓ 全買齊 (5)",
+            WidgetDisplayTextFormatter.formatAllSetBadgeText(
+                totalCount = 5,
+                displayConfig = shoppingConfig,
+                defaultAllSetWithCount = "✓ 全部備齊 (共 5 項)"
+            )
+        )
+        assertEquals(
+            "已買 2/5",
+            WidgetDisplayTextFormatter.formatProgressRatioText(
+                checkedCount = 2,
+                totalCount = 5,
+                displayConfig = shoppingConfig,
+                defaultProgressRatio = "已備 2/5"
+            )
+        )
+        assertEquals(
+            "待買",
+            WidgetDisplayTextFormatter.formatSingleColumnItemStatus(
+                isChecked = false,
+                displayConfig = shoppingConfig,
+                defaultUncheckedLabel = "待備",
+                defaultCheckedLabel = "已備"
+            )
+        )
+        assertEquals(
+            "已買",
+            WidgetDisplayTextFormatter.formatSingleColumnItemStatus(
+                isChecked = true,
+                displayConfig = shoppingConfig,
+                defaultUncheckedLabel = "待備",
+                defaultCheckedLabel = "已備"
+            )
+        )
+        assertEquals(
+            "待備",
+            WidgetDisplayTextFormatter.formatSingleColumnItemStatus(
+                isChecked = false,
+                displayConfig = defaultConfig,
+                defaultUncheckedLabel = "待備",
+                defaultCheckedLabel = "已備"
+            )
+        )
+    }
+
+    @Test
+    fun buildWidgetReminderSummaries_isolatesAutoRestoreFromNormalReminders() {
+        val schedules = listOf(
+            // Checklist 1: item 10 has BOTH normal reminder and auto-restore; item 11 has ONLY auto-restore
+            ReminderEntity(
+                id = 1L,
+                checklistId = 1L,
+                itemId = 10L,
+                hour = 8,
+                minute = 30,
+                scheduleKind = ReminderEntity.KIND_REMINDER,
+                isEnabled = true
+            ),
+            ReminderEntity(
+                id = 2L,
+                checklistId = 1L,
+                itemId = 10L,
+                hour = 23,
+                minute = 0,
+                scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+                isEnabled = true
+            ),
+            ReminderEntity(
+                id = 3L,
+                checklistId = 1L,
+                itemId = 11L,
+                hour = 6,
+                minute = 0,
+                scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+                isEnabled = true
+            ),
+            // Disabled auto-restore should be ignored
+            ReminderEntity(
+                id = 4L,
+                checklistId = 1L,
+                itemId = 12L,
+                hour = 6,
+                minute = 0,
+                scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+                isEnabled = false
+            ),
+            // Checklist 2: ONLY auto-restore enabled (no normal reminders)
+            ReminderEntity(
+                id = 5L,
+                checklistId = 2L,
+                itemId = 20L,
+                hour = 7,
+                minute = 0,
+                scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+                isEnabled = true
+            )
+        )
+
+        val summaries = buildWidgetReminderSummaries(schedules)
+
+        val summary1 = summaries[1L]!!
+        assertTrue(summary1.hasAnyActiveReminder)
+        assertEquals("08:30", summary1.primaryTimeText)
+        assertEquals(setOf(10L), summary1.activeItemRemindersByItemId.keys)
+        assertEquals(setOf(10L, 11L), summary1.activeAutoRestoreItemIds)
+
+        // Checklist 2 has auto-restore only -> must NOT light up the header reminder bell!
+        val summary2 = summaries[2L]!!
+        assertFalse(summary2.hasAnyActiveReminder)
+        assertNull(summary2.primaryTimeText)
+        assertTrue(summary2.activeItemRemindersByItemId.isEmpty())
+        assertEquals(setOf(20L), summary2.activeAutoRestoreItemIds)
     }
 }

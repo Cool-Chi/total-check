@@ -60,8 +60,8 @@
     └── [UI-45] 項目標籤彈窗 / [UI-46] 標籤篩選彈窗 / [UI-47b] 項目遷移彈窗 / [UI-47] 獨立封存彈窗(舊備用)
 
 桌面小工具 (Native RemoteViews / DirectWidgetRenderer)
-├── [UI-48] 網格桌面小工具 (2x2+, TotalCheckWidgetReceiver)
-└── [UI-49] 計數條桌面小工具 (2x1~4x1, TotalCheckCounterWidgetReceiver)
+├── [UI-48] 網格桌面小工具 (2x2+, TotalCheckWidgetReceiver — 同步單清單顯示文字、1 欄狀態短標、自動復原主色框＋主色圓點、右側固定提醒/標籤微符號區)
+└── [UI-49] 計數條桌面小工具 (2x1~4x1, TotalCheckCounterWidgetReceiver — 同步單清單全完成與尚缺前綴文案)
 ```
 
 ---
@@ -73,7 +73,7 @@
 | 檔案路徑 (`app/src/main/kotlin/com/example/totalcheck/...`) | 行數 | 核心類別 / Composable | 對應 UI / 技能 | 職責摘要 |
 | :--- | :---: | :--- | :---: | :--- |
 | `MainActivity.kt` | 128 | `MainActivity` | `UI-01` | 首幀 `ThemeConfig?` 防閃爍、`AppLanguage` Context 包裹、全域單例 `TactileHaptics` + `LocalHapticSettings` 注入、`enableEdgeToEdge`、`RadialThemeTransitionContainer`、Widget/通知 Intent 導頁 |
-| `ui/main/MainViewModel.kt` | 1419 | `MainViewModel`, `DeletedTagSnapshot`, `ClipboardImportOutcome`, `AppBackupImportOutcome` | 全域狀態 | 組合 Room + DataStore `StateFlow`、樂觀更新覆蓋層、Undo 快照、雙層標籤池、單清單/全量備份匯出入 |
+| `ui/main/MainViewModel.kt` | 1399 | `MainViewModel`, `DeletedTagSnapshot`, `ClipboardImportOutcome`, `AppBackupImportOutcome` | 全域狀態 | 組合 Room + DataStore `StateFlow`、樂觀更新覆蓋層、Undo 快照、雙層標籤池、單清單/全量備份匯出入與桌面小工具即時刷新 |
 | `ui/main/TotalCheckScreen.kt` | 2852 | `TotalCheckScreen`, `ChecklistPageContent` | `UI-01, 36` | 主畫面根容器、水平清單 Pager、IME 1:1 進度卡收合校準、連刪加速計時器、彈窗與 Snackbar 路由 |
 | `ui/main/TopAppHeaderBar.kt` | 158 | `TopAppHeaderBar` | `UI-03..06` | 頂部標題列、頂欄品牌標題、頂欄設定鈕（`0° ⇄ +120°` 旋轉錨點）與頂欄主題鈕 |
 | `ui/main/QuickInputBar.kt` | 695 | `QuickInputBarHost`, `QuickInputBar`, `ClipboardHelper` | `UI-35` | 底部快速輸入列（隨 IME 升降、一鍵貼上、方向性 `160ms+160ms` 提示文字滑動轉場：右切水平滑／左切垂直滑／同清單原地淡化、未聚焦手勢消費＋空 `LocalTextToolbar` 穩定長按編輯提示文字）與零警告原生剪貼簿輔助物件 |
@@ -113,9 +113,9 @@
 | `reminder/ReminderScheduler.kt` / `ReminderFormatter.kt` | 337 | `ReminderScheduler`, `ReminderFormatter` | `AlarmManager.setExactAndAllowWhileIdle` 排程、單次／週期／略過一次時間推算與徽章格式化 |
 | `reminder/NotificationHelper.kt` | 247 | `NotificationHelper` | 通知頻道建立、「有缺才響」檢查、清單／單品通知推播與「延後 15 分鐘／標為已備」Direct Actions |
 | `reminder/ReminderBroadcastReceiver.kt` / `ReminderBootReceiver.kt` | 261 | 2 個 `BroadcastReceiver` | 處理鬧鐘到點、AUTO_RESTORE 靜默復原、延後 15m、一鍵勾選，以及重開機／改時區重掛鬧鐘 |
-| `widget/DirectWidgetRenderer.kt` | 1316 | `DirectWidgetRenderer` | 原生 `RemoteViews` 直出渲染引擎：網格 `2x2+`（1/2/3 欄 `<ListView>`）與計數條 `2x1~4x1` 雙槽位 `<ViewFlipper>` |
-| `widget/WidgetSyncManager.kt` / `WidgetThemePalette.kt` | 892 | `WidgetSyncManager`, `WidgetThemePalette` | 跨進程記憶體快照、`260ms` 水波紋延遲合併、兩段式重置倒數與 4 象限主題色票映射 |
-| `widget/TotalCheckWidgetReceiver.kt` / `TotalCheckCounterWidgetReceiver.kt` / `TotalCheckWidgetViewsService.kt` | 338 | 2 個 `AppWidgetProvider` + 1 個 `RemoteViewsService` | 桌面小工具廣播接收、快速指令分派與 API 26–30 `<ListView>` Adapter 回退 |
+| `widget/DirectWidgetRenderer.kt` | 1512 | `DirectWidgetRenderer`, `WidgetDisplayTextFormatter` | 原生 `RemoteViews` 直出渲染引擎：網格 `2x2+`（1/2/3 欄 `<ListView>`、同步 `ChecklistDisplayConfig` 與 1 欄狀態短標、自動復原主色框＋主色圓點、右側固定提醒鈴鐺與實心/空心標籤微符號區）與計數條 `2x1~4x1` 雙槽位 `<ViewFlipper>` |
+| `widget/WidgetSyncManager.kt` / `WidgetThemePalette.kt` | 1014 | `WidgetSyncManager`, `WidgetThemePalette`, `buildWidgetReminderSummaries` | 跨進程記憶體快照、`KIND_REMINDER` 與 `KIND_AUTO_RESTORE` 分離彙整、`260ms` 水波紋延遲合併、兩段式重置倒數與 4 象限主題色票（含自動復原邊框與圓點／鈴鐺／實空心標籤向量映射） |
+| `widget/TotalCheckWidgetReceiver.kt` / `TotalCheckCounterWidgetReceiver.kt` / `TotalCheckWidgetViewsService.kt` | 350 | 2 個 `AppWidgetProvider` + 1 個 `RemoteViewsService` | 桌面小工具廣播接收、快速指令分派與 API 26–30 多語系 `<ListView>` Adapter 回退（完整對齊顯示文字、自動復原與微符號區） |
 
 ---
 
@@ -140,6 +140,7 @@
 7. **`[INV-07]` 提醒鈴鐺與自動復原視覺分層**：
    - **項目卡片**：啟用提醒時，**項目狀態窗・提醒面**顯示與「待備」同色（`onTertiaryContainer`）之實心鈴鐺，**項目提醒時間**置於狀態窗左側（`onSurfaceVariant` 中性色）；啟用「自動復原」時，僅將**項目卡片**外框與**項目狀態指示條**轉為 `primary` 藍色，不疊加額外徽章。
    - **清單資訊卡**：清單級提醒啟用時**資訊卡提醒鈕**藍色高亮；無清單提醒但有未封存單品提醒時，維持中性底色並轉為實心鈴鐺。
+   - **網格桌面小工具**：`AUTO_RESTORE` 與 `REMINDER` 嚴格分離（自動復原不點亮頂部提醒鈴鐺徽章），啟用自動復原之項目方塊呈現 `primary` 主色細邊框並於未勾選時將左側圓點轉為主色，提醒鈴鐺與標籤微符號（實心全域／空心清單）固定於右側微符號區不被長名稱遮蔽。
 8. **`[INV-08]` 三語系同步與含 `+` 路徑處理**：
    - 修改任何字串時須同步更新 `values/strings.xml`、`values-zh/strings.xml` 與 `values-b+zh+Hant/strings.xml`；若工具不支援 `values-b+zh+Hant` 的 `+` 號路徑，請透過 PowerShell `Copy-Item` 由 `values-zh/strings.xml` 複製同步。
 

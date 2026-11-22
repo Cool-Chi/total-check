@@ -103,5 +103,5 @@
 
 | 編號 | 正式名稱 | 所在原始檔 | 類別 / XML 資源 | 尺寸規格 | 畫面位置與功能簡述 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `UI-48` | **網格桌面小工具** | `TotalCheckWidgetReceiver.kt` / `DirectWidgetRenderer.kt` | `TotalCheckWidgetReceiver` / `widget_info_checklist_grid.xml` | `2x2` 以上 (`>=140×110dp`) | 自適應 1/2/3 欄 `<ListView>` 桌面清點小工具（`260ms` 水波紋延遲、篩選、兩段式重置、底部空白列點擊進 App 與 `+ 新增` 自動聚焦） |
-| `UI-49` | **計數條桌面小工具** | `TotalCheckCounterWidgetReceiver.kt` / `DirectWidgetRenderer.kt` | `TotalCheckCounterWidgetReceiver` / `widget_info_counter_bar.xml` | `2x1` ～ `4x1` (`>=140×40dp`) | 單列高密度計數與進度條小工具（雙槽位 `<ViewFlipper>` 切換清單，`3x1+` 寬度 `>=220dp` 自動展開兩段式重置鈕） |
+| `UI-48` | **網格桌面小工具** | `TotalCheckWidgetReceiver.kt` / `DirectWidgetRenderer.kt` | `TotalCheckWidgetReceiver` / `widget_info_checklist_grid.xml` | `2x2` 以上 (`>=140×110dp`) | 自適應 1/2/3 欄原生 `<ListView>` 桌面清點小工具（同步 `ChecklistDisplayConfig` 標題計數／全完成徽章／進度摘要與單欄專屬項目狀態短標，多欄自動隱藏防擠壓；自動復原項目呈現 `primary` 主色細邊框＋未勾選主色圓點；右側固定微符號區顯示提醒鈴鐺與實心全域／空心清單標籤圖示，長名稱自動省略不遮蔽；具 `260ms` 水波紋延遲、篩選、兩段式重置與 `+ 新增` 自動聚焦） |
+| `UI-49` | **計數條桌面小工具** | `TotalCheckCounterWidgetReceiver.kt` / `DirectWidgetRenderer.kt` | `TotalCheckCounterWidgetReceiver` / `widget_info_counter_bar.xml` | `2x1` ～ `4x1` (`>=140×40dp`) | 單列高密度計數與進度條小工具（雙槽位 `<ViewFlipper>` 切換清單，同步套用該清單自訂之全完成與尚缺前綴文案；`3x1+` 寬度 `>=220dp` 自動展開兩段式重置鈕） |

@@ -479,6 +479,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.restoreChecklistWithItems(checklist, items)
             deletedDisplayConfigCache.remove(checklist.id)?.let { savedConfig ->
                 preferencesRepository.setChecklistDisplayConfig(checklist.id, savedConfig)
+                WidgetSyncManager.notifyDataChanged(getApplication())
             }
             _pendingScrollToChecklistId.value = checklist.id
         }
@@ -488,6 +489,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (checklistId <= 0L) return
         viewModelScope.launch {
             preferencesRepository.setChecklistDisplayConfig(checklistId, config)
+            WidgetSyncManager.notifyDataChanged(getApplication())
         }
     }
 
@@ -502,6 +504,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (checklistId <= 0L) return
         viewModelScope.launch {
             preferencesRepository.setChecklistDisplayConfig(checklistId, ChecklistDisplayConfig())
+            WidgetSyncManager.notifyDataChanged(getApplication())
         }
     }
 
@@ -559,6 +562,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppLanguage(language: AppLanguage) {
         viewModelScope.launch {
             preferencesRepository.setAppLanguage(language)
+            WidgetSyncManager.notifyDataChanged(getApplication())
         }
     }
 
@@ -1198,6 +1202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             checklistId = result.checklistId,
                             config = payload.displayConfig
                         )
+                        WidgetSyncManager.notifyDataChanged(getApplication())
                     }
                     _selectedChecklistId.value = result.checklistId
                     _pendingScrollToChecklistId.value = result.checklistId
@@ -1314,6 +1319,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         preferencesRepository.applyBackupPreferences(backupPrefs)
                         WidgetSyncManager.onThemeChanged(getApplication(), nextTheme)
                     }
+                    WidgetSyncManager.notifyDataChanged(getApplication())
 
                     val targetChecklistId = dbResult.importedChecklists.firstOrNull()?.checklistId
                         ?: repository.getAllChecklists().firstOrNull()?.id
@@ -1370,6 +1376,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             WidgetSyncManager.onThemeChanged(getApplication(), nextTheme)
                         }
                     }
+                    WidgetSyncManager.notifyDataChanged(getApplication())
                     val firstImportedId = dbResult.importedChecklists.firstOrNull()?.checklistId
                     if (firstImportedId != null) {
                         _selectedChecklistId.value = firstImportedId

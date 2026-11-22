@@ -40,6 +40,7 @@ data class WidgetInstanceState(
 data class WidgetReminderSummary(
     val checklistReminder: ReminderEntity? = null,
     val activeItemRemindersByItemId: Map<Long, ReminderEntity> = emptyMap(),
+    val activeAutoRestoreItemIds: Set<Long> = emptySet(),
 ) {
     val hasAnyActiveReminder: Boolean
         get() = (checklistReminder != null && checklistReminder.isEnabled) ||
@@ -50,6 +51,31 @@ data class WidgetReminderSummary(
             ReminderFormatter.formatTime(it.hour, it.minute)
         } ?: activeItemRemindersByItemId.values.firstOrNull()?.let {
             ReminderFormatter.formatTime(it.hour, it.minute)
+        }
+}
+
+internal fun buildWidgetReminderSummaries(
+    enabledReminders: List<ReminderEntity>,
+): Map<Long, WidgetReminderSummary> {
+    return enabledReminders
+        .filter { it.isEnabled }
+        .groupBy { it.checklistId }
+        .mapValues { (_, list) ->
+            val normalReminders = list.filter { it.scheduleKind == ReminderEntity.KIND_REMINDER }
+            val checklistReminder = normalReminders.firstOrNull { it.itemId == null }
+            val itemReminders = normalReminders.mapNotNull { r ->
+                r.itemId?.let { itemId -> itemId to r }
+            }.toMap()
+            val autoRestoreItemIds = list
+                .asSequence()
+                .filter { it.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE }
+                .mapNotNull { it.itemId }
+                .toSet()
+            WidgetReminderSummary(
+                checklistReminder = checklistReminder,
+                activeItemRemindersByItemId = itemReminders,
+                activeAutoRestoreItemIds = autoRestoreItemIds,
+            )
         }
 }
 
@@ -731,7 +757,6 @@ object WidgetSyncManager {
             val loadedItems = dao.getAllItems().filter { !it.isArchived }
             val diskThemeConfig = prefsRepo.themeConfig.first()
             val loadedReminders = reminderDao.getEnabledReminders()
-                .filter { it.scheduleKind == ReminderEntity.KIND_REMINDER }
             val diskDisplayConfigs = prefsRepo.readAllChecklistDisplayConfigs()
             SnapshotLoadTuple(
                 checklists = loadedChecklists,
@@ -752,18 +777,7 @@ object WidgetSyncManager {
             loadedThemeConfig
         }
         val itemsByChecklist = allItems.groupBy { it.checklistId }
-        val remindersByChecklist = enabledReminders
-            .groupBy { it.checklistId }
-            .mapValues { (_, list) ->
-                val checklistReminder = list.firstOrNull { it.itemId == null }
-                val itemReminders = list.mapNotNull { r ->
-                    r.itemId?.let { itemId -> itemId to r }
-                }.toMap()
-                WidgetReminderSummary(
-                    checklistReminder = checklistReminder,
-                    activeItemRemindersByItemId = itemReminders,
-                )
-            }
+        val remindersByChecklist = buildWidgetReminderSummaries(enabledReminders)
         val now = SystemClock.elapsedRealtime()
         val states = prefsByWidget.mapValues { (widgetId, prefs) ->
             val resolvedChecklist = checklists.firstOrNull { it.id == prefs.selectedChecklistId }
