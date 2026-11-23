@@ -696,7 +696,17 @@ internal fun ChecklistPageContent(
                     )
                 },
                 onLongClickRenameChecklist = {
-                    feedbackCoordinator.showMessage(R.string.snackbar_edit_card_layout_reserved)
+                    tactileHaptics.performHoldChargeComplete()
+                    val currentTheme = viewModel.themeConfig.value
+                    onOpenModal(
+                        ChecklistModalContent.CustomizeThemeColors(
+                            isDarkMode = currentTheme?.isDarkMode ?: true,
+                            useDynamicColor = currentTheme?.useDynamicColor ?: false,
+                            initialPrimaryArgb = currentTheme?.customPrimaryArgb,
+                            initialTertiaryArgb = currentTheme?.customTertiaryArgb,
+                        ),
+                        renameButtonFocusRequester
+                    )
                 },
                 onDeleteChecklist = {
                     onOpenModal(

@@ -10,7 +10,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
-private val CuratedDarkColorScheme = darkColorScheme(
+internal val CuratedDarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
     primaryContainer = DarkPrimaryContainer,
@@ -38,7 +38,7 @@ private val CuratedDarkColorScheme = darkColorScheme(
     outlineVariant = DarkOutlineVariant,
 )
 
-private val CuratedLightColorScheme = lightColorScheme(
+internal val CuratedLightColorScheme = lightColorScheme(
     primary = LightPrimary,
     onPrimary = LightOnPrimary,
     primaryContainer = LightPrimaryContainer,
@@ -70,6 +70,8 @@ private val CuratedLightColorScheme = lightColorScheme(
 fun TotalCheckTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
+    customPrimaryArgb: Int? = null,
+    customTertiaryArgb: Int? = null,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -77,8 +79,11 @@ fun TotalCheckTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> CuratedDarkColorScheme
-        else -> CuratedLightColorScheme
+        else -> ThemeColorDerivation.buildColorScheme(
+            darkTheme = darkTheme,
+            customPrimaryArgb = customPrimaryArgb,
+            customTertiaryArgb = customTertiaryArgb,
+        )
     }
 
     MaterialTheme(

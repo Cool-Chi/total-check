@@ -774,7 +774,7 @@ fun CapsuleProgressModule(
                             TactileIconButton(
                                 onClick = onRenameChecklist,
                                 onLongClick = onLongClickRenameChecklist,
-                                onLongClickLabel = stringResource(R.string.a11y_edit_card_layout_reserved),
+                                onLongClickLabel = stringResource(R.string.a11y_customize_app_colors),
                                 longPressTimeoutMs = 350L,
                                 onPressChanged = { pressed -> isChildActionButtonPressed = pressed },
                                 modifier = Modifier

@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -23,8 +24,13 @@ private val Context.userPreferencesDataStore: DataStore<Preferences> by preferen
 
 data class ThemeConfig(
     val isDarkMode: Boolean,
-    val useDynamicColor: Boolean
-)
+    val useDynamicColor: Boolean,
+    val customPrimaryArgb: Int? = null,
+    val customTertiaryArgb: Int? = null,
+) {
+    val hasCustomColors: Boolean
+        get() = customPrimaryArgb != null || customTertiaryArgb != null
+}
 
 data class WidgetPreferences(
     val selectedChecklistId: Long? = null,
@@ -60,7 +66,9 @@ class UserPreferencesRepository(context: Context) {
     val themeConfig: Flow<ThemeConfig> = dataStore.data.map { prefs ->
         ThemeConfig(
             isDarkMode = prefs[KEY_IS_DARK_MODE] ?: true,
-            useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false
+            useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false,
+            customPrimaryArgb = prefs[KEY_CUSTOM_PRIMARY_ARGB],
+            customTertiaryArgb = prefs[KEY_CUSTOM_TERTIARY_ARGB],
         )
     }
 
@@ -372,6 +380,29 @@ class UserPreferencesRepository(context: Context) {
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
+    suspend fun setCustomThemeColors(
+        customPrimaryArgb: Int?,
+        customTertiaryArgb: Int?,
+        disableDynamicColor: Boolean = true,
+    ) {
+        dataStore.edit { prefs ->
+            if (customPrimaryArgb != null) {
+                prefs[KEY_CUSTOM_PRIMARY_ARGB] = customPrimaryArgb
+            } else {
+                prefs.remove(KEY_CUSTOM_PRIMARY_ARGB)
+            }
+            if (customTertiaryArgb != null) {
+                prefs[KEY_CUSTOM_TERTIARY_ARGB] = customTertiaryArgb
+            } else {
+                prefs.remove(KEY_CUSTOM_TERTIARY_ARGB)
+            }
+            if (disableDynamicColor) {
+                prefs[KEY_USE_DYNAMIC_COLOR] = false
+            }
+        }
+        WidgetSyncManager.notifyDataChanged(appContext)
+    }
+
     suspend fun setAppLanguage(language: AppLanguage) {
         AppLanguageManager.writeCachedLanguage(appContext, language)
         dataStore.edit { prefs ->
@@ -408,7 +439,9 @@ class UserPreferencesRepository(context: Context) {
         val prefs = dataStore.data.first()
         val theme = ThemeConfig(
             isDarkMode = prefs[KEY_IS_DARK_MODE] ?: true,
-            useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false
+            useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false,
+            customPrimaryArgb = prefs[KEY_CUSTOM_PRIMARY_ARGB],
+            customTertiaryArgb = prefs[KEY_CUSTOM_TERTIARY_ARGB],
         )
         val language = prefs[KEY_APP_LANGUAGE]?.let { AppLanguage.fromStorageCode(it) }
             ?: AppLanguageManager.readCachedLanguage(appContext)
@@ -500,6 +533,16 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { prefs ->
             prefs[KEY_IS_DARK_MODE] = backupPrefs.isDarkMode
             prefs[KEY_USE_DYNAMIC_COLOR] = backupPrefs.useDynamicColor
+            if (backupPrefs.customPrimaryArgb != null) {
+                prefs[KEY_CUSTOM_PRIMARY_ARGB] = backupPrefs.customPrimaryArgb
+            } else {
+                prefs.remove(KEY_CUSTOM_PRIMARY_ARGB)
+            }
+            if (backupPrefs.customTertiaryArgb != null) {
+                prefs[KEY_CUSTOM_TERTIARY_ARGB] = backupPrefs.customTertiaryArgb
+            } else {
+                prefs.remove(KEY_CUSTOM_TERTIARY_ARGB)
+            }
             prefs[KEY_APP_LANGUAGE] = backupPrefs.appLanguage.storageCode
             prefs[KEY_HAPTICS_MASTER_ENABLED] = backupPrefs.haptics.masterEnabled
             prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
@@ -550,6 +593,8 @@ class UserPreferencesRepository(context: Context) {
     private companion object {
         val KEY_IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
+        val KEY_CUSTOM_PRIMARY_ARGB = intPreferencesKey("custom_primary_argb")
+        val KEY_CUSTOM_TERTIARY_ARGB = intPreferencesKey("custom_tertiary_argb")
         val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         val KEY_HAPTICS_MASTER_ENABLED = booleanPreferencesKey("haptics_master_enabled")
         val KEY_HAPTICS_UI_CLICKS_ENABLED = booleanPreferencesKey("haptics_ui_clicks_enabled")

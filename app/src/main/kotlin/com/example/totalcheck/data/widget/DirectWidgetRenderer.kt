@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -843,6 +844,11 @@ object DirectWidgetRenderer {
             "setBackgroundResource",
             if (isAllDone) style.primaryPillBgRes else style.buttonPillBgRes
         )
+        applyPillBackgroundTint(
+            rv = rv,
+            viewId = R.id.widget_btn_filter_normal,
+            tintColorInt = if (style.hasCustomColors && isAllDone) style.primaryContainer else null
+        )
         rv.setTextColor(
             R.id.widget_btn_filter_normal,
             if (isAllDone) style.onPrimaryContainer else style.textPrimary
@@ -854,6 +860,11 @@ object DirectWidgetRenderer {
             R.id.widget_btn_filter_active,
             "setBackgroundResource",
             style.tertiaryPillBgRes
+        )
+        applyPillBackgroundTint(
+            rv = rv,
+            viewId = R.id.widget_btn_filter_active,
+            tintColorInt = if (style.hasCustomColors) style.accentTertiary else null
         )
         rv.setTextColor(R.id.widget_btn_filter_active, style.onTertiary)
         rv.setOnClickPendingIntent(R.id.widget_btn_filter_active, filterIntent)
@@ -900,6 +911,11 @@ object DirectWidgetRenderer {
             )
             rv.setTextColor(R.id.widget_progress_ratio, style.textMuted)
             rv.setInt(R.id.widget_btn_add_short, "setBackgroundResource", style.primaryPillBgRes)
+            applyPillBackgroundTint(
+                rv = rv,
+                viewId = R.id.widget_btn_add_short,
+                tintColorInt = if (style.hasCustomColors) style.primaryContainer else null
+            )
             rv.setTextColor(R.id.widget_btn_add_short, style.onPrimaryContainer)
             rv.setOnClickPendingIntent(R.id.widget_progress_pill, openAppIntent)
             rv.setOnClickPendingIntent(
@@ -1049,6 +1065,11 @@ object DirectWidgetRenderer {
                 )
                 rv.setTextViewText(slotIds.allSetBadgeId, allSetBadgeText)
                 rv.setInt(slotIds.allSetBadgeId, "setBackgroundResource", style.primaryPillBgRes)
+                applyPillBackgroundTint(
+                    rv = rv,
+                    viewId = slotIds.allSetBadgeId,
+                    tintColorInt = if (style.hasCustomColors) style.primaryContainer else null
+                )
                 rv.setTextColor(slotIds.allSetBadgeId, style.onPrimaryContainer)
                 rv.setInt(slotIds.btnRecheckId, "setBackgroundResource", style.buttonPillBgRes)
                 rv.setTextColor(slotIds.btnRecheckId, style.textPrimary)
@@ -1063,6 +1084,11 @@ object DirectWidgetRenderer {
                     )
                 )
                 rv.setInt(slotIds.btnShowAllId, "setBackgroundResource", style.primaryPillBgRes)
+                applyPillBackgroundTint(
+                    rv = rv,
+                    viewId = slotIds.btnShowAllId,
+                    tintColorInt = if (style.hasCustomColors) style.primaryContainer else null
+                )
                 rv.setTextColor(slotIds.btnShowAllId, style.onPrimaryContainer)
                 rv.setOnClickPendingIntent(
                     slotIds.btnShowAllId,
@@ -1231,6 +1257,16 @@ object DirectWidgetRenderer {
         }
         rowRv.setViewVisibility(slotIds.iconId, View.VISIBLE)
         rowRv.setImageViewResource(slotIds.iconId, leftIconRes)
+        val leftIconTint = if (style.hasCustomColors) {
+            when {
+                item.isChecked -> style.accentPrimary
+                hasAutoRestore -> style.accentPrimary
+                else -> style.accentTertiary
+            }
+        } else {
+            null
+        }
+        applyIconTint(rowRv, slotIds.iconId, leftIconTint)
 
         rowRv.setTextColor(
             slotIds.labelId,
@@ -1244,6 +1280,11 @@ object DirectWidgetRenderer {
             rowRv.setImageViewResource(
                 slotIds.reminderIconId,
                 if (item.isChecked) style.reminderBellMutedIconRes else style.reminderBellIconRes
+            )
+            applyIconTint(
+                rowRv,
+                slotIds.reminderIconId,
+                if (style.hasCustomColors && !item.isChecked) style.accentTertiary else null
             )
         } else {
             rowRv.setViewVisibility(slotIds.reminderIconId, View.GONE)
@@ -1319,6 +1360,15 @@ object DirectWidgetRenderer {
             rv.setViewVisibility(id, if (id == targetId) View.VISIBLE else View.GONE)
         }
         rv.setProgressBar(targetId, 100, progressPct, false)
+        applyProgressTint(
+            rv = rv,
+            viewId = targetId,
+            tintColorInt = if (style.hasCustomColors) {
+                if (isAllDone) style.accentPrimary else style.accentTertiary
+            } else {
+                null
+            }
+        )
         if (ratioViewId != null) {
             val ratioText = WidgetDisplayTextFormatter.formatProgressRatioText(
                 checkedCount = checkedCount,
@@ -1327,6 +1377,30 @@ object DirectWidgetRenderer {
                 defaultProgressRatio = context.getString(R.string.widget_progress_ratio, checkedCount, totalCount),
             )
             rv.setTextViewText(ratioViewId, ratioText)
+        }
+    }
+
+    private fun applyIconTint(rv: RemoteViews, viewId: Int, tintColorInt: Int?) {
+        rv.setInt(viewId, "setColorFilter", tintColorInt ?: 0)
+    }
+
+    private fun applyPillBackgroundTint(rv: RemoteViews, viewId: Int, tintColorInt: Int?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            rv.setColorStateList(
+                viewId,
+                "setBackgroundTintList",
+                tintColorInt?.let { ColorStateList.valueOf(it) }
+            )
+        }
+    }
+
+    private fun applyProgressTint(rv: RemoteViews, viewId: Int, tintColorInt: Int?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            rv.setColorStateList(
+                viewId,
+                "setProgressTintList",
+                tintColorInt?.let { ColorStateList.valueOf(it) }
+            )
         }
     }
 

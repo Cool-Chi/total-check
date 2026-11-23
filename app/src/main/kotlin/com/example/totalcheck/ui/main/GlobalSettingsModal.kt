@@ -1251,10 +1251,11 @@ private fun AppBackupSettingsCard(
                                     }
                                 )
                                 val dynamicSummary = stringResource(
-                                    if (backupPrefs.useDynamicColor) {
-                                        R.string.global_settings_backup_pref_dynamic_on
-                                    } else {
-                                        R.string.global_settings_backup_pref_dynamic_off
+                                    when {
+                                        backupPrefs.useDynamicColor -> R.string.global_settings_backup_pref_dynamic_on
+                                        backupPrefs.customPrimaryArgb != null || backupPrefs.customTertiaryArgb != null ->
+                                            R.string.global_settings_backup_pref_custom_colors
+                                        else -> R.string.global_settings_backup_pref_dynamic_off
                                     }
                                 )
                                 val langSummary = when (backupPrefs.appLanguage) {

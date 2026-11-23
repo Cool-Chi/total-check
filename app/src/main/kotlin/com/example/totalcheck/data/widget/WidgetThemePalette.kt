@@ -14,13 +14,18 @@ import com.example.totalcheck.ui.theme.DarkOnSurface
 import com.example.totalcheck.ui.theme.DarkOnSurfaceVariant
 import com.example.totalcheck.ui.theme.DarkOnTertiary
 import com.example.totalcheck.ui.theme.DarkPrimary
+import com.example.totalcheck.ui.theme.DarkPrimaryContainer
 import com.example.totalcheck.ui.theme.DarkTertiary
+import com.example.totalcheck.ui.theme.DarkTertiaryContainer
 import com.example.totalcheck.ui.theme.LightOnPrimaryContainer
 import com.example.totalcheck.ui.theme.LightOnSurface
 import com.example.totalcheck.ui.theme.LightOnSurfaceVariant
 import com.example.totalcheck.ui.theme.LightOnTertiary
 import com.example.totalcheck.ui.theme.LightPrimary
+import com.example.totalcheck.ui.theme.LightPrimaryContainer
 import com.example.totalcheck.ui.theme.LightTertiary
+import com.example.totalcheck.ui.theme.LightTertiaryContainer
+import com.example.totalcheck.ui.theme.ThemeColorDerivation
 
 enum class WidgetThemeVariant {
     CURATED_DARK,
@@ -31,6 +36,7 @@ enum class WidgetThemeVariant {
 
 data class WidgetThemeStyle(
     val variant: WidgetThemeVariant,
+    val hasCustomColors: Boolean = false,
     @DrawableRes val containerBgRes: Int,
     @DrawableRes val tileUncheckedBgRes: Int,
     @DrawableRes val tileCheckedBgRes: Int,
@@ -52,7 +58,9 @@ data class WidgetThemeStyle(
     @ColorInt val textMuted: Int,
     @ColorInt val accentPrimary: Int,
     @ColorInt val accentTertiary: Int,
+    @ColorInt val primaryContainer: Int,
     @ColorInt val onPrimaryContainer: Int,
+    @ColorInt val tertiaryContainer: Int,
     @ColorInt val onTertiary: Int,
     @ColorInt val onErrorContainer: Int,
 )
@@ -94,7 +102,9 @@ fun resolveWidgetStyle(
                 textMuted = scheme.onSurfaceVariant.toArgb(),
                 accentPrimary = scheme.primary.toArgb(),
                 accentTertiary = scheme.tertiary.toArgb(),
+                primaryContainer = scheme.primaryContainer.toArgb(),
                 onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
+                tertiaryContainer = scheme.tertiaryContainer.toArgb(),
                 onTertiary = scheme.onTertiary.toArgb(),
                 onErrorContainer = CURATED_ON_ERROR_DARK_CONTAINER,
             )
@@ -122,21 +132,44 @@ fun resolveWidgetStyle(
                 textMuted = scheme.onSurfaceVariant.toArgb(),
                 accentPrimary = scheme.primary.toArgb(),
                 accentTertiary = scheme.tertiary.toArgb(),
+                primaryContainer = scheme.primaryContainer.toArgb(),
                 onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
+                tertiaryContainer = scheme.tertiaryContainer.toArgb(),
                 onTertiary = scheme.onTertiary.toArgb(),
                 onErrorContainer = CURATED_ON_ERROR_LIGHT_CONTAINER,
             )
         }
     }
 
+    val hasCustom = themeConfig.hasCustomColors
+    val customScheme = if (hasCustom) {
+        ThemeColorDerivation.buildColorScheme(
+            darkTheme = themeConfig.isDarkMode,
+            customPrimaryArgb = themeConfig.customPrimaryArgb,
+            customTertiaryArgb = themeConfig.customTertiaryArgb,
+        )
+    } else {
+        null
+    }
+    val hasCustomPrimary = themeConfig.customPrimaryArgb != null
+
     return if (themeConfig.isDarkMode) {
         WidgetThemeStyle(
             variant = WidgetThemeVariant.CURATED_DARK,
+            hasCustomColors = hasCustom,
             containerBgRes = R.drawable.widget_bg_curated_dark,
             tileUncheckedBgRes = R.drawable.widget_tile_unchecked_dark,
             tileCheckedBgRes = R.drawable.widget_tile_checked_dark,
-            tileAutoRestoreUncheckedBgRes = R.drawable.widget_tile_auto_restore_unchecked_dark,
-            tileAutoRestoreCheckedBgRes = R.drawable.widget_tile_auto_restore_checked_dark,
+            tileAutoRestoreUncheckedBgRes = if (hasCustomPrimary) {
+                R.drawable.widget_tile_unchecked_dark
+            } else {
+                R.drawable.widget_tile_auto_restore_unchecked_dark
+            },
+            tileAutoRestoreCheckedBgRes = if (hasCustomPrimary) {
+                R.drawable.widget_tile_checked_dark
+            } else {
+                R.drawable.widget_tile_auto_restore_checked_dark
+            },
             dotIconRes = R.drawable.widget_ic_dot_curated_dark,
             autoRestoreDotIconRes = R.drawable.widget_ic_dot_auto_restore_curated_dark,
             checkIconRes = R.drawable.widget_ic_check_curated_dark,
@@ -151,20 +184,31 @@ fun resolveWidgetStyle(
             errorPillBgRes = R.drawable.widget_pill_error_dark,
             textPrimary = DarkOnSurface.toArgb(),
             textMuted = DarkOnSurfaceVariant.toArgb(),
-            accentPrimary = DarkPrimary.toArgb(),
-            accentTertiary = DarkTertiary.toArgb(),
-            onPrimaryContainer = DarkOnPrimaryContainer.toArgb(),
-            onTertiary = DarkOnTertiary.toArgb(),
+            accentPrimary = customScheme?.primary?.toArgb() ?: DarkPrimary.toArgb(),
+            accentTertiary = customScheme?.tertiary?.toArgb() ?: DarkTertiary.toArgb(),
+            primaryContainer = customScheme?.primaryContainer?.toArgb() ?: DarkPrimaryContainer.toArgb(),
+            onPrimaryContainer = customScheme?.onPrimaryContainer?.toArgb() ?: DarkOnPrimaryContainer.toArgb(),
+            tertiaryContainer = customScheme?.tertiaryContainer?.toArgb() ?: DarkTertiaryContainer.toArgb(),
+            onTertiary = customScheme?.onTertiary?.toArgb() ?: DarkOnTertiary.toArgb(),
             onErrorContainer = CURATED_ON_ERROR_DARK_CONTAINER,
         )
     } else {
         WidgetThemeStyle(
             variant = WidgetThemeVariant.CURATED_LIGHT,
+            hasCustomColors = hasCustom,
             containerBgRes = R.drawable.widget_bg_curated_light,
             tileUncheckedBgRes = R.drawable.widget_tile_unchecked_light,
             tileCheckedBgRes = R.drawable.widget_tile_checked_light,
-            tileAutoRestoreUncheckedBgRes = R.drawable.widget_tile_auto_restore_unchecked_light,
-            tileAutoRestoreCheckedBgRes = R.drawable.widget_tile_auto_restore_checked_light,
+            tileAutoRestoreUncheckedBgRes = if (hasCustomPrimary) {
+                R.drawable.widget_tile_unchecked_light
+            } else {
+                R.drawable.widget_tile_auto_restore_unchecked_light
+            },
+            tileAutoRestoreCheckedBgRes = if (hasCustomPrimary) {
+                R.drawable.widget_tile_checked_light
+            } else {
+                R.drawable.widget_tile_auto_restore_checked_light
+            },
             dotIconRes = R.drawable.widget_ic_dot_curated_light,
             autoRestoreDotIconRes = R.drawable.widget_ic_dot_auto_restore_curated_light,
             checkIconRes = R.drawable.widget_ic_check_curated_light,
@@ -179,10 +223,12 @@ fun resolveWidgetStyle(
             errorPillBgRes = R.drawable.widget_pill_error_light,
             textPrimary = LightOnSurface.toArgb(),
             textMuted = LightOnSurfaceVariant.toArgb(),
-            accentPrimary = LightPrimary.toArgb(),
-            accentTertiary = LightTertiary.toArgb(),
-            onPrimaryContainer = LightOnPrimaryContainer.toArgb(),
-            onTertiary = LightOnTertiary.toArgb(),
+            accentPrimary = customScheme?.primary?.toArgb() ?: LightPrimary.toArgb(),
+            accentTertiary = customScheme?.tertiary?.toArgb() ?: LightTertiary.toArgb(),
+            primaryContainer = customScheme?.primaryContainer?.toArgb() ?: LightPrimaryContainer.toArgb(),
+            onPrimaryContainer = customScheme?.onPrimaryContainer?.toArgb() ?: LightOnPrimaryContainer.toArgb(),
+            tertiaryContainer = customScheme?.tertiaryContainer?.toArgb() ?: LightTertiaryContainer.toArgb(),
+            onTertiary = customScheme?.onTertiary?.toArgb() ?: LightOnTertiary.toArgb(),
             onErrorContainer = CURATED_ON_ERROR_LIGHT_CONTAINER,
         )
     }

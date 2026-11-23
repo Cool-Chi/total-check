@@ -1333,6 +1333,20 @@ fun TotalCheckScreen(
                             onSwitchToCreateChecklist = {
                                 openModal(ChecklistModalContent.CreateChecklist, addChecklistFocusRequester)
                             },
+                            onSaveCustomThemeColors = { primaryArgb, tertiaryArgb ->
+                                closeModal(restoreFocus = true)
+                                viewModel.updateCustomThemeColors(
+                                    customPrimaryArgb = primaryArgb,
+                                    customTertiaryArgb = tertiaryArgb,
+                                )
+                                feedbackCoordinator.showMessage(
+                                    if (primaryArgb == null && tertiaryArgb == null) {
+                                        R.string.snackbar_custom_colors_reset
+                                    } else {
+                                        R.string.snackbar_custom_colors_applied
+                                    }
+                                )
+                            },
                             onExited = {
                                 if (!isModalOpen) {
                                     modalContent = null

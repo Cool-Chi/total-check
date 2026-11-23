@@ -332,6 +332,7 @@
     <string name="global_settings_backup_pref_light">Light theme</string>
     <string name="global_settings_backup_pref_dynamic_on">Dynamic color</string>
     <string name="global_settings_backup_pref_dynamic_off">Curated palette</string>
+    <string name="global_settings_backup_pref_custom_colors">Custom colors</string>
     <string name="global_settings_backup_merge_apply_prefs">Also apply theme &amp; language settings when merging</string>
     <string name="global_settings_backup_action_merge">Merge Import</string>
     <string name="global_settings_backup_action_overwrite">Overwrite Restore</string>
@@ -346,6 +347,31 @@
     <string name="snackbar_app_backup_copied_json">Copied full backup JSON to clipboard</string>
     <string name="snackbar_app_backup_restored_merge">Merged %1$d lists (%2$d items) from backup</string>
     <string name="snackbar_app_backup_restored_overwrite">Restored %1$d lists (%2$d items) and replaced local data</string>
+
+    <!-- Custom Theme Colors -->
+    <string name="a11y_customize_app_colors">Customize app theme colors</string>
+    <string name="color_picker_title">App Theme Colors</string>
+    <string name="cd_color_picker_preview_light">Preview light mode</string>
+    <string name="cd_color_picker_preview_dark">Preview dark mode</string>
+    <string name="cd_color_picker_reset_defaults">Reset to default colors</string>
+    <string name="color_picker_action_apply">Apply Colors</string>
+    <string name="color_picker_dynamic_override_hint">Applying turns off Dynamic Color and switches to your custom palette.</string>
+    <string name="color_picker_role_primary">Primary Accent</string>
+    <string name="color_picker_role_tertiary">Unchecked Accent</string>
+    <string name="color_picker_preview_tab_primary">Carry-On</string>
+    <string name="color_picker_preview_tab_secondary">Trip Pack</string>
+    <string name="color_picker_preview_badge_dark">Dark Preview</string>
+    <string name="color_picker_preview_badge_light">Light Preview</string>
+    <string name="color_picker_preview_item_unchecked">Keys &amp; Access Card</string>
+    <string name="color_picker_preview_item_auto_restore">Power Bank (Auto-Restore)</string>
+    <string name="cd_color_picker_preset_default">Default preset color %1$s</string>
+    <string name="cd_color_picker_preset_color">Preset color %1$s</string>
+    <string name="cd_color_picker_sv_pad">Saturation and brightness palette</string>
+    <string name="cd_color_picker_hue_slider">Hue spectrum slider</string>
+    <string name="cd_color_picker_paste_hex">Paste hex color code</string>
+    <string name="color_picker_hex_invalid_hint">Enter a valid 6-digit hex code (e.g. 38BDF8)</string>
+    <string name="snackbar_custom_colors_applied">Applied custom theme colors</string>
+    <string name="snackbar_custom_colors_reset">Restored default curated palette</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">Loading checklists</string>

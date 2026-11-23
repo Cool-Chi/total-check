@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
             ) {
                 TotalCheckTheme(
                     darkTheme = currentTheme.isDarkMode,
-                    dynamicColor = currentTheme.useDynamicColor
+                    dynamicColor = currentTheme.useDynamicColor,
+                    customPrimaryArgb = currentTheme.customPrimaryArgb,
+                    customTertiaryArgb = currentTheme.customTertiaryArgb,
                 ) {
                     RadialThemeTransitionContainer(
                         onToggleTheme = { mainViewModel.toggleDarkMode() },

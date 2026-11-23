@@ -122,6 +122,12 @@ internal sealed interface ChecklistModalContent {
         val pendingLabel: String,
         val sourceChecklistId: Long,
     ) : ChecklistModalContent
+    data class CustomizeThemeColors(
+        val isDarkMode: Boolean,
+        val useDynamicColor: Boolean,
+        val initialPrimaryArgb: Int?,
+        val initialTertiaryArgb: Int?,
+    ) : ChecklistModalContent
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -169,6 +175,7 @@ internal fun ScopedModalHost(
     itemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
     onConfirmMigrateItem: (item: CheckItemEntity, targetChecklistId: Long, updatedLabel: String) -> Unit = { _, _, _ -> },
     onSwitchToCreateChecklist: () -> Unit = {},
+    onSaveCustomThemeColors: (primaryArgb: Int?, tertiaryArgb: Int?) -> Unit = { _, _ -> },
     onExited: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -203,7 +210,8 @@ internal fun ScopedModalHost(
     val isTextInputModal = modalContent is ChecklistModalContent.CreateChecklist ||
         modalContent is ChecklistModalContent.RenameChecklist
     val supportsDynamicIme = isTextInputModal ||
-        modalContent is ChecklistModalContent.ConfigureReminder
+        modalContent is ChecklistModalContent.ConfigureReminder ||
+        modalContent is ChecklistModalContent.CustomizeThemeColors
     var expectImeForModal by remember(sessionKey) { mutableStateOf(isTextInputModal) }
     var isPrimaryInputFocused by remember(sessionKey) { mutableStateOf(false) }
     var isTitleInputFocused by remember(sessionKey) { mutableStateOf(false) }
@@ -607,6 +615,23 @@ internal fun ScopedModalHost(
                     onRequestClose = onRequestClose,
                     onConfirmMigrateItem = onConfirmMigrateItem,
                     onSwitchToCreateChecklist = onSwitchToCreateChecklist,
+                )
+
+                is ChecklistModalContent.CustomizeThemeColors -> CustomizeThemeColorsModalBody(
+                    modalContent = modalContent,
+                    sessionKey = sessionKey,
+                    isOpen = isOpen,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onExpectImeChange = { expectImeForModal = it },
+                    onPrimaryInputFocusedChange = { isPrimaryInputFocused = it },
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onSaveCustomThemeColors = onSaveCustomThemeColors,
                 )
             }
         }

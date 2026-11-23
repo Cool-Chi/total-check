@@ -332,6 +332,7 @@
     <string name="global_settings_backup_pref_light">淺色主題</string>
     <string name="global_settings_backup_pref_dynamic_on">動態取色</string>
     <string name="global_settings_backup_pref_dynamic_off">精調色盤</string>
+    <string name="global_settings_backup_pref_custom_colors">自訂配色</string>
     <string name="global_settings_backup_merge_apply_prefs">合併時同步套用外觀與語言設定</string>
     <string name="global_settings_backup_action_merge">合併匯入</string>
     <string name="global_settings_backup_action_overwrite">覆蓋還原</string>
@@ -346,6 +347,31 @@
     <string name="snackbar_app_backup_copied_json">已複製完整備份 JSON 至剪貼簿</string>
     <string name="snackbar_app_backup_restored_merge">已合併匯入 %1$d 張清單（共 %2$d 個項目）</string>
     <string name="snackbar_app_backup_restored_overwrite">已完成覆蓋還原 %1$d 張清單（共 %2$d 個項目）</string>
+
+    <!-- Custom Theme Colors -->
+    <string name="a11y_customize_app_colors">自訂應用程式色彩</string>
+    <string name="color_picker_title">自訂應用程式色彩</string>
+    <string name="cd_color_picker_preview_light">預覽亮色模式</string>
+    <string name="cd_color_picker_preview_dark">預覽暗色模式</string>
+    <string name="cd_color_picker_reset_defaults">恢復預設配色</string>
+    <string name="color_picker_action_apply">套用色彩</string>
+    <string name="color_picker_dynamic_override_hint">套用後將自動關閉動態取色，改以自訂配色顯示。</string>
+    <string name="color_picker_role_primary">主強調色</string>
+    <string name="color_picker_role_tertiary">待備強調色</string>
+    <string name="color_picker_preview_tab_primary">隨身包</string>
+    <string name="color_picker_preview_tab_secondary">返鄉行李</string>
+    <string name="color_picker_preview_badge_dark">暗色預覽</string>
+    <string name="color_picker_preview_badge_light">亮色預覽</string>
+    <string name="color_picker_preview_item_unchecked">鑰匙與門禁卡</string>
+    <string name="color_picker_preview_item_auto_restore">行動電源（自動復原）</string>
+    <string name="cd_color_picker_preset_default">預設色票 %1$s</string>
+    <string name="cd_color_picker_preset_color">精選色票 %1$s</string>
+    <string name="cd_color_picker_sv_pad">飽和度與明度調色方塊</string>
+    <string name="cd_color_picker_hue_slider">色相光譜滑桿</string>
+    <string name="cd_color_picker_paste_hex">貼上 Hex 色碼</string>
+    <string name="color_picker_hex_invalid_hint">請輸入有效的 6 位十六進位色碼（例如 38BDF8）</string>
+    <string name="snackbar_custom_colors_applied">已套用自訂應用程式色彩</string>
+    <string name="snackbar_custom_colors_reset">已恢復精調預設配色</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">正在載入清單資料</string>

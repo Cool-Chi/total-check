@@ -559,6 +559,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateCustomThemeColors(
+        customPrimaryArgb: Int?,
+        customTertiaryArgb: Int?,
+    ) {
+        val current = _themeConfig.value ?: ThemeConfig(isDarkMode = true, useDynamicColor = false)
+        val nextConfig = current.copy(
+            useDynamicColor = false,
+            customPrimaryArgb = customPrimaryArgb,
+            customTertiaryArgb = customTertiaryArgb,
+        )
+        _themeConfig.value = nextConfig
+        WidgetSyncManager.onThemeChanged(getApplication(), nextConfig)
+        viewModelScope.launch {
+            preferencesRepository.setCustomThemeColors(
+                customPrimaryArgb = customPrimaryArgb,
+                customTertiaryArgb = customTertiaryArgb,
+                disableDynamicColor = true,
+            )
+        }
+    }
+
     fun setAppLanguage(language: AppLanguage) {
         viewModelScope.launch {
             preferencesRepository.setAppLanguage(language)
@@ -1241,7 +1262,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isDarkMode = snapshot.themeConfig.isDarkMode,
                         useDynamicColor = snapshot.themeConfig.useDynamicColor,
                         appLanguage = snapshot.appLanguage,
-                        haptics = snapshot.hapticSettings
+                        haptics = snapshot.hapticSettings,
+                        customPrimaryArgb = snapshot.themeConfig.customPrimaryArgb,
+                        customTertiaryArgb = snapshot.themeConfig.customTertiaryArgb,
                     ),
                     globalTags = snapshot.globalTags,
                     checklists = allChecklists,
@@ -1313,7 +1336,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     payload.preferences?.let { backupPrefs ->
                         val nextTheme = ThemeConfig(
                             isDarkMode = backupPrefs.isDarkMode,
-                            useDynamicColor = backupPrefs.useDynamicColor
+                            useDynamicColor = backupPrefs.useDynamicColor,
+                            customPrimaryArgb = backupPrefs.customPrimaryArgb,
+                            customTertiaryArgb = backupPrefs.customTertiaryArgb,
                         )
                         _themeConfig.value = nextTheme
                         preferencesRepository.applyBackupPreferences(backupPrefs)
@@ -1369,7 +1394,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         payload.preferences?.let { backupPrefs ->
                             val nextTheme = ThemeConfig(
                                 isDarkMode = backupPrefs.isDarkMode,
-                                useDynamicColor = backupPrefs.useDynamicColor
+                                useDynamicColor = backupPrefs.useDynamicColor,
+                                customPrimaryArgb = backupPrefs.customPrimaryArgb,
+                                customTertiaryArgb = backupPrefs.customTertiaryArgb,
                             )
                             _themeConfig.value = nextTheme
                             preferencesRepository.applyBackupPreferences(backupPrefs)

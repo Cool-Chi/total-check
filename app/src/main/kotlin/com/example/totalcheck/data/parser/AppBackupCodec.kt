@@ -9,6 +9,7 @@ import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.ui.main.TagCatalog
 import com.example.totalcheck.ui.main.TagDefinition
+import com.example.totalcheck.ui.theme.ThemeColorDerivation
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -19,7 +20,9 @@ data class AppBackupPreferences(
     val isDarkMode: Boolean,
     val useDynamicColor: Boolean,
     val appLanguage: AppLanguage,
-    val haptics: HapticSettings = HapticSettings()
+    val haptics: HapticSettings = HapticSettings(),
+    val customPrimaryArgb: Int? = null,
+    val customTertiaryArgb: Int? = null,
 )
 
 data class AppBackupChecklistEntry(
@@ -210,6 +213,12 @@ object AppBackupCodec {
                 JSONObject().apply {
                     put("isDarkMode", preferences.isDarkMode)
                     put("useDynamicColor", preferences.useDynamicColor)
+                    preferences.customPrimaryArgb?.let {
+                        put("customPrimaryHex", ThemeColorDerivation.formatHex(it))
+                    }
+                    preferences.customTertiaryArgb?.let {
+                        put("customTertiaryHex", ThemeColorDerivation.formatHex(it))
+                    }
                     put("appLanguage", preferences.appLanguage.storageCode)
                     put(
                         "haptics",
@@ -265,7 +274,9 @@ object AppBackupCodec {
                 isDarkMode = obj.optBoolean("isDarkMode", true),
                 useDynamicColor = obj.optBoolean("useDynamicColor", false),
                 appLanguage = AppLanguage.fromStorageCode(obj.optString("appLanguage", AppLanguage.SYSTEM.storageCode)),
-                haptics = parsedHaptics
+                haptics = parsedHaptics,
+                customPrimaryArgb = ThemeColorDerivation.parseHexOrNull(obj.optString("customPrimaryHex", "")),
+                customTertiaryArgb = ThemeColorDerivation.parseHexOrNull(obj.optString("customTertiaryHex", "")),
             )
         }
 
