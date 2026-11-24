@@ -1,7 +1,10 @@
-# TotalCheck — 全面性能審查、潛在問題與結構優化待修復清單 (`docs/AUDIT_TODO.md`)
+# TotalCheck — 全面性能審查、潛在問題與結構優化紀錄（已全數結案歸檔） (`docs/AUDIT_TODO.md`)
 
-> **審查基準版本**：`v0.23.0`（`versionCode = 12`，共 47 支主程式 `.kt` 檔、1 支單元測試檔、335 項三語系字串鍵值）
-> **嚴重度定義**：
+> **歸檔狀態**：✅ **19 項審查項目（`PERF-01..05`、`BUG-01..06`、`DUP-01..04`、`CLEAN-01..04`）已於 `v0.23.1` ～ `v0.23.3` 全數修復驗證完畢，本文件轉為歷史設計脈絡歸檔，供後續維護回溯防踩坑之用。**
+> **最新專案對齊基準**：`v0.28.1`（`versionCode = 20`，共 64 支正式 `.kt` 檔、1 支單元測試檔、355 項三語系 `<string>` 鍵值、53 項現役正式 UI 元件）。
+> **後續演進備註**：原 `DUP-04` 提及之超大檔案已完成徹底拆分（原 `CapsuleComponents.kt` 已完全移除並拆分為 `CapsuleProgressModule.kt`、`CapsuleCheckItemRow.kt`、`CapsuleCheckItemSubComponents.kt`，並延伸拆出 `ChecklistPageContent.kt`、獨立彈窗檔、`ReminderReliabilityComponents.kt` 與 `ThemeColorPickerModal.kt`）；下表保留原 `v0.23.0` 審查時之行號與脈絡以供對照。
+>
+> **原審查嚴重度定義**：
 > - **P0（高危／資料完整性或測試阻斷）**：可能導致使用者資料遺失、跨表狀態不一致或編譯／測試任務失敗。
 > - **P1（顯著性能瓶頸／功能邏輯瑕疵）**：造成不必要的高頻資料庫 I/O、二次 Flow 重算、特定情境功能失效或 APK 體積膨脹。
 > - **P2（架構重複／中度效能與可維護性）**：跨檔案重複邏輯（違反 DRY）、超大單一檔案（God File）、非惰性列表渲染或過時 API。
@@ -9,9 +12,9 @@
 
 ---
 
-## 1. 審查總覽索引（Quick Summary Matrix）
+## 1. 歷史審查總覽索引（全數已結案）
 
-| 編號 | 類別 | 嚴重度 | 目標檔案與行號 | 問題摘要 |
+| 編號 | 類別 | 嚴重度 | 原審查目標檔案與行號 (`v0.23.0`) | 問題摘要（均已修復） |
 | :--- | :---: | :---: | :--- | :--- |
 | `BUG-01` | 資料完整性 | **P0** | `ChecklistRepository.kt:301-344` | 全量覆蓋還原（`importAppBackupOverwrite`）與多表寫入未包覆 `database.withTransaction`，中途異常將導致既有資料永久清空 |
 | `BUG-02` | 測試阻斷 | **P0** | `MainScreenViewModelTest.kt:1-27` | 單元測試仍引用 M1 舊類別（`DataRepository`、`MainScreenViewModel`），導致 `:app:testDebugUnitTest` 編譯失敗 |
