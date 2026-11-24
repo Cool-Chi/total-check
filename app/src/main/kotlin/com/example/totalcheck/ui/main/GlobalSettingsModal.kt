@@ -151,6 +151,7 @@ internal fun GlobalSettingsModalOverlay(
     reliabilityStatus: ReminderReliabilityStatus,
     globalTagPool: List<TagDefinition>,
     onCreateGlobalTag: (name: String, iconKey: String) -> Unit,
+    onUpdateGlobalTag: (originalTag: TagDefinition, newName: String, newIconKey: String) -> Unit = { _, _, _ -> },
     onDeleteGlobalTag: (TagDefinition) -> Unit,
     totalChecklistCount: Int,
     totalActiveItemCount: Int,
@@ -182,11 +183,28 @@ internal fun GlobalSettingsModalOverlay(
     // 單頁面板內各區塊狀態
     var newGlobalTagName by remember { mutableStateOf("") }
     var selectedGlobalIconKey by remember { mutableStateOf(TagCatalog.DEFAULT_ICON_KEY) }
+    var editingGlobalTag by remember { mutableStateOf<TagDefinition?>(null) }
     var pendingBackup by remember { mutableStateOf<PendingBackupReview?>(null) }
     var backupErrorMessage by remember { mutableStateOf<String?>(null) }
     var applyPrefsOnMerge by remember { mutableStateOf(false) }
     var isOverwriteArmed by remember { mutableStateOf(false) }
     var isApplyingBackup by remember { mutableStateOf(false) }
+
+    LaunchedEffect(globalTagPool, editingGlobalTag) {
+        val currentEdit = editingGlobalTag
+        if (currentEdit != null && globalTagPool.none { it.name == currentEdit.name }) {
+            editingGlobalTag = null
+            newGlobalTagName = ""
+            selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+        }
+    }
+    LaunchedEffect(isOpen) {
+        if (!isOpen && editingGlobalTag != null) {
+            editingGlobalTag = null
+            newGlobalTagName = ""
+            selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+        }
+    }
 
     LaunchedEffect(isOpen, isReducedMotion) {
         if (isOpen) {
@@ -440,6 +458,36 @@ internal fun GlobalSettingsModalOverlay(
                                 onNewTagNameChange = { newGlobalTagName = it },
                                 selectedIconKey = selectedGlobalIconKey,
                                 onSelectIconKey = { selectedGlobalIconKey = it },
+                                editingTag = editingGlobalTag,
+                                onSelectTagToEdit = { tagDef ->
+                                    if (editingGlobalTag?.name == tagDef.name && editingGlobalTag?.scope == tagDef.scope) {
+                                        editingGlobalTag = null
+                                        newGlobalTagName = ""
+                                        selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                    } else {
+                                        editingGlobalTag = tagDef
+                                        newGlobalTagName = tagDef.name
+                                        selectedGlobalIconKey = tagDef.iconKey
+                                    }
+                                },
+                                onCancelEditTag = {
+                                    editingGlobalTag = null
+                                    newGlobalTagName = ""
+                                    selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                },
+                                onUpdateTag = { original, cleanName, iconKey ->
+                                    onUpdateGlobalTag(original, cleanName, iconKey)
+                                    editingGlobalTag = null
+                                    newGlobalTagName = ""
+                                    selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    tactileHaptics.performUiToggle()
+                                },
                                 onCreateTag = { cleanName, iconKey ->
                                     onCreateGlobalTag(cleanName, iconKey)
                                     newGlobalTagName = ""
@@ -447,7 +495,14 @@ internal fun GlobalSettingsModalOverlay(
                                     focusManager.clearFocus()
                                     tactileHaptics.performUiToggle()
                                 },
-                                onDeleteTag = onDeleteGlobalTag
+                                onDeleteTag = { tagDef ->
+                                    if (editingGlobalTag?.name == tagDef.name && editingGlobalTag?.scope == tagDef.scope) {
+                                        editingGlobalTag = null
+                                        newGlobalTagName = ""
+                                        selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+                                    }
+                                    onDeleteGlobalTag(tagDef)
+                                }
                             )
 
                             // 卡片 4：設定與資料備份（SAF 檔案匯出匯入為主，另附剪貼簿複製與貼上）
@@ -840,6 +895,10 @@ private fun GlobalTagsSettingsCard(
     onNewTagNameChange: (String) -> Unit,
     selectedIconKey: String,
     onSelectIconKey: (String) -> Unit,
+    editingTag: TagDefinition?,
+    onSelectTagToEdit: (TagDefinition) -> Unit,
+    onCancelEditTag: () -> Unit,
+    onUpdateTag: (originalTag: TagDefinition, cleanName: String, iconKey: String) -> Unit,
     onCreateTag: (cleanName: String, iconKey: String) -> Unit,
     onDeleteTag: (TagDefinition) -> Unit
 ) {
@@ -874,7 +933,11 @@ private fun GlobalTagsSettingsCard(
                 selectedIconKey = selectedIconKey,
                 onSelectIconKey = onSelectIconKey,
                 onCreateTag = onCreateTag,
-                onDeleteTag = onDeleteTag
+                onDeleteTag = onDeleteTag,
+                editingTag = editingTag,
+                onSelectTagToEdit = onSelectTagToEdit,
+                onCancelEditTag = onCancelEditTag,
+                onUpdateTag = onUpdateTag
             )
         }
     }

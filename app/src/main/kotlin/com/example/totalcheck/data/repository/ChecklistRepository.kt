@@ -583,6 +583,57 @@ class ChecklistRepository(
         return previousTagsByItemId
     }
 
+    suspend fun renameTagAcrossItems(
+        oldTagToken: String,
+        newTagToken: String,
+        checklistId: Long? = null
+    ): Int {
+        val cleanOld = com.example.totalcheck.ui.main.TagCatalog.sanitizeTagToken(oldTagToken)
+        val cleanNew = com.example.totalcheck.ui.main.TagCatalog.sanitizeTagToken(newTagToken)
+        if (cleanOld.isEmpty() || cleanNew.isEmpty() || cleanOld == cleanNew) return 0
+        val now = System.currentTimeMillis()
+        val updatedCount = database.withTransaction {
+            val targetItems = if (checklistId != null) {
+                dao.getItemsByChecklist(checklistId)
+            } else {
+                dao.getAllItems()
+            }
+            val updatedEntities = ArrayList<CheckItemEntity>()
+            val logs = ArrayList<ItemStatusLogEntity>()
+            for (item in targetItems) {
+                val currentTags = com.example.totalcheck.ui.main.TagCatalog.parseItemTags(item.tags)
+                if (cleanOld in currentTags) {
+                    val replacedTags = currentTags
+                        .map { token -> if (token == cleanOld) cleanNew else token }
+                        .distinct()
+                    val nextSerialized = com.example.totalcheck.ui.main.TagCatalog.serializeItemTags(replacedTags)
+                    if (nextSerialized != item.tags) {
+                        updatedEntities.add(item.copy(tags = nextSerialized, updatedAt = now))
+                        logs.add(
+                            ItemStatusLogEntity(
+                                itemId = item.id,
+                                checklistId = item.checklistId,
+                                actionType = ItemStatusLogEntity.ActionType.TAGS_UPDATED,
+                                previousValue = item.tags,
+                                newValue = nextSerialized,
+                                occurredAt = now
+                            )
+                        )
+                    }
+                }
+            }
+            if (updatedEntities.isNotEmpty()) {
+                dao.updateItems(updatedEntities)
+                runCatching { itemStatusLogDao.insertLogs(logs) }
+            }
+            updatedEntities.size
+        }
+        if (updatedCount > 0) {
+            WidgetSyncManager.notifyDataChanged(appContext)
+        }
+        return updatedCount
+    }
+
     suspend fun restoreItemTagsSnapshot(previousTagsByItemId: Map<Long, String>) {
         if (previousTagsByItemId.isEmpty()) return
         val now = System.currentTimeMillis()

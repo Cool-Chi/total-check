@@ -136,6 +136,39 @@ class UserPreferencesRepository(context: Context) {
             }
             prefs[KEY_TAG_POOL_JSON] = TagCatalog.serializeTagPool(updated)
         }
+        WidgetSyncManager.notifyDataChanged(appContext)
+    }
+
+    suspend fun updateTagInPool(
+        originalName: String,
+        updatedTag: TagDefinition
+    ): Boolean {
+        val cleanOriginal = TagCatalog.sanitizeTagName(originalName)
+        val cleanNew = TagCatalog.sanitizeTagName(updatedTag.name)
+        if (cleanOriginal.isEmpty() || cleanNew.isEmpty()) return false
+        val normalized = updatedTag.copy(
+            name = cleanNew,
+            iconKey = updatedTag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+            scope = TagScope.GLOBAL
+        )
+        var didUpdate = false
+        dataStore.edit { prefs ->
+            val current = TagCatalog.deserializeTagPool(
+                rawJson = prefs[KEY_TAG_POOL_JSON],
+                scope = TagScope.GLOBAL,
+                useDefaultSeedWhenMissing = true
+            )
+            val idx = current.indexOfFirst { it.name == cleanOriginal }
+            if (idx < 0) return@edit
+            if (cleanNew != cleanOriginal && current.any { it.name == cleanNew }) return@edit
+            val updated = current.toMutableList().apply { set(idx, normalized) }
+            prefs[KEY_TAG_POOL_JSON] = TagCatalog.serializeTagPool(updated)
+            didUpdate = true
+        }
+        if (didUpdate) {
+            WidgetSyncManager.notifyDataChanged(appContext)
+        }
+        return didUpdate
     }
 
     suspend fun removeTag(tagName: String): Pair<TagDefinition?, Int> {
@@ -204,6 +237,40 @@ class UserPreferencesRepository(context: Context) {
             map[checklistId] = updated
             prefs[KEY_CHECKLIST_TAG_POOLS_JSON] = TagCatalog.serializeChecklistTagsMap(map)
         }
+        WidgetSyncManager.notifyDataChanged(appContext)
+    }
+
+    suspend fun updateChecklistTagInPool(
+        checklistId: Long,
+        originalName: String,
+        updatedTag: TagDefinition
+    ): Boolean {
+        if (checklistId <= 0L) return false
+        val cleanOriginal = TagCatalog.sanitizeTagName(originalName)
+        val cleanNew = TagCatalog.sanitizeTagName(updatedTag.name)
+        if (cleanOriginal.isEmpty() || cleanNew.isEmpty()) return false
+        val normalized = updatedTag.copy(
+            name = cleanNew,
+            iconKey = updatedTag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+            scope = TagScope.CHECKLIST
+        )
+        var didUpdate = false
+        dataStore.edit { prefs ->
+            val map = TagCatalog.deserializeChecklistTagsMap(prefs[KEY_CHECKLIST_TAG_POOLS_JSON])
+                .toMutableMap()
+            val current = map[checklistId].orEmpty()
+            val idx = current.indexOfFirst { it.name == cleanOriginal }
+            if (idx < 0) return@edit
+            if (cleanNew != cleanOriginal && current.any { it.name == cleanNew }) return@edit
+            val updated = current.toMutableList().apply { set(idx, normalized) }
+            map[checklistId] = updated
+            prefs[KEY_CHECKLIST_TAG_POOLS_JSON] = TagCatalog.serializeChecklistTagsMap(map)
+            didUpdate = true
+        }
+        if (didUpdate) {
+            WidgetSyncManager.notifyDataChanged(appContext)
+        }
+        return didUpdate
     }
 
     suspend fun removeChecklistTag(checklistId: Long, tagName: String): Pair<TagDefinition?, Int> {

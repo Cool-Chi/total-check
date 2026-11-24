@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
@@ -213,7 +214,7 @@ internal fun CapsuleItemEditActionToolbar(
 }
 
 /**
- * UI-27 項目提醒時間（位於狀態窗左側，onSurfaceVariant 中性色；指定日期改為置中上下兩行排列）。
+ * UI-27 項目提醒時間（位於狀態窗左側，onSurfaceVariant 中性色；指定日期與週期提醒皆採置中上下兩行排列，略過一次時於上行附加略過前綴並整體淡化）。
  */
 @Composable
 internal fun CapsuleItemReminderTimeBadge(
@@ -233,6 +234,7 @@ internal fun CapsuleItemReminderTimeBadge(
     val maskedRepeat = activeItemReminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
     val specificDateEpochDay = activeItemReminder.targetDateEpochDay
     val isSpecificDateBadge = maskedRepeat == 0 && specificDateEpochDay != null
+    val isRecurringBadge = maskedRepeat != 0
     val reminderTimeColor = if (isSkippedOnce) {
         colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
     } else {
@@ -269,8 +271,17 @@ internal fun CapsuleItemReminderTimeBadge(
             .testTag("item_reminder_badge_$itemId"),
         contentAlignment = Alignment.Center
     ) {
-        if (isSpecificDateBadge && specificDateEpochDay != null) {
-            val dateLabel = ReminderFormatter.formatDateTabLabel(specificDateEpochDay)
+        if ((isSpecificDateBadge && specificDateEpochDay != null) || isRecurringBadge) {
+            val topLineText = if (isSpecificDateBadge && specificDateEpochDay != null) {
+                ReminderFormatter.formatDateTabLabel(specificDateEpochDay)
+            } else {
+                val rawRepeatLabel = ReminderFormatter.formatRepeatSummary(context, maskedRepeat)
+                if (isSkippedOnce) {
+                    stringResource(R.string.reminder_badge_skipped_prefix, rawRepeatLabel)
+                } else {
+                    rawRepeatLabel
+                }
+            }
             val timeLabel = ReminderFormatter.formatTime(
                 activeItemReminder.hour,
                 activeItemReminder.minute
@@ -279,7 +290,7 @@ internal fun CapsuleItemReminderTimeBadge(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = dateLabel,
+                    text = topLineText,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
@@ -289,7 +300,8 @@ internal fun CapsuleItemReminderTimeBadge(
                     color = reminderTimeColor.copy(alpha = reminderTimeColor.alpha * 0.78f),
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 88.dp)
                 )
                 Text(
                     text = timeLabel,

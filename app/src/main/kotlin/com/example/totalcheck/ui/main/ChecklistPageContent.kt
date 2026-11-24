@@ -623,6 +623,27 @@ internal fun ChecklistPageContent(
                         )
                     }
                 },
+                onUpdateTagInPool = { originalTag, newName, newIconKey ->
+                    viewModel.updateTagInPool(
+                        originalTag = originalTag,
+                        newName = newName,
+                        newIconKey = newIconKey,
+                        checklistId = if (originalTag.scope == TagScope.CHECKLIST) checklist.id else null
+                    ) { outcome ->
+                        when (outcome) {
+                            is MainViewModel.UpdateTagOutcome.Updated -> {
+                                feedbackCoordinator.showMessage(
+                                    R.string.snackbar_updated_pool_tag,
+                                    outcome.tag.name
+                                )
+                            }
+                            MainViewModel.UpdateTagOutcome.DuplicateName -> {
+                                feedbackCoordinator.showMessage(R.string.tag_edit_duplicate_name_error)
+                            }
+                            MainViewModel.UpdateTagOutcome.NoChange -> Unit
+                        }
+                    }
+                },
                 onDeleteTagFromPool = { tagDef ->
                     viewModel.deleteTagFromPool(
                         tag = tagDef,

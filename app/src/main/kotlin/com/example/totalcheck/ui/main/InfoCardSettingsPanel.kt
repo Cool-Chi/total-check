@@ -208,6 +208,7 @@ internal fun InfoCardSettingsPanelContent(
     onActiveCardIndexChanged: (Int) -> Unit,
     checklistTagPool: List<TagDefinition>,
     onCreateTagInPool: (name: String, iconKey: String, scope: TagScope) -> Unit,
+    onUpdateTagInPool: (originalTag: TagDefinition, newName: String, newIconKey: String) -> Unit = { _, _, _ -> },
     onDeleteTagFromPool: (TagDefinition) -> Unit,
     totalItemCount: Int,
     archivedCount: Int,
@@ -273,9 +274,26 @@ internal fun InfoCardSettingsPanelContent(
         }
     }
 
-    // 保存清單標籤卡片的輸入草稿與圖示選擇，左右循環切換時不遺失草稿
-    var checklistNewTagName by remember { mutableStateOf("") }
-    var checklistSelectedIconKey by remember { mutableStateOf(TagCatalog.DEFAULT_ICON_KEY) }
+    // 保存清單標籤卡片的輸入草稿、編輯目標與圖示選擇，左右循環切換時不遺失草稿
+    var checklistNewTagName by remember(checklistId) { mutableStateOf("") }
+    var checklistSelectedIconKey by remember(checklistId) { mutableStateOf(TagCatalog.DEFAULT_ICON_KEY) }
+    var editingChecklistTag by remember(checklistId) { mutableStateOf<TagDefinition?>(null) }
+
+    LaunchedEffect(checklistTagPool, editingChecklistTag) {
+        val currentEdit = editingChecklistTag
+        if (currentEdit != null && checklistTagPool.none { it.name == currentEdit.name }) {
+            editingChecklistTag = null
+            checklistNewTagName = ""
+            checklistSelectedIconKey = TagCatalog.DEFAULT_ICON_KEY
+        }
+    }
+    LaunchedEffect(settledLogicalIndex) {
+        if (settledLogicalIndex != 0 && editingChecklistTag != null) {
+            editingChecklistTag = null
+            checklistNewTagName = ""
+            checklistSelectedIconKey = TagCatalog.DEFAULT_ICON_KEY
+        }
+    }
 
     Column(
         modifier = modifier
@@ -442,6 +460,36 @@ internal fun InfoCardSettingsPanelContent(
                         onNewTagNameChange = { checklistNewTagName = it },
                         selectedIconKey = checklistSelectedIconKey,
                         onSelectIconKey = { checklistSelectedIconKey = it },
+                        editingTag = editingChecklistTag,
+                        onSelectTagToEdit = { tagDef ->
+                            if (editingChecklistTag?.name == tagDef.name && editingChecklistTag?.scope == tagDef.scope) {
+                                editingChecklistTag = null
+                                checklistNewTagName = ""
+                                checklistSelectedIconKey = TagCatalog.DEFAULT_ICON_KEY
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            } else {
+                                editingChecklistTag = tagDef
+                                checklistNewTagName = tagDef.name
+                                checklistSelectedIconKey = tagDef.iconKey
+                            }
+                        },
+                        onCancelEditTag = {
+                            editingChecklistTag = null
+                            checklistNewTagName = ""
+                            checklistSelectedIconKey = TagCatalog.DEFAULT_ICON_KEY
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        },
+                        onUpdateTag = { original, cleanName, iconKey ->
+                            onUpdateTagInPool(original, cleanName, iconKey)
+                            editingChecklistTag = null
+                            checklistNewTagName = ""
+                            checklistSelectedIconKey = TagCatalog.DEFAULT_ICON_KEY
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            tactileHaptics.performUiToggle()
+                        },
                         onCreateTag = { cleanName, iconKey ->
                             onCreateTagInPool(cleanName, iconKey, TagScope.CHECKLIST)
                             checklistNewTagName = ""
@@ -449,7 +497,14 @@ internal fun InfoCardSettingsPanelContent(
                             focusManager.clearFocus()
                             tactileHaptics.performUiToggle()
                         },
-                        onDeleteTag = onDeleteTagFromPool,
+                        onDeleteTag = { tagDef ->
+                            if (editingChecklistTag?.name == tagDef.name && editingChecklistTag?.scope == tagDef.scope) {
+                                editingChecklistTag = null
+                                checklistNewTagName = ""
+                                checklistSelectedIconKey = TagCatalog.DEFAULT_ICON_KEY
+                            }
+                            onDeleteTagFromPool(tagDef)
+                        },
                         onTextInputFocusChanged = onSettingsTextInputFocusChanged,
                         cardTestTag = "settings_card_checklist_tags"
                     )
@@ -834,6 +889,10 @@ private fun TagScopeSettingsCard(
     onNewTagNameChange: (String) -> Unit,
     selectedIconKey: String,
     onSelectIconKey: (String) -> Unit,
+    editingTag: TagDefinition?,
+    onSelectTagToEdit: (TagDefinition) -> Unit,
+    onCancelEditTag: () -> Unit,
+    onUpdateTag: (originalTag: TagDefinition, cleanName: String, iconKey: String) -> Unit,
     onCreateTag: (cleanName: String, iconKey: String) -> Unit,
     onDeleteTag: (TagDefinition) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
@@ -870,6 +929,10 @@ private fun TagScopeSettingsCard(
                 onSelectIconKey = onSelectIconKey,
                 onCreateTag = onCreateTag,
                 onDeleteTag = onDeleteTag,
+                editingTag = editingTag,
+                onSelectTagToEdit = onSelectTagToEdit,
+                onCancelEditTag = onCancelEditTag,
+                onUpdateTag = onUpdateTag,
                 onTextInputFocusChanged = onTextInputFocusChanged
             )
         }

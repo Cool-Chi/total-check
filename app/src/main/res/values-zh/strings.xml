@@ -186,6 +186,7 @@
     <string name="action_delete_auto_restore">關閉自動復原</string>
     <string name="snackbar_auto_restore_saved">已設定自動復原：%1$s</string>
     <string name="snackbar_auto_restore_deleted">已關閉項目自動復原</string>
+    <string name="cd_auto_restore_quick_time">將自動復原時間設為 %1$s</string>
 
     <!-- Item Tags & Tag Filter (M9-Part4 & M9-Part5) -->
     <string name="a11y_filter_by_tag">選擇篩選標籤</string>
@@ -228,9 +229,13 @@
     <string name="snackbar_transfer_saved_json_file">已成功匯出清單 JSON 檔案</string>
     <string name="snackbar_transfer_save_json_failed">匯出 JSON 檔案失敗</string>
     <string name="cd_delete_tag_from_pool">刪除標籤「%1$s」</string>
+    <string name="cd_edit_tag_in_pool">編輯標籤「%1$s」</string>
+    <string name="cd_cancel_edit_tag">取消編輯標籤</string>
+    <string name="tag_edit_duplicate_name_error">已有相同名稱的標籤</string>
     <string name="cd_more_tag_icons">更多標籤圖示</string>
     <string name="snackbar_deleted_pool_tag">已刪除標籤「%1$s」並自相關項目移除</string>
     <string name="snackbar_created_pool_tag">已新增標籤「%1$s」</string>
+    <string name="snackbar_updated_pool_tag">已更新標籤「%1$s」</string>
     <string name="snackbar_edit_card_layout_reserved">資訊卡版面配置功能將於後續更新開放</string>
     <string name="snackbar_quick_tag_added">已快速套用標籤「%1$s」</string>
     <string name="snackbar_quick_tag_removed">已快速移除標籤「%1$s」</string>

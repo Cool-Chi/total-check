@@ -186,6 +186,7 @@
     <string name="action_delete_auto_restore">Turn Off Auto-Reset</string>
     <string name="snackbar_auto_restore_saved">Auto-reset set: %1$s</string>
     <string name="snackbar_auto_restore_deleted">Item auto-reset turned off</string>
+    <string name="cd_auto_restore_quick_time">Set auto-reset time to %1$s</string>
 
     <!-- Item Tags & Tag Filter (M9-Part4 & M9-Part5) -->
     <string name="a11y_filter_by_tag">Select tag filter</string>
@@ -228,9 +229,13 @@
     <string name="snackbar_transfer_saved_json_file">Exported checklist JSON file</string>
     <string name="snackbar_transfer_save_json_failed">Failed to save JSON file</string>
     <string name="cd_delete_tag_from_pool">Delete tag \"%1$s\"</string>
+    <string name="cd_edit_tag_in_pool">Edit tag \"%1$s\"</string>
+    <string name="cd_cancel_edit_tag">Cancel editing tag</string>
+    <string name="tag_edit_duplicate_name_error">A tag with this name already exists</string>
     <string name="cd_more_tag_icons">More tag icons</string>
     <string name="snackbar_deleted_pool_tag">Deleted tag \"%1$s\" and removed it from items</string>
     <string name="snackbar_created_pool_tag">Created tag \"%1$s\"</string>
+    <string name="snackbar_updated_pool_tag">Updated tag \"%1$s\"</string>
     <string name="snackbar_edit_card_layout_reserved">Info card layout customization will be available in an upcoming update</string>
     <string name="snackbar_quick_tag_added">Applied tag \"%1$s\"</string>
     <string name="snackbar_quick_tag_removed">Removed tag \"%1$s\"</string>

@@ -1409,6 +1409,26 @@ fun TotalCheckScreen(
                             )
                         }
                     },
+                    onUpdateGlobalTag = { originalTag, newName, newIconKey ->
+                        viewModel.updateTagInPool(
+                            originalTag = originalTag,
+                            newName = newName,
+                            newIconKey = newIconKey
+                        ) { outcome ->
+                            when (outcome) {
+                                is MainViewModel.UpdateTagOutcome.Updated -> {
+                                    feedbackCoordinator.showGlobalMessage(
+                                        R.string.snackbar_updated_pool_tag,
+                                        outcome.tag.name
+                                    )
+                                }
+                                MainViewModel.UpdateTagOutcome.DuplicateName -> {
+                                    feedbackCoordinator.showGlobalMessage(R.string.tag_edit_duplicate_name_error)
+                                }
+                                MainViewModel.UpdateTagOutcome.NoChange -> Unit
+                            }
+                        }
+                    },
                     onDeleteGlobalTag = { tagDef ->
                         viewModel.deleteTagFromPool(tagDef) { snapshot ->
                             feedbackCoordinator.showGlobalUndoable(

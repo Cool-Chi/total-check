@@ -20,8 +20,8 @@ android {
     applicationId = "com.example.totalcheck"
     minSdk = 26
     targetSdk = 36
-    versionCode = 18
-    versionName = "0.27.0"
+    versionCode = 19
+    versionName = "0.28.0"
   }
 
   val rootDebugKeystore = rootProject.file("debug.keystore")

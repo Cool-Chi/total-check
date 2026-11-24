@@ -124,6 +124,7 @@ private val WHEEL_ROW_STEP = 36.dp
 private val WHEEL_CYLINDER_RADIUS = 104.dp
 private val FAST_STEP_VELOCITY_THRESHOLD = 950.dp
 private const val HAPTIC_DEBOUNCE_MS = 18L
+private val AUTO_RESTORE_PRESET_HOURS = intArrayOf(0, 6, 12, 18)
 
 @Immutable
 internal data class TimeSlotState(
@@ -500,7 +501,15 @@ internal fun ReminderConfigBody(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // ── Block B: Cumulative Relative Time Chips Row ───────────────────────────────────
+        // ── Block B: Quick Time Chips Row (Reminder: relative add / Auto-Restore: 4 fixed daily times) ──
+        val dismissDirectInputWithoutCommit: () -> Unit = {
+            if (isDirectInputMode) {
+                onSmartTimeStateChange(SmartTimeInputState())
+                directInputErrorHint = false
+                onExitDirectInput(false)
+            }
+        }
+
         val commitBeforeQuickAction: () -> Unit = {
             if (isDirectInputMode) {
                 val resolved = resolveSmartTime(currentSmartTimeState)
@@ -526,35 +535,57 @@ internal fun ReminderConfigBody(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            QuickTimeCapsuleChip(
-                label = stringResource(R.string.reminder_quick_plus_15m),
-                testTag = "reminder_quick_15m",
-                onClick = { addRelativeMinutes(15) },
-                modifier = Modifier.weight(1f)
-            )
-            QuickTimeCapsuleChip(
-                label = stringResource(R.string.reminder_quick_plus_1h),
-                testTag = "reminder_quick_1h",
-                onClick = { addRelativeMinutes(60) },
-                modifier = Modifier.weight(1f)
-            )
-            QuickTimeCapsuleChip(
-                label = stringResource(R.string.reminder_quick_plus_4h),
-                testTag = "reminder_quick_4h",
-                onClick = { addRelativeMinutes(240) },
-                modifier = Modifier.weight(1f)
-            )
-            QuickTimeCapsuleChip(
-                label = stringResource(R.string.reminder_quick_now),
-                testTag = "reminder_quick_now",
-                onClick = {
-                    commitBeforeQuickAction()
-                    val now = LocalTime.now()
-                    onHourChange(now.hour)
-                    onMinuteChange(now.minute)
-                },
-                modifier = Modifier.weight(1f)
-            )
+            if (isAutoRestoreMode) {
+                AUTO_RESTORE_PRESET_HOURS.forEach { presetHour ->
+                    val label = ReminderFormatter.formatTime(presetHour, 0)
+                    val isSelected = !isDirectInputMode &&
+                        selectedHour == presetHour &&
+                        selectedMinute == 0
+                    QuickTimeCapsuleChip(
+                        label = label,
+                        testTag = String.format(Locale.US, "auto_restore_quick_%02d", presetHour),
+                        isSelected = isSelected,
+                        useTabularNumbers = true,
+                        contentDescription = stringResource(R.string.cd_auto_restore_quick_time, label),
+                        onClick = {
+                            dismissDirectInputWithoutCommit()
+                            onHourChange(presetHour)
+                            onMinuteChange(0)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                QuickTimeCapsuleChip(
+                    label = stringResource(R.string.reminder_quick_plus_15m),
+                    testTag = "reminder_quick_15m",
+                    onClick = { addRelativeMinutes(15) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTimeCapsuleChip(
+                    label = stringResource(R.string.reminder_quick_plus_1h),
+                    testTag = "reminder_quick_1h",
+                    onClick = { addRelativeMinutes(60) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTimeCapsuleChip(
+                    label = stringResource(R.string.reminder_quick_plus_4h),
+                    testTag = "reminder_quick_4h",
+                    onClick = { addRelativeMinutes(240) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTimeCapsuleChip(
+                    label = stringResource(R.string.reminder_quick_now),
+                    testTag = "reminder_quick_now",
+                    onClick = {
+                        dismissDirectInputWithoutCommit()
+                        val now = LocalTime.now()
+                        onHourChange(now.hour)
+                        onMinuteChange(now.minute)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -1469,29 +1500,78 @@ private fun QuickTimeCapsuleChip(
     label: String,
     testTag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
+    useTabularNumbers: Boolean = false,
+    contentDescription: String? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val pillShape = RoundedCornerShape(50)
+    val bgColor = if (isSelected) {
+        colorScheme.primaryContainer
+    } else {
+        colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+    }
+    val borderColor = if (isSelected) {
+        colorScheme.primary.copy(alpha = 0.72f)
+    } else {
+        Color.Transparent
+    }
+    val textColor = if (isSelected) {
+        colorScheme.onPrimaryContainer
+    } else {
+        colorScheme.onSurface
+    }
+    val textStyle = if (useTabularNumbers) {
+        MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    } else {
+        MaterialTheme.typography.labelMedium
+    }
+
     Box(
         modifier = modifier
             .height(36.dp)
             .testTag(testTag)
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics { this.contentDescription = contentDescription }
+                } else {
+                    Modifier
+                }
+            )
             .slideOutCancelClickable(
-                shape = RoundedCornerShape(50),
+                shape = pillShape,
                 role = Role.Button,
                 onClick = onClick
             )
-            .background(
-                color = colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-                shape = RoundedCornerShape(50)
-            ),
+            .drawBehind {
+                val r = size.height * 0.5f
+                drawRoundRect(
+                    color = bgColor,
+                    cornerRadius = CornerRadius(r, r)
+                )
+                if (borderColor.alpha > 0f) {
+                    val strokePx = 1.dp.toPx()
+                    val half = strokePx * 0.5f
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset(half, half),
+                        size = Size(
+                            width = (size.width - strokePx).coerceAtLeast(0f),
+                            height = (size.height - strokePx).coerceAtLeast(0f)
+                        ),
+                        cornerRadius = CornerRadius((r - half).coerceAtLeast(0f), (r - half).coerceAtLeast(0f)),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                    )
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = colorScheme.onSurface,
+            style = textStyle,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+            color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

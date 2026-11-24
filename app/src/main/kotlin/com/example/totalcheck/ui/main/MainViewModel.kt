@@ -671,6 +671,121 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    sealed interface UpdateTagOutcome {
+        data class Updated(val tag: TagDefinition) : UpdateTagOutcome
+        data object DuplicateName : UpdateTagOutcome
+        data object NoChange : UpdateTagOutcome
+    }
+
+    fun updateTagInPool(
+        originalTag: TagDefinition,
+        newName: String,
+        newIconKey: String,
+        checklistId: Long? = null,
+        onCompleted: (UpdateTagOutcome) -> Unit = {}
+    ) {
+        val cleanOldName = TagCatalog.sanitizeTagName(originalTag.name)
+        val cleanNewName = TagCatalog.sanitizeTagName(newName)
+        if (cleanOldName.isEmpty() || cleanNewName.isEmpty()) return
+        val scope = originalTag.scope
+        val targetChecklistId = if (scope == TagScope.CHECKLIST) checklistId else null
+        if (scope == TagScope.CHECKLIST && (targetChecklistId == null || targetChecklistId <= 0L)) return
+
+        val cleanIconKey = newIconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY }
+        val currentPool = if (scope == TagScope.CHECKLIST && targetChecklistId != null) {
+            checklistTagPools.value[targetChecklistId].orEmpty()
+        } else {
+            tagPool.value
+        }
+
+        if (cleanNewName != cleanOldName && currentPool.any { it.name == cleanNewName }) {
+            onCompleted(UpdateTagOutcome.DuplicateName)
+            return
+        }
+        if (cleanNewName == cleanOldName && cleanIconKey == originalTag.iconKey) {
+            onCompleted(UpdateTagOutcome.NoChange)
+            return
+        }
+
+        val updatedTag = TagDefinition(
+            name = cleanNewName,
+            iconKey = cleanIconKey,
+            scope = scope
+        )
+        val oldToken = TagCatalog.encodeTagToken(cleanOldName, scope)
+        val newToken = TagCatalog.encodeTagToken(cleanNewName, scope)
+
+        if (oldToken != newToken) {
+            val activeFilter = _filterState.value
+            val isFilterAffected = oldToken in activeFilter.selectedTags &&
+                (targetChecklistId == null || activeFilter.selectedTagChecklistId == targetChecklistId)
+            if (isFilterAffected) {
+                _filterState.update { current ->
+                    val nextTags = current.selectedTags
+                        .map { token -> if (token == oldToken) newToken else token }
+                        .toSet()
+                    current.copy(selectedTags = nextTags)
+                }
+            }
+
+            if (targetChecklistId != null) {
+                if (lastAddedTagTokenByChecklist[targetChecklistId] == oldToken) {
+                    lastAddedTagTokenByChecklist[targetChecklistId] = newToken
+                }
+            } else {
+                val affectedKeys = lastAddedTagTokenByChecklist.entries
+                    .filter { it.value == oldToken }
+                    .map { it.key }
+                for (key in affectedKeys) {
+                    lastAddedTagTokenByChecklist[key] = newToken
+                }
+            }
+
+            val currentItems = resolvedAllItems.value
+            val optimisticUpdated = LinkedHashMap<Long, String>()
+            for (item in currentItems) {
+                if (targetChecklistId != null && item.checklistId != targetChecklistId) continue
+                val parsed = TagCatalog.parseItemTags(item.tags)
+                if (oldToken in parsed) {
+                    val replaced = parsed
+                        .map { token -> if (token == oldToken) newToken else token }
+                        .distinct()
+                    optimisticUpdated[item.id] = TagCatalog.serializeItemTags(replaced)
+                }
+            }
+            if (optimisticUpdated.isNotEmpty()) {
+                _optimisticItemTags.update { it + optimisticUpdated }
+            }
+        }
+
+        viewModelScope.launch {
+            val updatedInPool = if (targetChecklistId != null) {
+                preferencesRepository.updateChecklistTagInPool(
+                    checklistId = targetChecklistId,
+                    originalName = cleanOldName,
+                    updatedTag = updatedTag
+                )
+            } else {
+                preferencesRepository.updateTagInPool(
+                    originalName = cleanOldName,
+                    updatedTag = updatedTag
+                )
+            }
+            if (!updatedInPool) {
+                onCompleted(UpdateTagOutcome.DuplicateName)
+                return@launch
+            }
+            if (oldToken != newToken) {
+                repository.renameTagAcrossItems(
+                    oldTagToken = oldToken,
+                    newTagToken = newToken,
+                    checklistId = targetChecklistId
+                )
+            }
+            onCompleted(UpdateTagOutcome.Updated(updatedTag))
+        }
+    }
+
     fun deleteTagFromPool(
         tag: TagDefinition,
         checklistId: Long? = null,

@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
@@ -73,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -122,11 +124,20 @@ internal fun ColumnScope.TagPoolEditorSection(
     onSelectIconKey: (String) -> Unit,
     onCreateTag: (cleanName: String, iconKey: String) -> Unit,
     onDeleteTag: (TagDefinition) -> Unit,
+    editingTag: TagDefinition? = null,
+    onSelectTagToEdit: (TagDefinition) -> Unit = {},
+    onCancelEditTag: () -> Unit = {},
+    onUpdateTag: (originalTag: TagDefinition, cleanName: String, iconKey: String) -> Unit = { _, _, _ -> },
     onTextInputFocusChanged: (Boolean) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val sanitizedName = TagCatalog.sanitizeTagName(newTagName)
-    val canCreate = sanitizedName.isNotEmpty()
+    val isEditing = editingTag != null
+    val isDuplicateInEdit = editingTag != null &&
+        sanitizedName.isNotEmpty() &&
+        sanitizedName != editingTag.name &&
+        tags.any { it.name == sanitizedName }
+    val canSubmit = sanitizedName.isNotEmpty() && !isDuplicateInEdit
     val scopeKey = scope.name.lowercase()
     var isTagInputFocused by remember { mutableStateOf(false) }
     val currentOnTextInputFocusChanged by rememberUpdatedState(onTextInputFocusChanged)
@@ -140,8 +151,13 @@ internal fun ColumnScope.TagPoolEditorSection(
     }
 
     val submit: () -> Unit = {
-        if (canCreate) {
-            onCreateTag(sanitizedName, selectedIconKey)
+        if (canSubmit) {
+            val activeEdit = editingTag
+            if (activeEdit != null) {
+                onUpdateTag(activeEdit, sanitizedName, selectedIconKey)
+            } else {
+                onCreateTag(sanitizedName, selectedIconKey)
+            }
         }
     }
 
@@ -154,10 +170,15 @@ internal fun ColumnScope.TagPoolEditorSection(
     } else {
         "global_settings_new_tag_input"
     }
-    val createButtonTestTag = if (compact) {
-        "settings_create_tag_button_$scopeKey"
+    val submitButtonTestTag = if (compact) {
+        if (isEditing) "settings_save_tag_button_$scopeKey" else "settings_create_tag_button_$scopeKey"
     } else {
-        "global_settings_create_tag_button"
+        if (isEditing) "global_settings_save_tag_button" else "global_settings_create_tag_button"
+    }
+    val cancelButtonTestTag = if (compact) {
+        "settings_cancel_edit_tag_button_$scopeKey"
+    } else {
+        "global_settings_cancel_edit_tag_button"
     }
     val placeholderRes = if (scope == TagScope.GLOBAL) {
         R.string.item_tags_new_global_placeholder
@@ -170,7 +191,13 @@ internal fun ColumnScope.TagPoolEditorSection(
         R.string.settings_checklist_tags_empty_hint
     }
 
-    // 新增標籤輸入列（輸入框 + 建立鈕）
+    val inputBorderColor = when {
+        isDuplicateInEdit -> colorScheme.error
+        isEditing -> colorScheme.primary.copy(alpha = 0.78f)
+        else -> colorScheme.outlineVariant
+    }
+
+    // 標籤輸入列（新增模式：輸入框 + 建立鈕；編輯模式：輸入框 + 儲存鈕 + 取消鈕）
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -182,7 +209,7 @@ internal fun ColumnScope.TagPoolEditorSection(
                 .height(inputHeight),
             shape = RoundedCornerShape(inputCorner),
             color = colorScheme.surfaceContainerHighest,
-            border = BorderStroke(1.dp, colorScheme.outlineVariant)
+            border = BorderStroke(if (isEditing || isDuplicateInEdit) 1.25.dp else 1.dp, inputBorderColor)
         ) {
             Box(
                 modifier = Modifier
@@ -226,25 +253,25 @@ internal fun ColumnScope.TagPoolEditorSection(
 
         TactileButton(
             onClick = submit,
-            enabled = canCreate,
+            enabled = canSubmit,
             shape = RoundedCornerShape(inputCorner),
             containerColor = colorScheme.primary,
             contentColor = colorScheme.onPrimary,
             disabledContainerColor = colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
             disabledContentColor = colorScheme.onSurface.copy(alpha = 0.38f),
-            contentPadding = PaddingValues(horizontal = inputHorizontalPad, vertical = 0.dp),
+            contentPadding = PaddingValues(horizontal = if (compact) 8.dp else 11.dp, vertical = 0.dp),
             modifier = Modifier
                 .height(inputHeight)
-                .testTag(createButtonTestTag)
+                .testTag(submitButtonTestTag)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Add,
+                imageVector = if (isEditing) Icons.Rounded.Check else Icons.Rounded.Add,
                 contentDescription = null,
                 modifier = Modifier.size(if (compact) 14.dp else 16.dp)
             )
             Spacer(modifier = Modifier.width(if (compact) 2.dp else 3.dp))
             Text(
-                text = stringResource(R.string.action_create),
+                text = stringResource(if (isEditing) R.string.action_save else R.string.action_create),
                 style = if (compact) {
                     MaterialTheme.typography.labelSmall
                 } else {
@@ -253,6 +280,39 @@ internal fun ColumnScope.TagPoolEditorSection(
                 fontWeight = FontWeight.Bold
             )
         }
+
+        if (isEditing) {
+            TactileIconButton(
+                onClick = onCancelEditTag,
+                shape = RoundedCornerShape(inputCorner),
+                containerColor = colorScheme.surfaceContainerHighest,
+                contentColor = colorScheme.onSurfaceVariant,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                modifier = Modifier
+                    .size(inputHeight)
+                    .testTag(cancelButtonTestTag)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_cancel_edit_tag),
+                    modifier = Modifier.size(if (compact) 14.dp else 16.dp)
+                )
+            }
+        }
+    }
+
+    if (isDuplicateInEdit) {
+        Text(
+            text = stringResource(R.string.tag_edit_duplicate_name_error),
+            style = MaterialTheme.typography.labelSmall,
+            color = colorScheme.error,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .testTag("tag_edit_duplicate_error_$scopeKey")
+        )
     }
 
     // 固定 6 格非滑動液態圖示選擇列（5 個系統固定常用圖示＋第 6 格「⋯」氣泡浮窗格選取更多圖示）
@@ -291,6 +351,8 @@ internal fun ColumnScope.TagPoolEditorSection(
                     TagPoolChipFlowGrid(
                         tags = tags,
                         compact = true,
+                        editingTag = editingTag,
+                        onSelectTagToEdit = onSelectTagToEdit,
                         onDeleteTag = onDeleteTag
                     )
                 }
@@ -315,6 +377,8 @@ internal fun ColumnScope.TagPoolEditorSection(
             TagPoolChipFlowGrid(
                 tags = tags,
                 compact = false,
+                editingTag = editingTag,
+                onSelectTagToEdit = onSelectTagToEdit,
                 onDeleteTag = onDeleteTag
             )
         }
@@ -326,10 +390,13 @@ internal fun ColumnScope.TagPoolEditorSection(
 private fun TagPoolChipFlowGrid(
     tags: List<TagDefinition>,
     compact: Boolean,
+    editingTag: TagDefinition?,
+    onSelectTagToEdit: (TagDefinition) -> Unit,
     onDeleteTag: (TagDefinition) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val spacing = if (compact) 6.dp else 8.dp
+    val pillShape = RoundedCornerShape(50)
 
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
@@ -337,6 +404,9 @@ private fun TagPoolChipFlowGrid(
         verticalArrangement = Arrangement.spacedBy(spacing)
     ) {
         tags.forEach { tagDef ->
+            val isSelectedForEdit = editingTag != null &&
+                editingTag.scope == tagDef.scope &&
+                editingTag.name == tagDef.name
             val chipTestTag = if (compact) {
                 "settings_pool_tag_${tagDef.storageToken}"
             } else {
@@ -347,43 +417,86 @@ private fun TagPoolChipFlowGrid(
             } else {
                 "global_settings_delete_tag_${tagDef.storageToken}"
             }
+            val editChipDesc = stringResource(R.string.cd_edit_tag_in_pool, tagDef.name)
+
             Surface(
-                shape = RoundedCornerShape(50),
-                color = colorScheme.surfaceContainerHighest,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                shape = pillShape,
+                color = if (isSelectedForEdit) {
+                    colorScheme.primaryContainer
+                } else {
+                    colorScheme.surfaceContainerHighest
+                },
+                border = BorderStroke(
+                    width = if (isSelectedForEdit) 1.5.dp else 1.dp,
+                    color = if (isSelectedForEdit) {
+                        colorScheme.primary
+                    } else {
+                        colorScheme.outlineVariant
+                    }
+                ),
                 modifier = Modifier.testTag(chipTestTag)
             ) {
                 Row(
                     modifier = Modifier.padding(
-                        start = if (compact) 8.dp else 10.dp,
+                        start = 2.dp,
                         end = if (compact) 4.dp else 5.dp,
-                        top = if (compact) 3.dp else 5.dp,
-                        bottom = if (compact) 3.dp else 5.dp
+                        top = if (compact) 2.dp else 3.dp,
+                        bottom = if (compact) 2.dp else 3.dp
                     ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = TagCatalog.resolveTagIcon(
-                            iconKey = tagDef.iconKey,
-                            scope = tagDef.scope
-                        ),
-                        contentDescription = null,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(if (compact) 13.dp else 15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
-                    Text(
-                        text = tagDef.name,
-                        style = if (compact) {
-                            MaterialTheme.typography.labelSmall
-                        } else {
-                            MaterialTheme.typography.labelMedium
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
+                    Row(
+                        modifier = Modifier
+                            .slideOutCancelClickable(
+                                shape = pillShape,
+                                role = Role.Button,
+                                clickHaptic = TactileClickFeedback.LightClick,
+                                onClick = { onSelectTagToEdit(tagDef) }
+                            )
+                            .clip(pillShape)
+                            .semantics {
+                                selected = isSelectedForEdit
+                                contentDescription = editChipDesc
+                            }
+                            .padding(
+                                start = if (compact) 6.dp else 8.dp,
+                                end = if (compact) 4.dp else 6.dp,
+                                top = if (compact) 1.dp else 2.dp,
+                                bottom = if (compact) 1.dp else 2.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = TagCatalog.resolveTagIcon(
+                                iconKey = tagDef.iconKey,
+                                scope = tagDef.scope
+                            ),
+                            contentDescription = null,
+                            tint = if (isSelectedForEdit) {
+                                colorScheme.onPrimaryContainer
+                            } else {
+                                colorScheme.primary
+                            },
+                            modifier = Modifier.size(if (compact) 13.dp else 15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
+                        Text(
+                            text = tagDef.name,
+                            style = if (compact) {
+                                MaterialTheme.typography.labelSmall
+                            } else {
+                                MaterialTheme.typography.labelMedium
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSelectedForEdit) {
+                                colorScheme.onPrimaryContainer
+                            } else {
+                                colorScheme.onSurface
+                            },
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(if (compact) 2.dp else 3.dp))
                     TactileIconButton(
                         onClick = { onDeleteTag(tagDef) },
                         clickHaptic = TactileClickFeedback.DestructiveConfirm,
