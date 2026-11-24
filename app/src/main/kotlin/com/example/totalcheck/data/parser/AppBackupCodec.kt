@@ -5,6 +5,7 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.ui.main.TagCatalog
@@ -227,6 +228,7 @@ object AppBackupCodec {
                             put("uiClicksEnabled", preferences.haptics.uiClicksEnabled)
                             put("listAndDragEnabled", preferences.haptics.listAndDragEnabled)
                             put("holdAndWheelEnabled", preferences.haptics.holdAndWheelEnabled)
+                            put("intensity", preferences.haptics.intensity.storageCode)
                         }
                     )
                 }
@@ -265,7 +267,10 @@ object AppBackupCodec {
                     masterEnabled = hapticsObj.optBoolean("masterEnabled", true),
                     uiClicksEnabled = hapticsObj.optBoolean("uiClicksEnabled", true),
                     listAndDragEnabled = hapticsObj.optBoolean("listAndDragEnabled", true),
-                    holdAndWheelEnabled = hapticsObj.optBoolean("holdAndWheelEnabled", true)
+                    holdAndWheelEnabled = hapticsObj.optBoolean("holdAndWheelEnabled", true),
+                    intensity = HapticIntensity.fromStorageCode(
+                        hapticsObj.optString("intensity", HapticIntensity.STANDARD.storageCode)
+                    )
                 )
             } else {
                 HapticSettings()

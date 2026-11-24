@@ -16,6 +16,7 @@ import com.example.totalcheck.data.parser.ClipboardImportPayload
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
@@ -608,6 +609,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setHapticsHoldAndWheelEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setHapticsHoldAndWheelEnabled(enabled)
+        }
+    }
+
+    fun setHapticsIntensity(intensity: HapticIntensity) {
+        viewModelScope.launch {
+            preferencesRepository.setHapticsIntensity(intensity)
         }
     }
 

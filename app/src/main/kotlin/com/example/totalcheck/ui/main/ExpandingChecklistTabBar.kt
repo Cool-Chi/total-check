@@ -569,6 +569,7 @@ internal fun ExpandingChecklistTabBar(
         val finalOrderIds = workingChecklists.map { it.id }
         if (activeId != null && !isSettlingDrop) {
             isSettlingDrop = true
+            tactileHaptics.performDragDrop()
             val currentIds = currentChecklistsState.value.map { it.id }
             if (finalOrderIds.isNotEmpty() && finalOrderIds != currentIds) {
                 committedOrderIds = finalOrderIds
@@ -965,6 +966,7 @@ internal fun ExpandingChecklistTabBar(
                                         ) {
                                             lastSelectedTapId = -1L
                                             lastSelectedTapUpTimeMs = 0L
+                                            tactileHaptics.performUiToggle()
                                             startTabInlineRename(hitId)
                                         } else {
                                             if (wasAlreadySelectedOnDown) {
@@ -977,6 +979,8 @@ internal fun ExpandingChecklistTabBar(
                                             val realIdx = currentChecklistsState.value.indexOfFirst { it.id == hitId }
                                             if (realIdx >= 0) {
                                                 if (!wasAlreadySelectedOnDown) {
+                                                    tactileHaptics.performTabSwitch()
+                                                } else {
                                                     tactileHaptics.performUiClick()
                                                 }
                                                 currentOnSelectPage(realIdx)
@@ -1089,6 +1093,11 @@ internal fun ExpandingChecklistTabBar(
                                                 it.id == checklist.id
                                             }
                                             if (realIdx >= 0) {
+                                                if (checklist.id == resolvedActiveChecklistIdProvider()) {
+                                                    tactileHaptics.performUiClick()
+                                                } else {
+                                                    tactileHaptics.performTabSwitch()
+                                                }
                                                 currentOnSelectPage(realIdx)
                                             }
                                         }
@@ -1097,14 +1106,22 @@ internal fun ExpandingChecklistTabBar(
                                     val hasMoveRight = onMoveChecklistRight != null
                                     val onMoveLeftTab = remember(checklist.id, hasMoveLeft) {
                                         if (hasMoveLeft) {
-                                            { currentOnMoveChecklistLeft?.invoke(checklist.id); Unit }
+                                            {
+                                                tactileHaptics.performDragReorderSwap()
+                                                currentOnMoveChecklistLeft?.invoke(checklist.id)
+                                                Unit
+                                            }
                                         } else {
                                             null
                                         }
                                     }
                                     val onMoveRightTab = remember(checklist.id, hasMoveRight) {
                                         if (hasMoveRight) {
-                                            { currentOnMoveChecklistRight?.invoke(checklist.id); Unit }
+                                            {
+                                                tactileHaptics.performDragReorderSwap()
+                                                currentOnMoveChecklistRight?.invoke(checklist.id)
+                                                Unit
+                                            }
                                         } else {
                                             null
                                         }
@@ -1113,6 +1130,7 @@ internal fun ExpandingChecklistTabBar(
                                         {
                                             val prevIdx = currentIndexState.value - 1
                                             if (prevIdx >= 0) {
+                                                tactileHaptics.performTabSwitch()
                                                 currentOnSelectPage(prevIdx)
                                                 currentDisplayedChecklistsState.value.getOrNull(prevIdx)?.let { prevList ->
                                                     focusRequesters[prevList.id]?.requestFocus()
@@ -1124,6 +1142,7 @@ internal fun ExpandingChecklistTabBar(
                                         {
                                             val nextIdx = currentIndexState.value + 1
                                             if (nextIdx < totalListSizeState.value) {
+                                                tactileHaptics.performTabSwitch()
                                                 currentOnSelectPage(nextIdx)
                                                 currentDisplayedChecklistsState.value.getOrNull(nextIdx)?.let { nextList ->
                                                     focusRequesters[nextList.id]?.requestFocus()

@@ -80,6 +80,7 @@ internal fun CapsuleDatePickerOverlay(
     modifier: Modifier = Modifier,
 ) {
     val isReducedMotion = LocalReducedMotion.current
+    val tactileHaptics = rememberTactileHaptics()
     var shouldRender by remember { mutableStateOf(visible) }
     var openSessionId by remember { mutableIntStateOf(0) }
     var activeInitialEpochDay by remember { mutableStateOf(initialDateEpochDay) }
@@ -160,7 +161,10 @@ internal fun CapsuleDatePickerOverlay(
             .pointerInput(visible) {
                 detectTapGestures(
                     onTap = {
-                        if (visible) currentOnDismiss()
+                        if (visible) {
+                            tactileHaptics.performUiClick()
+                            currentOnDismiss()
+                        }
                     }
                 )
             }
@@ -196,6 +200,7 @@ private fun CapsuleDatePickerBody(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val tactileHaptics = rememberTactileHaptics()
 
     val today = remember { LocalDate.now() }
     val todayEpochDay = remember(today) { today.toEpochDay() }
@@ -225,6 +230,13 @@ private fun CapsuleDatePickerBody(
 
     val selectedEpochDay = datePickerState.selectedDateMillis?.let { millis ->
         ReminderScheduler.utcMillisToLocalDate(millis).toEpochDay()
+    }
+    var lastObservedEpochDay by remember { mutableStateOf(selectedEpochDay) }
+    LaunchedEffect(selectedEpochDay) {
+        if (selectedEpochDay != null && selectedEpochDay != lastObservedEpochDay) {
+            lastObservedEpochDay = selectedEpochDay
+            tactileHaptics.performUiClick()
+        }
     }
     val selectedDateSummary = remember(selectedEpochDay, today) {
         selectedEpochDay?.let { epochDay ->

@@ -933,6 +933,7 @@ internal fun ChecklistPageContent(
                                     moveToBottomVisualState.isMovingToBottom = false
                                 } else if (activeId != null && canCommitMoveToBottom) {
                                     isSettlingDrop = true
+                                    tactileHaptics.performDragDrop()
                                     val itemToMove = initialWorkingItems.firstOrNull { it.id == activeId }
                                     val movedToBottomList = if (itemToMove != null) {
                                         initialWorkingItems.filter { it.id != activeId } + itemToMove
@@ -970,6 +971,9 @@ internal fun ChecklistPageContent(
                                     }
                                 } else if (activeId != null) {
                                     isSettlingDrop = true
+                                    if (!gestureCancelled) {
+                                        tactileHaptics.performDragDrop()
+                                    }
                                     if (canCommitOrder) {
                                         committedOrderIds = finalOrderIds
                                         viewModel.reorderChecklistItems(
@@ -1059,6 +1063,9 @@ internal fun ChecklistPageContent(
                             item = item,
                             onToggle = {
                                 val wasChecked = item.isChecked
+                                val completesChecklist = !wasChecked &&
+                                    items.isNotEmpty() &&
+                                    items.count { !it.isChecked } == 1
                                 if (showUncheckedOnly && !isReducedMotion) {
                                     if (!wasChecked) {
                                         stagingJobs[item.id]?.cancel()
@@ -1074,7 +1081,11 @@ internal fun ChecklistPageContent(
                                     }
                                 }
                                 viewModel.toggleItemChecked(item)
-                                tactileHaptics.performUiToggle()
+                                if (completesChecklist) {
+                                    tactileHaptics.performAllCompleted()
+                                } else {
+                                    tactileHaptics.performUiToggle()
+                                }
                                 stackedListState.triggerNeighborRipple(
                                     sourceKey = item.id,
                                     intensity = 1f,

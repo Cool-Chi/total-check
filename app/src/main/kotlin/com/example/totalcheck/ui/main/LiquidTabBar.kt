@@ -92,7 +92,10 @@ fun LiquidTabBar(
     itemSpacing: Dp = 4.dp,
     itemContentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     textStyle: TextStyle = MaterialTheme.typography.labelLarge,
-    tabContentDescriptions: List<String?> = emptyList()
+    tabContentDescriptions: List<String?> = emptyList(),
+    enabled: Boolean = true,
+    clickHaptic: TactileClickFeedback = TactileClickFeedback.TabSwitch,
+    hapticOnSelectedClick: Boolean = false
 ) {
     if (labels.isEmpty()) return
 
@@ -271,6 +274,9 @@ fun LiquidTabBar(
                 textStyle = textStyle,
                 tabContentDescriptions = tabContentDescriptions,
                 interactive = true,
+                enabled = enabled,
+                clickHaptic = clickHaptic,
+                hapticOnSelectedClick = hapticOnSelectedClick,
                 onSelect = onSelect,
                 onTabBoundsMeasured = { index, left, right ->
                     val next = LiquidTabBounds(left, right)
@@ -292,6 +298,9 @@ fun LiquidTabBar(
                 textStyle = textStyle,
                 tabContentDescriptions = emptyList(),
                 interactive = false,
+                enabled = false,
+                clickHaptic = TactileClickFeedback.None,
+                hapticOnSelectedClick = false,
                 onSelect = {},
                 onTabBoundsMeasured = { _, _, _ -> },
                 modifier = Modifier
@@ -346,6 +355,9 @@ private fun LiquidTabContentRow(
     textStyle: TextStyle,
     tabContentDescriptions: List<String?>,
     interactive: Boolean,
+    enabled: Boolean,
+    clickHaptic: TactileClickFeedback,
+    hapticOnSelectedClick: Boolean,
     onSelect: (Int) -> Unit,
     onTabBoundsMeasured: (index: Int, left: Float, right: Float) -> Unit,
     modifier: Modifier = Modifier
@@ -379,15 +391,16 @@ private fun LiquidTabContentRow(
                                 }
                             )
                             .slideOutCancelClickable(
+                                enabled = enabled,
                                 shape = RoundedCornerShape(50),
                                 role = if (useTabSemantics) Role.Tab else Role.Button,
                                 sinkScale = 1f,
                                 sinkTranslationY = 0.dp,
                                 maxDeepenAlpha = 0.08f,
-                                clickHaptic = if (useTabSemantics && isSelected) {
+                                clickHaptic = if (useTabSemantics && isSelected && !hapticOnSelectedClick) {
                                     TactileClickFeedback.None
                                 } else {
-                                    TactileClickFeedback.LightClick
+                                    clickHaptic
                                 },
                                 onClick = { onSelect(index) }
                             )

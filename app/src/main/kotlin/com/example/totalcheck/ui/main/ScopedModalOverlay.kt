@@ -247,6 +247,7 @@ internal fun ScopedModalHost(
             onRequestClose(true)
         }
     }
+    val tactileHaptics = rememberTactileHaptics()
     val isAnyInputFocusedState = rememberUpdatedState(isAnyInputFocused)
     val dismissImeAndFocusState = rememberUpdatedState(dismissImeAndFocus)
     val onRequestCloseState = rememberUpdatedState(onRequestClose)
@@ -452,6 +453,7 @@ internal fun ScopedModalHost(
                             change.consume()
                             if (!change.pressed) {
                                 if (!cancelled && isOpen && dist <= slop) {
+                                    tactileHaptics.performUiClick()
                                     val imeExtraPx = (imeInsets.getBottom(density) - navBarInsets.getBottom(density)).coerceAtLeast(0)
                                     if (
                                         imeExtraPx > 24.dp.roundToPx() ||
@@ -826,6 +828,11 @@ internal fun ModalActionRow(
         TactileButton(
             onClick = onConfirm,
             enabled = confirmEnabled,
+            clickHaptic = if (isDestructive) {
+                TactileClickFeedback.DestructiveConfirm
+            } else {
+                TactileClickFeedback.ToggleConfirm
+            },
             shape = RoundedCornerShape(50),
             containerColor = if (isDestructive) colorScheme.error else colorScheme.primary,
             contentColor = if (isDestructive) colorScheme.onError else colorScheme.onPrimary,

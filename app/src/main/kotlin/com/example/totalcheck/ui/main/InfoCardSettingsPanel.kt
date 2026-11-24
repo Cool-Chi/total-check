@@ -267,7 +267,7 @@ internal fun InfoCardSettingsPanelContent(
             if (suppressNextSettleHaptic) {
                 suppressNextSettleHaptic = false
             } else {
-                tactileHaptics.performUiClick()
+                tactileHaptics.performTabSwitch(fromListSwipe = true)
             }
         } else {
             hasTrackedInitialPage = true
@@ -546,6 +546,8 @@ internal fun InfoCardSettingsPanelContent(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = {
+                                    suppressNextSettleHaptic = true
+                                    tactileHaptics.performTabSwitch()
                                     scope.launch {
                                         if (isReducedMotion) {
                                             pagerState.scrollToPage(virtualPage)
@@ -753,7 +755,7 @@ private fun LiquidSettingsPageIndicator(
                                 clickHaptic = if (isSelected) {
                                     TactileClickFeedback.None
                                 } else {
-                                    TactileClickFeedback.LightClick
+                                    TactileClickFeedback.TabSwitch
                                 },
                                 onClick = { onSelectIndex(index) }
                             ),

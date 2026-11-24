@@ -297,6 +297,10 @@
     <string name="global_settings_lang_zh_hant">繁體中文</string>
     <string name="global_settings_lang_en">English</string>
     <string name="global_settings_haptics_title">Haptics</string>
+    <string name="global_settings_haptics_intensity_label">Vibration strength</string>
+    <string name="global_settings_haptics_intensity_gentle">Gentle</string>
+    <string name="global_settings_haptics_intensity_standard">Standard</string>
+    <string name="global_settings_haptics_intensity_firm">Firm</string>
     <string name="global_settings_haptics_ui_clicks_title">UI clicks</string>
     <string name="global_settings_haptics_ui_clicks_desc">Buttons, tabs, item check-offs, and dialogs</string>
     <string name="global_settings_haptics_list_drag_title">List &amp; drag</string>

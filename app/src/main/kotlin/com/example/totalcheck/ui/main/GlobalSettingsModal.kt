@@ -108,6 +108,7 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.preferences.AppLanguage
+import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.reminder.ReminderReliabilityStatus
 import com.example.totalcheck.ui.theme.LocalReducedMotion
@@ -148,6 +149,7 @@ internal fun GlobalSettingsModalOverlay(
     onSetHapticsUiClicksEnabled: (Boolean) -> Unit,
     onSetHapticsListAndDragEnabled: (Boolean) -> Unit,
     onSetHapticsHoldAndWheelEnabled: (Boolean) -> Unit,
+    onSetHapticsIntensity: (HapticIntensity) -> Unit,
     reliabilityStatus: ReminderReliabilityStatus,
     globalTagPool: List<TagDefinition>,
     onCreateGlobalTag: (name: String, iconKey: String) -> Unit,
@@ -247,16 +249,19 @@ internal fun GlobalSettingsModalOverlay(
                 pendingBackup = null
                 isOverwriteArmed = false
                 backupErrorMessage = context.getString(R.string.global_settings_backup_error_empty)
+                tactileHaptics.performErrorShake()
             }
             AppBackupParseResult.SingleChecklistFormatDetected -> {
                 pendingBackup = null
                 isOverwriteArmed = false
                 backupErrorMessage = context.getString(R.string.global_settings_backup_error_single_checklist)
+                tactileHaptics.performErrorShake()
             }
             is AppBackupParseResult.Invalid -> {
                 pendingBackup = null
                 isOverwriteArmed = false
                 backupErrorMessage = context.getString(R.string.global_settings_backup_error_invalid)
+                tactileHaptics.performErrorShake()
             }
             is AppBackupParseResult.Success -> {
                 backupErrorMessage = null
@@ -283,6 +288,7 @@ internal fun GlobalSettingsModalOverlay(
                 pendingBackup = null
                 isOverwriteArmed = false
                 backupErrorMessage = context.getString(R.string.global_settings_backup_error_read_file)
+                tactileHaptics.performErrorShake()
             } else {
                 handleParsedResult(
                     loaded.displayName ?: context.getString(R.string.global_settings_backup_source_file),
@@ -310,7 +316,10 @@ internal fun GlobalSettingsModalOverlay(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     enabled = isOpen,
-                    onClick = onRequestClose
+                    onClick = {
+                        tactileHaptics.performUiClick()
+                        onRequestClose()
+                    }
                 )
         )
 
@@ -417,31 +426,47 @@ internal fun GlobalSettingsModalOverlay(
                                 onSelectLanguage = onSelectAppLanguage
                             )
 
-                            // 卡片 2：觸覺回饋（總開關＋3 分組開關）
+                            // 卡片 2：觸覺回饋（總開關＋三段震動強度＋3 分組開關）
                             HapticSettingsCard(
                                 settings = hapticSettings,
                                 onMasterChange = { enabled ->
-                                    onSetHapticsMasterEnabled(enabled)
                                     if (enabled) {
+                                        onSetHapticsMasterEnabled(true)
                                         tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.Master)
+                                    } else {
+                                        tactileHaptics.performGroupToggleOffFeedback()
+                                        onSetHapticsMasterEnabled(false)
                                     }
                                 },
+                                onIntensitySelect = { intensity ->
+                                    onSetHapticsIntensity(intensity)
+                                    tactileHaptics.performIntensityPreview(intensity)
+                                },
                                 onUiClicksChange = { enabled ->
-                                    onSetHapticsUiClicksEnabled(enabled)
                                     if (enabled) {
+                                        onSetHapticsUiClicksEnabled(true)
                                         tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.UiClicks)
+                                    } else {
+                                        tactileHaptics.performGroupToggleOffFeedback()
+                                        onSetHapticsUiClicksEnabled(false)
                                     }
                                 },
                                 onListAndDragChange = { enabled ->
-                                    onSetHapticsListAndDragEnabled(enabled)
                                     if (enabled) {
+                                        onSetHapticsListAndDragEnabled(true)
                                         tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.ListAndDrag)
+                                    } else {
+                                        tactileHaptics.performGroupToggleOffFeedback()
+                                        onSetHapticsListAndDragEnabled(false)
                                     }
                                 },
                                 onHoldAndWheelChange = { enabled ->
-                                    onSetHapticsHoldAndWheelEnabled(enabled)
                                     if (enabled) {
+                                        onSetHapticsHoldAndWheelEnabled(true)
                                         tactileHaptics.performGroupEnablePreview(HapticPreviewGroup.HoldAndWheel)
+                                    } else {
+                                        tactileHaptics.performGroupToggleOffFeedback()
+                                        onSetHapticsHoldAndWheelEnabled(false)
                                     }
                                 }
                             )
@@ -544,7 +569,6 @@ internal fun GlobalSettingsModalOverlay(
                                     if (isApplyingBackup) return@AppBackupSettingsCard
                                     isApplyingBackup = true
                                     isOverwriteArmed = false
-                                    tactileHaptics.performUiToggle()
                                     onApplyAppBackup(
                                         review.payload,
                                         false,
@@ -560,11 +584,9 @@ internal fun GlobalSettingsModalOverlay(
                                     if (isApplyingBackup) return@AppBackupSettingsCard
                                     if (!isOverwriteArmed) {
                                         isOverwriteArmed = true
-                                        tactileHaptics.performDestructiveConfirm()
                                     } else {
                                         isApplyingBackup = true
                                         isOverwriteArmed = false
-                                        tactileHaptics.performDestructiveConfirm()
                                         onApplyAppBackup(
                                             review.payload,
                                             true,
@@ -723,6 +745,7 @@ private fun AppLanguageSettingsCard(
 private fun HapticSettingsCard(
     settings: HapticSettings,
     onMasterChange: (Boolean) -> Unit,
+    onIntensitySelect: (HapticIntensity) -> Unit,
     onUiClicksChange: (Boolean) -> Unit,
     onListAndDragChange: (Boolean) -> Unit,
     onHoldAndWheelChange: (Boolean) -> Unit
@@ -734,6 +757,15 @@ private fun HapticSettingsCard(
         animationSpec = tween(durationMillis = if (isReducedMotion) 1 else 180),
         label = "hapticsSubgroupsAlpha"
     )
+    val intensityTiers = remember {
+        listOf(HapticIntensity.GENTLE, HapticIntensity.STANDARD, HapticIntensity.FIRM)
+    }
+    val intensityLabels = listOf(
+        stringResource(R.string.global_settings_haptics_intensity_gentle),
+        stringResource(R.string.global_settings_haptics_intensity_standard),
+        stringResource(R.string.global_settings_haptics_intensity_firm)
+    )
+    val selectedIntensityIndex = intensityTiers.indexOf(settings.intensity).takeIf { it >= 0 } ?: 1
 
     Surface(
         modifier = Modifier
@@ -799,8 +831,46 @@ private fun HapticSettingsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .alpha(groupsAlpha),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // 三段震動強度（輕柔 / 標準 / 紮實），點擊即即時試震目標檔位
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.global_settings_haptics_intensity_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    LiquidTabBar(
+                        labels = intensityLabels,
+                        selectedIndex = selectedIntensityIndex,
+                        enabled = settings.masterEnabled,
+                        clickHaptic = TactileClickFeedback.None,
+                        onSelect = { idx ->
+                            val target = intensityTiers.getOrNull(idx) ?: return@LiquidTabBar
+                            onIntensitySelect(target)
+                        },
+                        containerColor = colorScheme.surfaceContainerHighest,
+                        indicatorColor = colorScheme.primary,
+                        selectedContentColor = colorScheme.onPrimary,
+                        unselectedContentColor = colorScheme.onSurfaceVariant,
+                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                        textStyle = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("global_settings_haptics_intensity_bar")
+                    )
+                }
+
+                HorizontalDivider(
+                    color = colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+
                 HapticGroupToggleRow(
                     title = stringResource(R.string.global_settings_haptics_ui_clicks_title),
                     description = stringResource(R.string.global_settings_haptics_ui_clicks_desc),
@@ -1449,6 +1519,7 @@ private fun AppBackupSettingsCard(
                                     TactileButton(
                                         onClick = onConfirmMerge,
                                         enabled = !isApplyingBackup,
+                                        clickHaptic = TactileClickFeedback.ToggleConfirm,
                                         shape = RoundedCornerShape(12.dp),
                                         containerColor = colorScheme.primaryContainer,
                                         contentColor = colorScheme.onPrimaryContainer,

@@ -550,7 +550,7 @@ internal fun CustomizeThemeColorsModalBody(
                         tactileHaptics.performUiToggle()
                     } else {
                         isHexInvalid = true
-                        tactileHaptics.performDestructiveConfirm()
+                        tactileHaptics.performErrorShake()
                     }
                 }
             )
@@ -936,6 +936,7 @@ private fun HsvSaturationValuePad(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val tactileHaptics = rememberTactileHaptics()
     val onChangeState = rememberUpdatedState(onChange)
     val pureHueColor = remember(hue) {
         Color(ThemeColorDerivation.hsvToArgb(hue, 1f, 1f))
@@ -951,6 +952,7 @@ private fun HsvSaturationValuePad(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    tactileHaptics.performUiClick()
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val h = size.height.toFloat().coerceAtLeast(1f)
                     onChangeState.value(
@@ -1038,6 +1040,7 @@ private fun HueSpectrumSlider(
                     }
                     val firstHue = computeHue(down.position.x)
                     lastTickBucket = (firstHue / 18f).toInt()
+                    onHueStepTickState.value()
                     onHueChangeState.value(firstHue)
                     while (true) {
                         val event = awaitPointerEvent()

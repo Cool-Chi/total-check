@@ -305,7 +305,7 @@ internal fun ReminderConfigBody(
     val currentSmartTimeState by rememberUpdatedState(smartTimeState)
 
     fun triggerInvalidSlotShake() {
-        tactileHaptics.performDestructiveConfirm()
+        tactileHaptics.performErrorShake()
         directInputErrorHint = true
         if (!isReducedMotion) {
             shakeJob?.cancel()
@@ -389,6 +389,7 @@ internal fun ReminderConfigBody(
     }
 
     val openDirectInput: () -> Unit = {
+        tactileHaptics.performUiClick()
         preInputHour = currentHour
         preInputMinute = currentMinute
         onSmartTimeStateChange(SmartTimeInputState())
@@ -630,6 +631,8 @@ internal fun ReminderConfigBody(
             selectedIndex = selectedPresetIndex,
             itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             tabContentDescriptions = listOf(null, null, null, dateTabContentDesc),
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            hapticOnSelectedClick = true,
             onSelect = { index ->
                 if (index == 3) {
                     commitBeforeQuickAction()
@@ -1542,6 +1545,7 @@ private fun QuickTimeCapsuleChip(
             .slideOutCancelClickable(
                 shape = pillShape,
                 role = Role.Button,
+                clickHaptic = TactileClickFeedback.ToggleConfirm,
                 onClick = onClick
             )
             .drawBehind {
@@ -1651,6 +1655,7 @@ private fun StaggeredWeekdayCircle(
             .slideOutCancelClickable(
                 shape = CircleShape,
                 role = Role.Checkbox,
+                clickHaptic = TactileClickFeedback.ToggleConfirm,
                 onClick = onClick
             )
             .drawBehind {

@@ -120,7 +120,8 @@ fun TotalCheckScreen(
         mainHostState = snackbarHostState,
         globalSettingsHostState = globalSettingsSnackbarHostState,
         scope = scope,
-        context = context
+        context = context,
+        onUndoHaptic = { tactileHaptics.performUiToggle() }
     )
 
     val inputTextState = remember { mutableStateOf("") }
@@ -749,17 +750,39 @@ fun TotalCheckScreen(
                                     }
                                     val currentChecklistsInPager by rememberUpdatedState(checklists)
                                     val pageViewModelHolder = remember(viewModel) { ChecklistPageViewModelHolder(viewModel) }
+                                    val suppressNextPagerSettleHapticHolder = remember(pagerState) {
+                                        object {
+                                            var value: Boolean = false
+                                        }
+                                    }
 
                                     // 使用者手動拖曳 Pager 時立即取消遠距導航接管與編輯鎖定，保持 1:1 跟手控制
                                     LaunchedEffect(pagerState) {
                                         pagerState.interactionSource.interactions.collect { interaction ->
                                             if (interaction is DragInteraction.Start) {
+                                                suppressNextPagerSettleHapticHolder.value = false
                                                 commitActiveInlineEdit()
                                                 activeTabScrollJobHolder.job?.cancel()
                                                 activeTabScrollJobHolder.job = null
                                                 distantTabTransitionState.value = null
                                             }
                                         }
+                                    }
+
+                                    // 水平手勢滑動切換至不同清單並停靠時觸發列表滑頁段落震動（與點頁籤去重）
+                                    LaunchedEffect(pagerState) {
+                                        var lastSettledPage = pagerState.settledPage
+                                        snapshotFlow { pagerState.settledPage }
+                                            .collect { settled ->
+                                                if (settled != lastSettledPage) {
+                                                    lastSettledPage = settled
+                                                    if (suppressNextPagerSettleHapticHolder.value) {
+                                                        suppressNextPagerSettleHapticHolder.value = false
+                                                    } else {
+                                                        tactileHaptics.performTabSwitch(fromListSwipe = true)
+                                                    }
+                                                }
+                                            }
                                     }
 
                                     val navigateToPage: (Int) -> Unit = remember(pagerState, scope, isReducedMotion, viewModel) {
@@ -779,6 +802,9 @@ fun TotalCheckScreen(
                                                     if (targetIndex == currentPage && abs(pagerState.currentPageOffsetFraction) < 0.01f) {
                                                         distantTabTransitionState.value = null
                                                         return@launch
+                                                    }
+                                                    if (targetIndex != pagerState.settledPage) {
+                                                        suppressNextPagerSettleHapticHolder.value = true
                                                     }
                                                     if (isReducedMotion) {
                                                         distantTabTransitionState.value = null
@@ -879,6 +905,7 @@ fun TotalCheckScreen(
                                         val newIdx = checklistIdsKey.indexOf(currentActiveId)
                                         if (newIdx >= 0) {
                                             if (newIdx != pagerState.currentPage && pendingScrollToChecklistId == null) {
+                                                suppressNextPagerSettleHapticHolder.value = true
                                                 pagerState.scrollToPage(newIdx)
                                             }
                                         } else {
@@ -1394,6 +1421,9 @@ fun TotalCheckScreen(
                     },
                     onSetHapticsHoldAndWheelEnabled = { enabled ->
                         viewModel.setHapticsHoldAndWheelEnabled(enabled)
+                    },
+                    onSetHapticsIntensity = { intensity ->
+                        viewModel.setHapticsIntensity(intensity)
                     },
                     reliabilityStatus = reliabilityStatus,
                     globalTagPool = tagPool,

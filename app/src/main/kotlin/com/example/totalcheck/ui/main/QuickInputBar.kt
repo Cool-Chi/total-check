@@ -599,6 +599,7 @@ private fun QuickInputBar(
                                                     gestureEnded = true
                                                     if (!movedBeyondSlop && !triggeredLongPress) {
                                                         // 短按未超位移容差：主動聚焦一般輸入框並叫出軟鍵盤
+                                                        tactileHaptics.performUiClick()
                                                         currentOnInputFocused()
                                                         runCatching {
                                                             inputFocusRequester.requestFocus()
@@ -660,12 +661,15 @@ private fun QuickInputBar(
                                                 .replace(Regex(""" {2,}"""), " ")
                                                 .trim()
                                             if (singleLine.isEmpty()) {
+                                                tactileHaptics.performErrorShake()
                                                 onClipboardEmpty()
                                             } else {
+                                                tactileHaptics.performUiToggle()
                                                 onValueChange(singleLine)
                                             }
                                         },
                                         enabled = canSubmit,
+                                        clickHaptic = TactileClickFeedback.None,
                                         modifier = Modifier
                                             .padding(end = 4.dp)
                                             .size(36.dp)
@@ -699,6 +703,7 @@ private fun QuickInputBar(
                         TactileIconButton(
                             onClick = onSubmit,
                             enabled = canSubmit && value.isNotBlank(),
+                            clickHaptic = TactileClickFeedback.None,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("quick_input_submit_button"),

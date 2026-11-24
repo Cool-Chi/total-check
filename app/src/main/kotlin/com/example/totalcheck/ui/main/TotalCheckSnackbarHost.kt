@@ -59,7 +59,8 @@ internal class TotalCheckFeedbackCoordinator(
     private val mainHostState: SnackbarHostState,
     private val globalSettingsHostState: SnackbarHostState,
     private val scope: CoroutineScope,
-    private val context: Context
+    private val context: Context,
+    private val onUndoHaptic: () -> Unit = {}
 ) {
     fun showMessage(message: String) {
         scope.launch {
@@ -90,6 +91,7 @@ internal class TotalCheckFeedbackCoordinator(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
+                onUndoHaptic()
                 onUndo()
             }
         }
@@ -135,6 +137,7 @@ internal class TotalCheckFeedbackCoordinator(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
+                onUndoHaptic()
                 onUndo()
             }
         }
@@ -291,12 +294,14 @@ internal fun rememberTotalCheckFeedbackCoordinator(
     mainHostState: SnackbarHostState,
     globalSettingsHostState: SnackbarHostState,
     scope: CoroutineScope,
-    context: Context
-): TotalCheckFeedbackCoordinator = remember(mainHostState, globalSettingsHostState, scope, context) {
+    context: Context,
+    onUndoHaptic: () -> Unit = {}
+): TotalCheckFeedbackCoordinator = remember(mainHostState, globalSettingsHostState, scope, context, onUndoHaptic) {
     TotalCheckFeedbackCoordinator(
         mainHostState = mainHostState,
         globalSettingsHostState = globalSettingsHostState,
         scope = scope,
-        context = context
+        context = context,
+        onUndoHaptic = onUndoHaptic
     )
 }

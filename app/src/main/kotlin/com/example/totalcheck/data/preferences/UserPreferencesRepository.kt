@@ -37,12 +37,26 @@ data class WidgetPreferences(
     val showUncheckedOnly: Boolean = false
 )
 
+enum class HapticIntensity(val storageCode: String) {
+    GENTLE("gentle"),
+    STANDARD("standard"),
+    FIRM("firm");
+
+    companion object {
+        fun fromStorageCode(raw: String?): HapticIntensity {
+            val normalized = raw?.trim()?.lowercase()
+            return entries.firstOrNull { it.storageCode == normalized } ?: STANDARD
+        }
+    }
+}
+
 @androidx.compose.runtime.Immutable
 data class HapticSettings(
     val masterEnabled: Boolean = true,
     val uiClicksEnabled: Boolean = true,
     val listAndDragEnabled: Boolean = true,
-    val holdAndWheelEnabled: Boolean = true
+    val holdAndWheelEnabled: Boolean = true,
+    val intensity: HapticIntensity = HapticIntensity.STANDARD
 ) {
     val effectiveUiClicks: Boolean get() = masterEnabled && uiClicksEnabled
     val effectiveListAndDrag: Boolean get() = masterEnabled && listAndDragEnabled
@@ -85,13 +99,14 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
-    /** 觸覺震動分組偏好（總開關＋介面點擊／列表與拖曳／長按蓄力與滾輪，預設全開） */
+    /** 觸覺震動分組與強度偏好（總開關＋三段強度＋介面點擊／列表與拖曳／長按蓄力與滾輪） */
     val hapticSettings: Flow<HapticSettings> = dataStore.data.map { prefs ->
         HapticSettings(
             masterEnabled = prefs[KEY_HAPTICS_MASTER_ENABLED] ?: true,
             uiClicksEnabled = prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] ?: true,
             listAndDragEnabled = prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] ?: true,
-            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true
+            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true,
+            intensity = HapticIntensity.fromStorageCode(prefs[KEY_HAPTICS_INTENSITY])
         )
     }
 
@@ -502,6 +517,12 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
+    suspend fun setHapticsIntensity(intensity: HapticIntensity) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_INTENSITY] = intensity.storageCode
+        }
+    }
+
     suspend fun readAllPreferencesSnapshot(): AppPreferencesSnapshot {
         val prefs = dataStore.data.first()
         val theme = ThemeConfig(
@@ -516,7 +537,8 @@ class UserPreferencesRepository(context: Context) {
             masterEnabled = prefs[KEY_HAPTICS_MASTER_ENABLED] ?: true,
             uiClicksEnabled = prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] ?: true,
             listAndDragEnabled = prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] ?: true,
-            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true
+            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true,
+            intensity = HapticIntensity.fromStorageCode(prefs[KEY_HAPTICS_INTENSITY])
         )
         val globalTags = TagCatalog.deserializeTagPool(
             rawJson = prefs[KEY_TAG_POOL_JSON],
@@ -615,6 +637,7 @@ class UserPreferencesRepository(context: Context) {
             prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
             prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = backupPrefs.haptics.listAndDragEnabled
             prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.haptics.holdAndWheelEnabled
+            prefs[KEY_HAPTICS_INTENSITY] = backupPrefs.haptics.intensity.storageCode
         }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
@@ -667,6 +690,7 @@ class UserPreferencesRepository(context: Context) {
         val KEY_HAPTICS_UI_CLICKS_ENABLED = booleanPreferencesKey("haptics_ui_clicks_enabled")
         val KEY_HAPTICS_LIST_AND_DRAG_ENABLED = booleanPreferencesKey("haptics_list_and_drag_enabled")
         val KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED = booleanPreferencesKey("haptics_hold_and_wheel_enabled")
+        val KEY_HAPTICS_INTENSITY = stringPreferencesKey("haptics_intensity")
         val KEY_TAG_POOL_JSON = stringPreferencesKey("tag_pool_json")
         val KEY_CHECKLIST_TAG_POOLS_JSON = stringPreferencesKey("checklist_tag_pools_json")
         val KEY_CHECKLIST_DISPLAY_CONFIGS_JSON = stringPreferencesKey("checklist_display_configs_json")

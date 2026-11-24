@@ -815,7 +815,7 @@ internal fun Modifier.expandingTabSlideOutCancel(
                             if (!longPressFired) {
                                 if (isInsideBounds) {
                                     animateToRest()
-                                    tactileHaptics.performUiClick()
+                                    tactileHaptics.performTabSwitch()
                                     currentOnSelect()
                                 } else {
                                     animateToRest()

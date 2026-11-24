@@ -297,6 +297,10 @@
     <string name="global_settings_lang_zh_hant">繁體中文</string>
     <string name="global_settings_lang_en">English</string>
     <string name="global_settings_haptics_title">觸覺回饋</string>
+    <string name="global_settings_haptics_intensity_label">震動強度</string>
+    <string name="global_settings_haptics_intensity_gentle">輕柔</string>
+    <string name="global_settings_haptics_intensity_standard">標準</string>
+    <string name="global_settings_haptics_intensity_firm">紮實</string>
     <string name="global_settings_haptics_ui_clicks_title">介面點擊</string>
     <string name="global_settings_haptics_ui_clicks_desc">按鈕、頁籤、項目勾選與彈窗操作</string>
     <string name="global_settings_haptics_list_drag_title">列表與拖曳</string>
