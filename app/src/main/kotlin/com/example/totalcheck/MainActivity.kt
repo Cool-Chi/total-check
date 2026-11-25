@@ -17,10 +17,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.data.preferences.AppLanguageManager
-import com.example.totalcheck.ui.main.LocalHapticSettings
-import com.example.totalcheck.ui.main.LocalTactileHaptics
 import com.example.totalcheck.ui.main.MainViewModel
-import com.example.totalcheck.ui.main.TactileHaptics
+import com.example.totalcheck.ui.main.ProvideTactileHaptics
 import com.example.totalcheck.ui.main.TotalCheckScreen
 import com.example.totalcheck.ui.theme.RadialThemeTransitionContainer
 import com.example.totalcheck.ui.theme.TotalCheckTheme
@@ -46,49 +44,47 @@ class MainActivity : ComponentActivity() {
             val localizedContext = remember(this, appLanguage) {
                 AppLanguageManager.createLocalizedActivityContext(this, appLanguage)
             }
-            val tactileHaptics = remember(this) { TactileHaptics(this) }
-            tactileHaptics.settings = hapticSettings
 
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
-                LocalConfiguration provides localizedContext.resources.configuration,
-                LocalHapticSettings provides hapticSettings,
-                LocalTactileHaptics provides tactileHaptics
+                LocalConfiguration provides localizedContext.resources.configuration
             ) {
-                TotalCheckTheme(
-                    darkTheme = currentTheme.isDarkMode,
-                    dynamicColor = currentTheme.useDynamicColor,
-                    customPrimaryArgb = currentTheme.customPrimaryArgb,
-                    customTertiaryArgb = currentTheme.customTertiaryArgb,
-                ) {
-                    RadialThemeTransitionContainer(
-                        onToggleTheme = { mainViewModel.toggleDarkMode() },
-                        onToggleDynamicColor = { mainViewModel.toggleDynamicColor() }
-                    ) { triggerTransition, triggerDynamicColorTransition, onPreCapture, onCancelPreCapture, isTransitioning ->
-                        LaunchedEffect(currentTheme.isDarkMode, isTransitioning) {
-                            if (!isTransitioning) {
-                                enableEdgeToEdge(
-                                    statusBarStyle = if (currentTheme.isDarkMode) {
-                                        SystemBarStyle.dark(Color.TRANSPARENT)
-                                    } else {
-                                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                                    },
-                                    navigationBarStyle = if (currentTheme.isDarkMode) {
-                                        SystemBarStyle.dark(Color.TRANSPARENT)
-                                    } else {
-                                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                                    }
-                                )
+                ProvideTactileHaptics(settings = hapticSettings) {
+                    TotalCheckTheme(
+                        darkTheme = currentTheme.isDarkMode,
+                        dynamicColor = currentTheme.useDynamicColor,
+                        customPrimaryArgb = currentTheme.customPrimaryArgb,
+                        customTertiaryArgb = currentTheme.customTertiaryArgb,
+                    ) {
+                        RadialThemeTransitionContainer(
+                            onToggleTheme = { mainViewModel.toggleDarkMode() },
+                            onToggleDynamicColor = { mainViewModel.toggleDynamicColor() }
+                        ) { triggerTransition, triggerDynamicColorTransition, onPreCapture, onCancelPreCapture, isTransitioning ->
+                            LaunchedEffect(currentTheme.isDarkMode, isTransitioning) {
+                                if (!isTransitioning) {
+                                    enableEdgeToEdge(
+                                        statusBarStyle = if (currentTheme.isDarkMode) {
+                                            SystemBarStyle.dark(Color.TRANSPARENT)
+                                        } else {
+                                            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                                        },
+                                        navigationBarStyle = if (currentTheme.isDarkMode) {
+                                            SystemBarStyle.dark(Color.TRANSPARENT)
+                                        } else {
+                                            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                                        }
+                                    )
+                                }
                             }
+                            TotalCheckScreen(
+                                viewModel = mainViewModel,
+                                onToggleTheme = triggerTransition,
+                                onToggleDynamicColor = triggerDynamicColorTransition,
+                                onPreCaptureTheme = onPreCapture,
+                                onCancelPreCaptureTheme = onCancelPreCapture,
+                                isThemeTransitioning = isTransitioning
+                            )
                         }
-                        TotalCheckScreen(
-                            viewModel = mainViewModel,
-                            onToggleTheme = triggerTransition,
-                            onToggleDynamicColor = triggerDynamicColorTransition,
-                            onPreCaptureTheme = onPreCapture,
-                            onCancelPreCaptureTheme = onCancelPreCapture,
-                            isThemeTransitioning = isTransitioning
-                        )
                     }
                 }
             }
