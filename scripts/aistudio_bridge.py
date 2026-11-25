@@ -573,12 +573,24 @@ def send_prompt_and_wait(
                 )
                 break
         else:
-            if stop_visible or current_snapshot != last_snapshot:
+            qa_curtain_stable = "[DETECTED_INTERACTIVE_QA = True]" in current_snapshot
+            new_chat_ready = False
+            try:
+                nc_loc = page.locator("button[aria-label='New chat']").first
+                if nc_loc.count() > 0:
+                    new_chat_ready = not nc_loc.is_disabled()
+            except Exception:
+                pass
+
+            if current_snapshot != last_snapshot:
                 last_snapshot = current_snapshot
                 stable_since = time.time()
-            elif (time.time() - stable_since) >= STABLE_WINDOW_SEC:
+            elif stop_visible and not (qa_curtain_stable and new_chat_ready):
+                stable_since = time.time()
+            elif (time.time() - stable_since) >= (3.0 if qa_curtain_stable else STABLE_WINDOW_SEC):
+                reason = "偵測到互動問答／計畫視窗且已穩定" if qa_curtain_stable else f"停止鈕已消失且連續 {STABLE_WINDOW_SEC:.0f}s 無變化"
                 print(
-                    f"[Bridge] 生成完畢（耗時 {elapsed:.1f}s，停止鈕已消失且連續 {STABLE_WINDOW_SEC:.0f}s 無變化）。"
+                    f"[Bridge] 生成完畢（耗時 {elapsed:.1f}s，{reason}）。"
                 )
                 break
 
