@@ -1,9 +1,11 @@
 package com.example.totalcheck.ui.main
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,6 +115,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.VoiceInputMode
+import com.example.totalcheck.data.preferences.VoiceInputSettings
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -178,6 +182,7 @@ internal fun QuickInputBarHost(
     onClipboardEmpty: () -> Unit,
     appLanguage: AppLanguage,
     offlineSpeechAvailability: OfflineSpeechAvailability,
+    voiceInputSettings: VoiceInputSettings,
     isVoiceInputBlocked: Boolean,
     onVoiceMessage: (Int) -> Unit,
     imeInsets: WindowInsets,
@@ -201,6 +206,7 @@ internal fun QuickInputBarHost(
         onClipboardEmpty = onClipboardEmpty,
         appLanguage = appLanguage,
         offlineSpeechAvailability = offlineSpeechAvailability,
+        voiceInputSettings = voiceInputSettings,
         isVoiceInputBlocked = isVoiceInputBlocked,
         onVoiceMessage = onVoiceMessage,
         imeInsets = imeInsets,
@@ -227,6 +233,7 @@ private fun QuickInputBar(
     onClipboardEmpty: () -> Unit,
     appLanguage: AppLanguage,
     offlineSpeechAvailability: OfflineSpeechAvailability,
+    voiceInputSettings: VoiceInputSettings,
     isVoiceInputBlocked: Boolean,
     onVoiceMessage: (Int) -> Unit,
     imeInsets: WindowInsets,
@@ -267,6 +274,7 @@ private fun QuickInputBar(
     val currentOnVoiceMessage by rememberUpdatedState(onVoiceMessage)
     val currentAppLanguage by rememberUpdatedState(appLanguage)
     val currentOfflineSpeechAvailability by rememberUpdatedState(offlineSpeechAvailability)
+    val currentVoiceInputSettings by rememberUpdatedState(voiceInputSettings)
     val currentIsVoiceInputBlocked by rememberUpdatedState(isVoiceInputBlocked)
 
     val speechSession = remember(context) {
@@ -297,7 +305,29 @@ private fun QuickInputBar(
     }
     val speechPhase = speechSession.phaseState.value
     val isVoiceActive = speechPhase.isActive
-    val currentSpeechPhase by rememberUpdatedState(speechPhase)
+    val voiceDialogPrompt = stringResource(R.string.voice_system_dialog_prompt)
+    val currentVoiceDialogPrompt by rememberUpdatedState(voiceDialogPrompt)
+
+    val systemSpeechDialogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val transcript = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                .orEmpty()
+                .replace(Regex("""[\r\n\t]+"""), " ")
+                .replace(Regex(""" {2,}"""), " ")
+                .trim()
+            if (transcript.isNotEmpty() && currentCanSubmit && !currentIsVoiceInputBlocked) {
+                currentOnValueChange(transcript)
+                tactileHaptics.performUiToggle()
+            } else if (transcript.isEmpty()) {
+                tactileHaptics.performErrorShake()
+                currentOnVoiceMessage(R.string.snackbar_voice_no_match)
+            }
+        }
+    }
 
     var pendingVoiceStartAfterPermission by remember { mutableStateOf(false) }
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
@@ -306,13 +336,20 @@ private fun QuickInputBar(
         val shouldStart = pendingVoiceStartAfterPermission
         pendingVoiceStartAfterPermission = false
         if (granted) {
-            if (shouldStart && currentCanSubmit && !currentIsVoiceInputBlocked && currentOfflineSpeechAvailability.isSupported) {
+            if (
+                shouldStart &&
+                currentCanSubmit &&
+                !currentIsVoiceInputBlocked &&
+                currentVoiceInputSettings.mode == VoiceInputMode.INLINE &&
+                currentOfflineSpeechAvailability.hasInlineEngine
+            ) {
                 currentKeyboardController?.hide()
                 focusManager.clearFocus()
                 if (speechSession.startListening(
                         initialPhase = OfflineSpeechPhase.LISTENING_TAP,
                         appLanguage = currentAppLanguage,
-                        availability = currentOfflineSpeechAvailability
+                        availability = currentOfflineSpeechAvailability,
+                        settings = currentVoiceInputSettings
                     )
                 ) {
                     tactileHaptics.performUiClick()
@@ -338,13 +375,14 @@ private fun QuickInputBar(
         }
     }
 
-    // 切換清單、開啟彈窗、進入編輯或失去輸入資格時取消收音
+    // 切換清單、開啟彈窗、進入編輯、變更語音模式或失去輸入資格時取消收音
     LaunchedEffect(
         activeChecklistId,
         isEditingPlaceholder,
         isVoiceInputBlocked,
         canSubmit,
-        offlineSpeechAvailability.isSupported
+        voiceInputSettings,
+        offlineSpeechAvailability
     ) {
         if (speechSession.phaseState.value.isActive) {
             speechSession.cancel()
@@ -916,12 +954,30 @@ private fun QuickInputBar(
                                     )
                                 }
                             } else {
+                                val isVoiceUsable = offlineSpeechAvailability.isUsable(voiceInputSettings.mode)
                                 QuickInputVoiceButton(
-                                    enabled = canSubmit && !isVoiceInputBlocked && offlineSpeechAvailability.isSupported,
-                                    isOfflineSupported = offlineSpeechAvailability.isSupported,
+                                    enabled = canSubmit && !isVoiceInputBlocked && isVoiceUsable,
+                                    isOfflineSupported = isVoiceUsable,
+                                    voiceInputMode = voiceInputSettings.mode,
                                     speechPhase = speechPhase,
                                     rmsLevelProvider = { speechSession.rmsLevelState.floatValue },
                                     isReducedMotion = isReducedMotion,
+                                    onLaunchSystemDialog = {
+                                        currentKeyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        tactileHaptics.performUiClick()
+                                        val intent = OfflineSpeechChecker.buildSystemDialogIntent(
+                                            context = context,
+                                            appLanguage = currentAppLanguage,
+                                            prompt = currentVoiceDialogPrompt
+                                        )
+                                        runCatching {
+                                            systemSpeechDialogLauncher.launch(intent)
+                                        }.onFailure {
+                                            tactileHaptics.performErrorShake()
+                                            currentOnVoiceMessage(R.string.snackbar_voice_engine_error)
+                                        }
+                                    },
                                     onRequestPermissionAndStart = {
                                         pendingVoiceStartAfterPermission = true
                                         recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -932,7 +988,8 @@ private fun QuickInputBar(
                                         val started = speechSession.startListening(
                                             initialPhase = OfflineSpeechPhase.LISTENING_TAP,
                                             appLanguage = currentAppLanguage,
-                                            availability = currentOfflineSpeechAvailability
+                                            availability = currentOfflineSpeechAvailability,
+                                            settings = currentVoiceInputSettings
                                         )
                                         if (started) {
                                             tactileHaptics.performUiClick()
@@ -959,18 +1016,20 @@ private fun QuickInputBar(
 }
 
 /**
- * 底部快速輸入列右側雙模式離線語音按鈕（48.dp）：
- * - 短按（< 300ms）：開始收音並由系統自動停頓結束；收音中再點一下可手動提前停止。
- * - 按住說話（>= 300ms）：持續收音並觸發觸覺確認，放開手指立即停止辨識並保留最終草稿。
- * - 裝置不支援離線辨識時呈現停用態；收音期間以零重組 drawBehind 繪製依音量脈動的聲波光環。
+ * 底部快速輸入列右側離線語音按鈕（48.dp）：
+ * - 原地即時模式：短按（< 300ms）自動停頓＋再點手動停止；長按（>= 300ms）放開即停，收音中以零重組 drawBehind 繪製聲波光環。
+ * - 系統彈窗模式：點擊直接喚起系統原生語音辨識彈窗（ACTION_RECOGNIZE_SPEECH + EXTRA_PREFER_OFFLINE）並回填輸入框。
+ * - 裝置不支援目前模式時呈現停用態。
  */
 @Composable
 private fun QuickInputVoiceButton(
     enabled: Boolean,
     isOfflineSupported: Boolean,
+    voiceInputMode: VoiceInputMode,
     speechPhase: OfflineSpeechPhase,
     rmsLevelProvider: () -> Float,
     isReducedMotion: Boolean,
+    onLaunchSystemDialog: () -> Unit,
     onRequestPermissionAndStart: () -> Unit,
     onStartListening: () -> Boolean,
     onPromoteToHoldMode: () -> Unit,
@@ -986,7 +1045,9 @@ private fun QuickInputVoiceButton(
     var isPressed by remember { mutableStateOf(false) }
 
     val currentEnabled by rememberUpdatedState(enabled)
+    val currentVoiceInputMode by rememberUpdatedState(voiceInputMode)
     val currentSpeechPhase by rememberUpdatedState(speechPhase)
+    val currentOnLaunchSystemDialog by rememberUpdatedState(onLaunchSystemDialog)
     val currentOnRequestPermissionAndStart by rememberUpdatedState(onRequestPermissionAndStart)
     val currentOnStartListening by rememberUpdatedState(onStartListening)
     val currentOnPromoteToHoldMode by rememberUpdatedState(onPromoteToHoldMode)
@@ -1034,6 +1095,7 @@ private fun QuickInputVoiceButton(
 
     val voiceContentDesc = when {
         !isOfflineSupported -> stringResource(R.string.cd_voice_input_unavailable)
+        voiceInputMode == VoiceInputMode.SYSTEM_DIALOG -> stringResource(R.string.cd_voice_input_dialog_start)
         isActive -> stringResource(R.string.cd_voice_input_stop)
         else -> stringResource(R.string.cd_voice_input_start)
     }
@@ -1072,6 +1134,10 @@ private fun QuickInputVoiceButton(
                     disabled()
                 } else {
                     onClick(label = voiceContentDesc) {
+                        if (currentVoiceInputMode == VoiceInputMode.SYSTEM_DIALOG) {
+                            currentOnLaunchSystemDialog()
+                            return@onClick true
+                        }
                         when (currentSpeechPhase) {
                             OfflineSpeechPhase.IDLE -> {
                                 if (OfflineSpeechChecker.hasRecordAudioPermission(context)) {
@@ -1092,6 +1158,31 @@ private fun QuickInputVoiceButton(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!currentEnabled) return@awaitEachGesture
+
+                    // 系統語音彈窗模式：單次放開即啟動系統原生語音辨識視窗
+                    if (currentVoiceInputMode == VoiceInputMode.SYSTEM_DIALOG) {
+                        isPressed = true
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) break
+                                val pos = change.position
+                                val inside = pos.x in 0f..size.width.toFloat() &&
+                                    pos.y in 0f..size.height.toFloat()
+                                if (!change.pressed) {
+                                    if (inside) {
+                                        currentOnLaunchSystemDialog()
+                                    }
+                                    break
+                                }
+                            }
+                        } finally {
+                            isPressed = false
+                        }
+                        return@awaitEachGesture
+                    }
+
                     val phaseAtDown = currentSpeechPhase
                     if (phaseAtDown == OfflineSpeechPhase.FINISHING) return@awaitEachGesture
 

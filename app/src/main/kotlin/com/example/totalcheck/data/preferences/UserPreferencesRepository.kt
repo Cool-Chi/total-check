@@ -63,6 +63,24 @@ data class HapticSettings(
     val effectiveHoldAndWheel: Boolean get() = masterEnabled && holdAndWheelEnabled
 }
 
+enum class VoiceInputMode(val storageCode: String) {
+    INLINE("inline"),
+    SYSTEM_DIALOG("system_dialog");
+
+    companion object {
+        fun fromStorageCode(raw: String?): VoiceInputMode {
+            val normalized = raw?.trim()?.lowercase()
+            return entries.firstOrNull { it.storageCode == normalized } ?: INLINE
+        }
+    }
+}
+
+@androidx.compose.runtime.Immutable
+data class VoiceInputSettings(
+    val mode: VoiceInputMode = VoiceInputMode.INLINE,
+    val preferredServiceComponent: String? = null
+)
+
 data class AppPreferencesSnapshot(
     val themeConfig: ThemeConfig,
     val appLanguage: AppLanguage,
@@ -107,6 +125,14 @@ class UserPreferencesRepository(context: Context) {
             listAndDragEnabled = prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] ?: true,
             holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true,
             intensity = HapticIntensity.fromStorageCode(prefs[KEY_HAPTICS_INTENSITY])
+        )
+    }
+
+    /** 離線語音輸入偏好（原地即時／系統語音彈窗，以及手動指定之 RecognitionService 元件） */
+    val voiceInputSettings: Flow<VoiceInputSettings> = dataStore.data.map { prefs ->
+        VoiceInputSettings(
+            mode = VoiceInputMode.fromStorageCode(prefs[KEY_VOICE_INPUT_MODE]),
+            preferredServiceComponent = prefs[KEY_VOICE_PREFERRED_SERVICE]?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -680,6 +706,23 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
+    suspend fun setVoiceInputMode(mode: VoiceInputMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_VOICE_INPUT_MODE] = mode.storageCode
+        }
+    }
+
+    suspend fun setVoicePreferredService(componentFlattened: String?) {
+        dataStore.edit { prefs ->
+            val cleaned = componentFlattened?.trim().orEmpty()
+            if (cleaned.isNotEmpty()) {
+                prefs[KEY_VOICE_PREFERRED_SERVICE] = cleaned
+            } else {
+                prefs.remove(KEY_VOICE_PREFERRED_SERVICE)
+            }
+        }
+    }
+
     private companion object {
         val KEY_IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
@@ -691,6 +734,8 @@ class UserPreferencesRepository(context: Context) {
         val KEY_HAPTICS_LIST_AND_DRAG_ENABLED = booleanPreferencesKey("haptics_list_and_drag_enabled")
         val KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED = booleanPreferencesKey("haptics_hold_and_wheel_enabled")
         val KEY_HAPTICS_INTENSITY = stringPreferencesKey("haptics_intensity")
+        val KEY_VOICE_INPUT_MODE = stringPreferencesKey("voice_input_mode")
+        val KEY_VOICE_PREFERRED_SERVICE = stringPreferencesKey("voice_preferred_service")
         val KEY_TAG_POOL_JSON = stringPreferencesKey("tag_pool_json")
         val KEY_CHECKLIST_TAG_POOLS_JSON = stringPreferencesKey("checklist_tag_pools_json")
         val KEY_CHECKLIST_DISPLAY_CONFIGS_JSON = stringPreferencesKey("checklist_display_configs_json")

@@ -384,17 +384,33 @@
 
     <!-- Offline Voice Input -->
     <string name="cd_voice_input_start">離線語音輸入（點一下或按住說話）</string>
+    <string name="cd_voice_input_dialog_start">開啟系統語音輸入彈窗</string>
     <string name="cd_voice_input_stop">停止語音輸入</string>
     <string name="cd_voice_input_unavailable">此裝置不支援離線語音輸入</string>
     <string name="quick_input_voice_listening_hint">正在聆聽… 再點麥克風停止</string>
     <string name="quick_input_voice_hold_hint">正在說話… 放開結束辨識</string>
+    <string name="voice_system_dialog_prompt">請說出要新增的項目（離線）</string>
     <string name="snackbar_voice_permission_denied">需要麥克風權限才能使用語音輸入</string>
     <string name="snackbar_voice_no_speech">未偵測到語音輸入</string>
     <string name="snackbar_voice_no_match">無法辨識語音內容，請再試一次</string>
-    <string name="snackbar_voice_offline_pack_missing">尚未安裝或啟用離線語音包，請至系統語音輸入設定檢查</string>
-    <string name="snackbar_voice_engine_error">離線語音辨識暫時無法使用，請稍後再試</string>
+    <string name="snackbar_voice_offline_pack_missing">無法取得離線語音包，請至全域設定切換語音引擎或改用系統彈窗</string>
+    <string name="snackbar_voice_engine_error">離線語音辨識失敗，請至全域設定切換引擎或改用系統彈窗</string>
     <string name="global_settings_offline_speech_title">離線語音輸入</string>
-    <string name="global_settings_offline_speech_desc">TotalCheck 採純離線架構且不連線網路。目前偵測到此裝置未提供裝置端離線語音辨識服務，底部新增欄麥克風按鈕已停用；請前往系統語音輸入設定啟用裝置端辨識或下載離線語音包。</string>
+    <string name="global_settings_offline_speech_status_ready">已就緒</string>
+    <string name="global_settings_offline_speech_status_setup">需設定</string>
+    <string name="global_settings_offline_speech_summary_inline_ready">目前引擎：%1$s（共偵測 %2$d 個）</string>
+    <string name="global_settings_offline_speech_summary_inline_system_default">系統內建離線語音服務已就緒</string>
+    <string name="global_settings_offline_speech_summary_dialog_ready">系統原生語音彈窗已就緒（純離線偏好）</string>
+    <string name="global_settings_offline_speech_summary_unavailable">目前模式未偵測到可用的離線語音服務，請切換下方模式或前往系統下載離線語音包。</string>
+    <string name="global_settings_offline_speech_mode_label">輸入方式</string>
+    <string name="global_settings_offline_speech_mode_inline">原地即時</string>
+    <string name="global_settings_offline_speech_mode_dialog">系統彈窗</string>
+    <string name="global_settings_offline_speech_mode_inline_hint">短按或按住麥克風直接於輸入框即時顯示離線草稿。</string>
+    <string name="global_settings_offline_speech_mode_dialog_hint">喚起系統原生語音彈窗辨識，適合 HyperOS 等客製系統作為離線保底。</string>
+    <string name="global_settings_offline_speech_engine_label">語音辨識引擎</string>
+    <string name="global_settings_offline_speech_engine_auto">自動（優先離線引擎）</string>
+    <string name="global_settings_offline_speech_engine_auto_desc">目前優先：%1$s</string>
+    <string name="global_settings_offline_speech_engine_none">裝置尚未安裝任何可用的系統語音辨識服務</string>
     <string name="global_settings_offline_speech_open_settings">前往系統語音輸入設定</string>
 
     <!-- Skeleton -->

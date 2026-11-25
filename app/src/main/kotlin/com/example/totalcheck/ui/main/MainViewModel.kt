@@ -20,6 +20,8 @@ import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
+import com.example.totalcheck.data.preferences.VoiceInputMode
+import com.example.totalcheck.data.preferences.VoiceInputSettings
 import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.repository.ChecklistRepository
 import com.example.totalcheck.data.repository.MigratedItemUndoSnapshot
@@ -265,6 +267,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = HapticSettings()
+        )
+
+    val voiceInputSettings: StateFlow<VoiceInputSettings> = preferencesRepository.voiceInputSettings
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = VoiceInputSettings()
         )
 
     val tagPool: StateFlow<List<TagDefinition>> = preferencesRepository.tagPool
@@ -615,6 +624,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setHapticsIntensity(intensity: HapticIntensity) {
         viewModelScope.launch {
             preferencesRepository.setHapticsIntensity(intensity)
+        }
+    }
+
+    fun setVoiceInputMode(mode: VoiceInputMode) {
+        viewModelScope.launch {
+            preferencesRepository.setVoiceInputMode(mode)
+        }
+    }
+
+    fun setVoicePreferredService(componentFlattened: String?) {
+        viewModelScope.launch {
+            preferencesRepository.setVoicePreferredService(componentFlattened)
         }
     }
 

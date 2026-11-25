@@ -110,6 +110,8 @@ import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.VoiceInputMode
+import com.example.totalcheck.data.preferences.VoiceInputSettings
 import com.example.totalcheck.data.reminder.ReminderReliabilityStatus
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +154,9 @@ internal fun GlobalSettingsModalOverlay(
     onSetHapticsIntensity: (HapticIntensity) -> Unit,
     reliabilityStatus: ReminderReliabilityStatus,
     offlineSpeechAvailability: OfflineSpeechAvailability,
+    voiceInputSettings: VoiceInputSettings,
+    onSelectVoiceInputMode: (VoiceInputMode) -> Unit,
+    onSelectVoicePreferredService: (String?) -> Unit,
     globalTagPool: List<TagDefinition>,
     onCreateGlobalTag: (name: String, iconKey: String) -> Unit,
     onUpdateGlobalTag: (originalTag: TagDefinition, newName: String, newIconKey: String) -> Unit = { _, _, _ -> },
@@ -477,10 +482,13 @@ internal fun GlobalSettingsModalOverlay(
                                 status = reliabilityStatus
                             )
 
-                            // 條件卡片：離線語音輸入引導（僅在裝置不支援裝置端離線辨識時顯示）
-                            if (!offlineSpeechAvailability.isSupported) {
-                                OfflineSpeechUnavailableSettingsCard()
-                            }
+                            // 卡片 4：離線語音輸入（常駐顯示狀態、原地即時／系統彈窗切換、引擎指定與系統語音設定捷徑）
+                            OfflineSpeechSettingsCard(
+                                availability = offlineSpeechAvailability,
+                                settings = voiceInputSettings,
+                                onSelectMode = onSelectVoiceInputMode,
+                                onSelectPreferredService = onSelectVoicePreferredService
+                            )
 
                             // 卡片 4：全域標籤（自資訊卡設定面板遷移至此，沿用固定 6 格非滑動圖示列＋氣泡浮窗）
                             GlobalTagsSettingsCard(

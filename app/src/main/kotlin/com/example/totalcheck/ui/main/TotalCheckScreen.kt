@@ -100,6 +100,7 @@ fun TotalCheckScreen(
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val hapticSettings by viewModel.hapticSettings.collectAsStateWithLifecycle()
+    val voiceInputSettings by viewModel.voiceInputSettings.collectAsStateWithLifecycle()
     val isDarkMode = themeConfig?.isDarkMode ?: true
     val useDynamicColor = themeConfig?.useDynamicColor ?: false
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
@@ -1265,6 +1266,7 @@ fun TotalCheckScreen(
                             },
                             appLanguage = appLanguage,
                             offlineSpeechAvailability = offlineSpeechAvailability,
+                            voiceInputSettings = voiceInputSettings,
                             isVoiceInputBlocked = editingItemId != null || isModalOpen || isGlobalSettingsOpen,
                             onVoiceMessage = { resId ->
                                 feedbackCoordinator.showMessage(resId)
@@ -1460,6 +1462,13 @@ fun TotalCheckScreen(
                     },
                     reliabilityStatus = reliabilityStatus,
                     offlineSpeechAvailability = offlineSpeechAvailability,
+                    voiceInputSettings = voiceInputSettings,
+                    onSelectVoiceInputMode = { mode ->
+                        viewModel.setVoiceInputMode(mode)
+                    },
+                    onSelectVoicePreferredService = { componentFlattened ->
+                        viewModel.setVoicePreferredService(componentFlattened)
+                    },
                     globalTagPool = tagPool,
                     onCreateGlobalTag = { name, iconKey ->
                         viewModel.createTagInPool(

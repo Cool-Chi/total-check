@@ -384,17 +384,33 @@
 
     <!-- Offline Voice Input -->
     <string name="cd_voice_input_start">Voice input (tap or hold to speak)</string>
+    <string name="cd_voice_input_dialog_start">Open system voice input dialog</string>
     <string name="cd_voice_input_stop">Stop voice input</string>
     <string name="cd_voice_input_unavailable">Offline voice input is unavailable on this device</string>
     <string name="quick_input_voice_listening_hint">Listening… tap mic to stop</string>
     <string name="quick_input_voice_hold_hint">Speaking… release to finish</string>
+    <string name="voice_system_dialog_prompt">Speak an item to add (offline)</string>
     <string name="snackbar_voice_permission_denied">Microphone permission is required for voice input</string>
     <string name="snackbar_voice_no_speech">No speech detected</string>
     <string name="snackbar_voice_no_match">Could not recognize speech. Please try again</string>
-    <string name="snackbar_voice_offline_pack_missing">Offline speech pack unavailable. Check system voice input settings</string>
-    <string name="snackbar_voice_engine_error">Offline voice input failed. Please try again</string>
+    <string name="snackbar_voice_offline_pack_missing">Offline speech pack unavailable. Try switching engine or System Dialog in Settings</string>
+    <string name="snackbar_voice_engine_error">Offline voice input failed. Try switching engine or System Dialog in Settings</string>
     <string name="global_settings_offline_speech_title">Offline Voice Input</string>
-    <string name="global_settings_offline_speech_desc">TotalCheck runs completely offline without internet access. On-device offline speech recognition is currently unavailable on this device, so the microphone button is disabled. Enable on-device recognition or download an offline language pack in system settings.</string>
+    <string name="global_settings_offline_speech_status_ready">Ready</string>
+    <string name="global_settings_offline_speech_status_setup">Setup Needed</string>
+    <string name="global_settings_offline_speech_summary_inline_ready">Active engine: %1$s (%2$d detected)</string>
+    <string name="global_settings_offline_speech_summary_inline_system_default">System built-in speech service ready</string>
+    <string name="global_settings_offline_speech_summary_dialog_ready">System voice dialog is ready for offline use</string>
+    <string name="global_settings_offline_speech_summary_unavailable">No offline speech service detected for this mode. Download an offline pack or switch mode below.</string>
+    <string name="global_settings_offline_speech_mode_label">Input Mode</string>
+    <string name="global_settings_offline_speech_mode_inline">Inline Live</string>
+    <string name="global_settings_offline_speech_mode_dialog">System Dialog</string>
+    <string name="global_settings_offline_speech_mode_inline_hint">Tap or hold the mic to stream live offline drafts directly into the input bar.</string>
+    <string name="global_settings_offline_speech_mode_dialog_hint">Opens the system speech popup (ideal offline fallback on HyperOS / OEM devices).</string>
+    <string name="global_settings_offline_speech_engine_label">Recognition Engine</string>
+    <string name="global_settings_offline_speech_engine_auto">Auto (Prefer Offline Engine)</string>
+    <string name="global_settings_offline_speech_engine_auto_desc">Prioritizing: %1$s</string>
+    <string name="global_settings_offline_speech_engine_none">No speech recognition service installed on this device</string>
     <string name="global_settings_offline_speech_open_settings">Open Voice Input Settings</string>
 
     <!-- Skeleton -->
