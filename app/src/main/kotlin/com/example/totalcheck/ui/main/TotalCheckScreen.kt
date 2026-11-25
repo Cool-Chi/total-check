@@ -323,6 +323,7 @@ fun TotalCheckScreen(
     val shouldFreezeQuickBarImeState = rememberUpdatedState(shouldFreezeQuickBarIme)
     val isModalPresentState = rememberUpdatedState(isModalPresent)
     val isTabInlineRenameActiveState = rememberUpdatedState(isTabInlineRenameActive)
+    val openSettingsChecklistIdsState = rememberUpdatedState(openSettingsChecklistIds)
     val isSettingsTextInputFocusedState = rememberUpdatedState(isSettingsTextInputFocused)
     val isSettingsImeOpenState = rememberUpdatedState(isSettingsImeOpen)
 
@@ -617,6 +618,22 @@ fun TotalCheckScreen(
             softwareKeyboardController?.hide()
             focusManager.clearFocus()
             tactileHaptics.performUiToggle()
+        }
+    }
+    val onCommitActiveInlineEditStable = remember<() -> Unit> {
+        {
+            val currentEditId = editingItemId
+            if (currentEditId != null) {
+                val trimmed = editingDraftHolder.text.trim()
+                if (trimmed.isNotEmpty()) {
+                    viewModel.renameItem(currentEditId, trimmed)
+                }
+                editingItemId = null
+                editingDraftHolder.text = ""
+                softwareKeyboardController?.hide()
+                focusManager.clearFocus()
+                tactileHaptics.performUiToggle()
+            }
         }
     }
     val onCancelInlineEditStable = remember<() -> Unit> {
@@ -1017,6 +1034,7 @@ fun TotalCheckScreen(
                                             HorizontalPager(
                                                 state = pagerState,
                                                 key = { page -> checklists.getOrNull(page)?.id ?: page },
+                                                userScrollEnabled = editingItemId == null,
                                                 beyondViewportPageCount = (checklists.size - 1).coerceIn(1, 5),
                                                 modifier = Modifier.fillMaxSize()
                                             ) { pageIndex ->
@@ -1106,6 +1124,12 @@ fun TotalCheckScreen(
                                                         }
                                                     }
                                                 }
+                                                val isPageTopInsetFrozenProvider = remember(checklist.id) {
+                                                    {
+                                                        isTabInlineRenameActiveState.value ||
+                                                            checklist.id in openSettingsChecklistIdsState.value
+                                                    }
+                                                }
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxSize()
@@ -1134,6 +1158,7 @@ fun TotalCheckScreen(
                                                         displayConfig = checklistDisplayConfig,
                                                         editingItemId = pageEditingItemId,
                                                         isActivePageProvider = isActivePageProvider,
+                                                        isTopInsetFrozenProvider = isPageTopInsetFrozenProvider,
                                                         isReducedMotion = isReducedMotion,
                                                         viewModelHolder = pageViewModelHolder,
                                                         feedbackCoordinator = feedbackCoordinator,
@@ -1147,6 +1172,7 @@ fun TotalCheckScreen(
                                                         onStartEdit = onStartInlineEditStable,
                                                         onEditDraftChanged = onEditDraftChangedStable,
                                                         onConfirmEdit = onConfirmInlineEditStable,
+                                                        onCommitActiveInlineEdit = onCommitActiveInlineEditStable,
                                                         onCancelEdit = onCancelInlineEditStable,
                                                         onFinishEditForArchive = onFinishEditForArchiveStable,
                                                         onClearEditingIfMatches = onClearEditingIfMatchesStable,

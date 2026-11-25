@@ -108,6 +108,8 @@ fun CapsuleCheckItemRow(
     item: CheckItemEntity,
     onToggle: () -> Unit,
     isEditing: Boolean = false,
+    isDimmedByOtherEdit: Boolean = false,
+    editFocusProgressProvider: () -> Float = { 0f },
     isFloatingDragged: Boolean = false,
     hasAutoRestore: Boolean = false,
     displayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig(),
@@ -395,6 +397,7 @@ fun CapsuleCheckItemRow(
     val isSkippedOnce = hasActiveReminder &&
         ReminderScheduler.isPeriodicReminderSkipped(activeItemReminder)
 
+    val cardShape = remember { RoundedCornerShape(24.dp) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -409,11 +412,22 @@ fun CapsuleCheckItemRow(
                     scaleX = totalScale
                     scaleY = totalScale
                     alpha = lerp(1f, 0f, exit)
-                    shadowElevation = if (isFloatingDragged) 14.dp.toPx() else 0f
+                    val focusP = if (isReducedMotion) 0f else editFocusProgressProvider().coerceIn(0f, 1f)
+                    val focusLiftPx = if (focusP > 0.001f) {
+                        lerp(0f, 10.dp.toPx(), focusP)
+                    } else {
+                        0f
+                    }
+                    val targetElevation = if (isFloatingDragged) 14.dp.toPx() else focusLiftPx
+                    shadowElevation = targetElevation
+                    if (targetElevation > 0.5f) {
+                        shape = cardShape
+                        clip = false
+                    }
                 }
                 .then(
                     if (isFloatingDragged) {
-                        Modifier.shadow(elevation = 10.dp, shape = RoundedCornerShape(24.dp), clip = false)
+                        Modifier.shadow(elevation = 10.dp, shape = cardShape, clip = false)
                     } else {
                         Modifier
                     }
@@ -484,13 +498,14 @@ fun CapsuleCheckItemRow(
                     }
                 }
                 .onFocusChanged { isCardFocused = it.isFocused }
-                .focusable(enabled = !isEditing && !isDeleting)
+                .focusable(enabled = !isEditing && !isDeleting && !isDimmedByOtherEdit)
                 .onKeyEvent { event ->
                     if (
                         event.type == KeyEventType.KeyDown &&
                         event.nativeKeyEvent.repeatCount == 0 &&
                         !isEditing &&
-                        !isDeleting
+                        !isDeleting &&
+                        !isDimmedByOtherEdit
                     ) {
                         when (event.key) {
                             Key.Spacebar, Key.Enter, Key.NumPadEnter -> {
@@ -509,7 +524,7 @@ fun CapsuleCheckItemRow(
                 }
                 .semantics {
                     stateDescription = if (visualChecked) statusCheckedLabel else statusUncheckedLabel
-                    if (!isEditing && !isDeleting) {
+                    if (!isEditing && !isDeleting && !isDimmedByOtherEdit) {
                         onClick(label = if (visualChecked) markUncheckedActionLabel else markCheckedActionLabel) {
                             if (currentIsCompressedProvider()) {
                                 currentOnCompressedClick?.invoke()
@@ -544,8 +559,8 @@ fun CapsuleCheckItemRow(
                         }
                     }
                 }
-                .pointerInput(item.id, isEditing, isDeleting, isReducedMotion) {
-                    if (isEditing || isDeleting) return@pointerInput
+                .pointerInput(item.id, isEditing, isDeleting, isDimmedByOtherEdit, isReducedMotion) {
+                    if (isEditing || isDeleting || isDimmedByOtherEdit) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = true)
                         if (isChildButtonPressed) return@awaitEachGesture
@@ -894,9 +909,9 @@ fun CapsuleCheckItemRow(
                                 }
                             }
                             .onFocusChanged { isHandleFocused = it.isFocused }
-                            .focusable()
+                            .focusable(enabled = !isDimmedByOtherEdit)
                             .onKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyDown && !currentIsCompressedProvider()) {
+                                if (event.type == KeyEventType.KeyDown && !isDimmedByOtherEdit && !currentIsCompressedProvider()) {
                                     when (event.key) {
                                         Key.DirectionUp -> {
                                             if (canMoveUp && onMoveUp != null) {

@@ -130,6 +130,13 @@ data class PlacedStackedItemInfo(
         get() = depth > COMPRESSED_STACK_INTERACTION_THRESHOLD
 }
 
+@Immutable
+internal data class EditCenteringPlan(
+    val targetScrollPx: Float,
+    val desiredTopYPx: Float,
+    val targetMaxScrollPx: Float
+)
+
 @Stable
 class StackedCardSlotState {
     val depthState: MutableFloatState = mutableFloatStateOf(0f)
@@ -341,6 +348,13 @@ class StackedCardListState {
     internal val rawOverscrollState: MutableFloatState = mutableFloatStateOf(0f)
     internal val visualOverscrollState: MutableFloatState = mutableFloatStateOf(0f)
     internal val editBottomInsetFloorState: MutableFloatState = mutableFloatStateOf(0f)
+    internal val editFocusProgressState: MutableFloatState = mutableFloatStateOf(0f)
+    internal val editFocusStartTopYState: MutableFloatState = mutableFloatStateOf(Float.NaN)
+    internal val editFocusDesiredTopYState: MutableFloatState = mutableFloatStateOf(Float.NaN)
+    internal var editFocusKey: Any? = null
+    internal var editFocusIsExiting: Boolean = false
+    internal var editFocusExitDenom: Float = 1f
+    internal var lastAppliedFocusShiftYPx: Float = 0f
     internal var maxOverscrollPx: Float = 200f
     internal var isReducedMotionEnabled: Boolean = false
     internal var isFlinging: Boolean = false
@@ -536,6 +550,13 @@ class StackedCardListState {
         lastPinnedKey = null
         pendingRemovalAnchorHandoff = false
         exitAnchorKey = null
+        editFocusKey = null
+        editFocusIsExiting = false
+        editFocusExitDenom = 1f
+        editFocusProgressState.floatValue = 0f
+        editFocusStartTopYState.floatValue = Float.NaN
+        editFocusDesiredTopYState.floatValue = Float.NaN
+        lastAppliedFocusShiftYPx = 0f
     }
 
     internal var currentAvgStridePx: Float = 0f
@@ -896,6 +917,81 @@ class StackedCardListState {
         return if (abs(targetScroll - currentScroll) >= 1f) targetScroll else null
     }
 
+    /**
+     * 計算單項進入行內編輯時的可視區中央目標位置與可捲動分量：
+     * - 扣除頂部覆蓋（若受 [INV-01] 凍結則保留資訊卡高度）與軟鍵盤高度後取垂直中心；
+     * - 無法靠捲動抵達中心的首尾／短清單殘餘距離由 Placement 階段之整組列表位移補齊。
+     */
+    internal fun computeEditCenteringPlan(
+        key: Any,
+        targetTopInsetPx: Float,
+        targetBottomInsetPx: Float
+    ): EditCenteringPlan? {
+        val index = currentKeys.indexOf(key)
+        if (index !in currentItemTops.indices || index !in currentItemHeights.indices) return null
+        val viewportH = viewportHeightState.floatValue
+        if (viewportH <= 1f) return null
+
+        val top = currentItemTops[index]
+        val height = currentItemHeights[index]
+        val visibleTop = targetTopInsetPx + currentTopMarginPx
+        val visibleBottom = (viewportH - targetBottomInsetPx - currentBottomMarginPx)
+            .coerceAtLeast(visibleTop + height)
+        val desiredTopY = ((visibleTop + visibleBottom - height) * 0.5f)
+            .coerceIn(visibleTop, (visibleBottom - height).coerceAtLeast(visibleTop))
+
+        val usableHeight = (viewportH - targetTopInsetPx - targetBottomInsetPx).coerceAtLeast(1f)
+        val targetMaxScroll = (currentTotalLinearHeight - usableHeight).coerceAtLeast(0f)
+        val rawTargetScroll = (targetTopInsetPx + top) - desiredTopY
+        val targetScroll = rawTargetScroll.coerceIn(0f, targetMaxScroll)
+        return EditCenteringPlan(
+            targetScrollPx = targetScroll,
+            desiredTopYPx = desiredTopY,
+            targetMaxScrollPx = targetMaxScroll
+        )
+    }
+
+    internal fun getCurrentVisualTopY(key: Any): Float? {
+        val idx = currentKeys.indexOf(key)
+        if (idx !in 0 until currentPlacedCount) return null
+        if (!visibleFlagsBuffer[idx]) return null
+        return placedTopYsBuffer[idx]
+    }
+
+    internal fun isPointInsideItemVisualBounds(
+        key: Any,
+        x: Float,
+        y: Float,
+        horizontalStartPx: Float,
+        horizontalEndPx: Float
+    ): Boolean {
+        val idx = currentKeys.indexOf(key)
+        if (idx !in 0 until currentPlacedCount || idx !in currentItemHeights.indices) return false
+        if (!visibleFlagsBuffer[idx]) return false
+        val topY = placedTopYsBuffer[idx]
+        val bottomY = topY + currentItemHeights[idx]
+        return x in horizontalStartPx..horizontalEndPx && y in topY..bottomY
+    }
+
+    internal fun setScrollOffsetDirect(targetScrollPx: Float) {
+        clearOverscrollImmediate()
+        val maxScroll = maxScrollState.floatValue
+        val clamped = targetScrollPx.coerceIn(0f, maxScroll)
+        if (scrollOffsetState.floatValue != clamped) {
+            scrollOffsetState.floatValue = clamped
+        }
+    }
+
+    internal fun clearEditFocusVisualState() {
+        editFocusKey = null
+        editFocusIsExiting = false
+        editFocusExitDenom = 1f
+        editFocusProgressState.floatValue = 0f
+        editFocusStartTopYState.floatValue = Float.NaN
+        editFocusDesiredTopYState.floatValue = Float.NaN
+        lastAppliedFocusShiftYPx = 0f
+    }
+
     suspend fun animateScrollToOffset(
         targetScrollPx: Float,
         durationMs: Int = 240,
@@ -1072,6 +1168,7 @@ fun <T> BidirectionalStackedCardList(
     topInsetPxProvider: () -> Float = { 0f },
     bottomInsetPxProvider: () -> Float = { 0f },
     pinnedExpandedKeyProvider: () -> Any? = { null },
+    scrollEnabled: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     verticalSpacing: Dp = 10.dp,
     peekStep: Dp = 8.dp,
@@ -1226,17 +1323,19 @@ fun <T> BidirectionalStackedCardList(
                     value = { state.scrollOffsetState.floatValue },
                     maxValue = { state.maxScrollState.floatValue.coerceAtLeast(1f) }
                 )
-                scrollBy { _, y ->
-                    scope.launch {
-                        state.scrollableState.scroll(MutatePriority.Default) {
-                            scrollBy(y)
+                if (scrollEnabled) {
+                    scrollBy { _, y ->
+                        scope.launch {
+                            state.scrollableState.scroll(MutatePriority.Default) {
+                                scrollBy(y)
+                            }
                         }
+                        true
                     }
-                    true
                 }
             }
             .onKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown) {
+                if (scrollEnabled && event.type == KeyEventType.KeyDown) {
                     val h = state.viewportHeightState.floatValue
                     when (event.key) {
                         Key.PageDown -> {
@@ -1272,6 +1371,7 @@ fun <T> BidirectionalStackedCardList(
             .scrollable(
                 state = state.scrollableState,
                 orientation = Orientation.Vertical,
+                enabled = scrollEnabled,
                 reverseDirection = true,
                 flingBehavior = overscrollFlingBehavior
             )
@@ -1382,7 +1482,8 @@ fun <T> BidirectionalStackedCardList(
                 }
 
                 val effectiveTopBound = topInsetPx + topPaddingPx
-                val effectiveBottomBound = (viewportH - effectiveBottomForMaxScroll - bottomPaddingPx)
+                // 底部堆疊邊界採用即時 bottomInsetPx，避免編輯首幀預配 editBottomInsetFloor 時底部背景卡片瞬壓跳動
+                val effectiveBottomBound = (viewportH - bottomInsetPx - bottomPaddingPx)
                     .coerceAtLeast(effectiveTopBound + 1f)
                 val availableInnerH = (effectiveBottomBound - effectiveTopBound).coerceAtLeast(0f)
 
@@ -1474,25 +1575,73 @@ fun <T> BidirectionalStackedCardList(
                 val isTopFlags = state.isTopStackBuffer
                 val isBottomFlags = state.isBottomStackBuffer
 
+                val focusProgressRaw = state.editFocusProgressState.floatValue
+                val focusProgressClamped = focusProgressRaw.coerceIn(0f, 1f)
+                val focusKey = state.editFocusKey
+                val isFocusEffectActive = abs(focusProgressRaw) > 0.0005f || focusProgressClamped > 0.0005f
+                val focusBgScale = if (isFocusEffectActive) lerp(1f, 0.92f, focusProgressClamped) else 1f
+                val focusBgAlpha = if (isFocusEffectActive) lerp(1f, 0.25f, focusProgressClamped) else 1f
+
+                var activeFocusShiftY = 0f
+                if (isFocusEffectActive) {
+                    val desiredTopY = state.editFocusDesiredTopYState.floatValue
+                    if (focusKey != null && !desiredTopY.isNaN()) {
+                        val focusIdx = keys.indexOf(focusKey)
+                        if (focusIdx in 0 until count) {
+                            val naturalFocusTopY = topInsetPx +
+                                (finalTops[focusIdx] + state.peekReflowOffset(focusKey)) -
+                                clampedScroll
+                            if (!state.editFocusIsExiting) {
+                                val startTopY = state.editFocusStartTopYState.floatValue
+                                    .takeUnless { it.isNaN() }
+                                    ?: naturalFocusTopY
+                                val idealFocusTopY = startTopY + (desiredTopY - startTopY) * focusProgressRaw
+                                activeFocusShiftY = idealFocusTopY - naturalFocusTopY
+                            } else {
+                                val exitRatio = (focusProgressClamped / state.editFocusExitDenom.coerceAtLeast(0.001f))
+                                    .coerceIn(0f, 1f)
+                                activeFocusShiftY = (desiredTopY - naturalFocusTopY) * exitRatio
+                            }
+                            state.lastAppliedFocusShiftYPx = activeFocusShiftY
+                        } else {
+                            // 編輯項目於封存／刪除流程中自列表移除：維持上次位移量隨退場進度平滑歸零
+                            val exitRatio = (focusProgressClamped / state.editFocusExitDenom.coerceAtLeast(0.001f))
+                                .coerceIn(0f, 1f)
+                            activeFocusShiftY = state.lastAppliedFocusShiftYPx * exitRatio
+                        }
+                    } else {
+                        activeFocusShiftY = 0f
+                    }
+                } else {
+                    state.lastAppliedFocusShiftYPx = 0f
+                }
+
                 for (i in 0 until count) {
                     val k = keys[i]
                     val h = finalHeights[i]
                     val reflowOffsetPx = state.peekReflowOffset(k)
                     val rawTop = topInsetPx + (finalTops[i] + reflowOffsetPx) - clampedScroll
                     val rawBottom = rawTop + h
-                    val isPinnedExpanded = pinnedKey != null && k == pinnedKey
+                    val isFocusCard = isFocusEffectActive && focusKey != null && k == focusKey
+                    val isPinnedExpanded = (pinnedKey != null && k == pinnedKey) || isFocusCard
 
                     if (isPinnedExpanded) {
-                        val minY = effectiveTopBound
-                        val maxY = (effectiveBottomBound - h).coerceAtLeast(minY)
-                        val clampedY = rawTop.coerceIn(minY, maxY)
+                        val placedTopY = if (isFocusCard) {
+                            rawTop + activeFocusShiftY
+                        } else {
+                            val minY = effectiveTopBound
+                            val maxY = (effectiveBottomBound - h).coerceAtLeast(minY)
+                            rawTop.coerceIn(minY, maxY)
+                        }
                         val slotDepthState = state.getSlotState(k).depthState
                         if (slotDepthState.floatValue != 0f) {
                             slotDepthState.floatValue = 0f
                         }
-                        state.recordPinnedFrame(k, clampedY)
+                        if (pinnedKey != null && k == pinnedKey) {
+                            state.recordPinnedFrame(k, placedTopY)
+                        }
 
-                        placedTopYs[i] = clampedY
+                        placedTopYs[i] = placedTopY
                         scales[i] = 1f
                         alphas[i] = 1f
                         zIndices[i] = 20f
@@ -1535,13 +1684,13 @@ fun <T> BidirectionalStackedCardList(
                     }
 
                     val clampedScaleDepth = depth.coerceIn(0f, FADE_OUT_DEPTH)
-                    val scale = if (reducedMotion) {
+                    val baseScale = if (reducedMotion) {
                         (1f - (SCALE_STEP_PER_LAYER * 0.5f) * clampedScaleDepth.coerceAtMost(MAX_STACK_DEPTH))
                     } else {
                         (1f - SCALE_STEP_PER_LAYER * clampedScaleDepth).coerceAtLeast(0.75f)
                     }
 
-                    val alpha = if (depth <= MAX_STACK_DEPTH) {
+                    val baseAlpha = if (depth <= MAX_STACK_DEPTH) {
                         1f
                     } else {
                         (1f - (depth - MAX_STACK_DEPTH)).coerceIn(0f, 1f)
@@ -1589,7 +1738,7 @@ fun <T> BidirectionalStackedCardList(
                             )
                     }
 
-                    val placedTopY = basePlacedTopY + itemOverscrollOffsetPx
+                    val placedTopY = basePlacedTopY + itemOverscrollOffsetPx + activeFocusShiftY
 
                     val zIndex = when {
                         k == state.draggedItemKey -> 0f
@@ -1598,8 +1747,8 @@ fun <T> BidirectionalStackedCardList(
                     }
 
                     placedTopYs[i] = placedTopY
-                    scales[i] = scale
-                    alphas[i] = alpha
+                    scales[i] = baseScale * focusBgScale
+                    alphas[i] = baseAlpha * focusBgAlpha
                     zIndices[i] = zIndex
                     originYs[i] = originY
                     depths[i] = depth

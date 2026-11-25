@@ -7,11 +7,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -37,6 +40,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.example.totalcheck.R
 import com.example.totalcheck.data.local.CheckItemEntity
@@ -50,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.hypot
 
 internal class TabScrollJobHolder(var job: Job? = null)
 
@@ -103,6 +108,7 @@ internal class ConsecutiveDeleteTracker(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChecklistPageContent(
     checklist: ChecklistEntity,
@@ -120,6 +126,7 @@ internal fun ChecklistPageContent(
     displayConfig: ChecklistDisplayConfig,
     editingItemId: Long?,
     isActivePageProvider: () -> Boolean,
+    isTopInsetFrozenProvider: () -> Boolean,
     isReducedMotion: Boolean,
     viewModelHolder: ChecklistPageViewModelHolder,
     feedbackCoordinator: TotalCheckFeedbackCoordinator,
@@ -133,6 +140,7 @@ internal fun ChecklistPageContent(
     onStartEdit: (Long, String) -> Unit,
     onEditDraftChanged: (Long, String) -> Unit,
     onConfirmEdit: (Long, String) -> Unit,
+    onCommitActiveInlineEdit: () -> Unit,
     onCancelEdit: () -> Unit,
     onFinishEditForArchive: () -> Unit,
     onClearEditingIfMatches: (Long) -> Unit,
@@ -159,7 +167,10 @@ internal fun ChecklistPageContent(
     val scope = rememberCoroutineScope()
     val imeInsets = WindowInsets.ime
     val navBarInsets = WindowInsets.navigationBars
+    val isImeVisibleState = rememberUpdatedState(WindowInsets.isImeVisible)
     val currentIsActivePageProvider by rememberUpdatedState(isActivePageProvider)
+    val currentIsTopInsetFrozenProvider by rememberUpdatedState(isTopInsetFrozenProvider)
+    val currentOnCommitActiveInlineEdit by rememberUpdatedState(onCommitActiveInlineEdit)
 
     val pageCollapseProvider: () -> Float = remember(
         checklist.id,
@@ -258,91 +269,6 @@ internal fun ChecklistPageContent(
         }
     }
 
-    // 進入單項原地編輯時記錄編輯前捲動位置，僅於項目會被軟鍵盤遮擋或壓縮於頂部堆疊時微幅捲動；
-    // 結束編輯時恢復至編輯前捲動位置（若使用者編輯期間未主動手動捲動），確保中間項目隨資訊卡平順歸位、絕不位移至頂部
-    val editBottomFloorAnim = remember(checklist.id) { Animatable(0f) }
-    val preEditScrollOffsetHolder = remember(checklist.id) { FloatValueHolder(-1f) }
-    LaunchedEffect(editingItemId, isReducedMotion) {
-        val targetEditId = editingItemId
-        if (targetEditId == null) {
-            val savedPreEditScroll = preEditScrollOffsetHolder.value
-            preEditScrollOffsetHolder.value = -1f
-            val startFloor = stackedListState.editBottomInsetFloorState.floatValue
-            val shouldRestoreScroll = savedPreEditScroll >= 0f &&
-                !stackedListState.userScrolledManuallySinceReset &&
-                !stackedListState.hasActiveExitAnchor() &&
-                abs(stackedListState.scrollOffsetPx - savedPreEditScroll) > 1f
-
-            if (isReducedMotion) {
-                editBottomFloorAnim.snapTo(0f)
-                stackedListState.editBottomInsetFloorState.floatValue = 0f
-                if (shouldRestoreScroll) {
-                    stackedListState.animateScrollToOffset(
-                        targetScrollPx = savedPreEditScroll,
-                        animated = false
-                    )
-                }
-            } else if (shouldRestoreScroll || startFloor > 0.5f) {
-                coroutineScope {
-                    if (shouldRestoreScroll) {
-                        launch {
-                            stackedListState.animateScrollToOffset(
-                                targetScrollPx = savedPreEditScroll,
-                                durationMs = 240,
-                                animated = true
-                            )
-                        }
-                    }
-                    if (startFloor > 0.5f) {
-                        launch {
-                            editBottomFloorAnim.snapTo(startFloor)
-                            editBottomFloorAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                            ) {
-                                stackedListState.editBottomInsetFloorState.floatValue = value
-                            }
-                            stackedListState.editBottomInsetFloorState.floatValue = 0f
-                        }
-                    }
-                }
-            }
-            return@LaunchedEffect
-        }
-        if (visibleItems.none { it.id == targetEditId }) return@LaunchedEffect
-
-        stackedListState.clearExitAnchorLock()
-        stackedListState.userScrolledManuallySinceReset = false
-        preEditScrollOffsetHolder.value = stackedListState.scrollOffsetPx
-
-        val expectedImePx = observedImeHeightPxProvider()
-            .coerceAtLeast(with(density) { 240.dp.toPx() })
-        val targetBottomInset = maxOf(
-            imeInsets.getBottom(density).toFloat(),
-            navBarInsets.getBottom(density).toFloat() + expectedImePx
-        )
-        withFrameNanos { }
-        val neededTargetScroll = stackedListState.computeMinimalScrollForEditVisibility(
-            key = targetEditId,
-            targetTopInsetPx = 0f,
-            targetBottomInsetPx = targetBottomInset,
-            topBreathingRoomPx = with(density) { 12.dp.toPx() },
-            bottomBreathingRoomPx = with(density) { 24.dp.toPx() }
-        )
-        if (neededTargetScroll != null) {
-            if (neededTargetScroll > stackedListState.maxScrollPx) {
-                editBottomFloorAnim.snapTo(targetBottomInset)
-                stackedListState.editBottomInsetFloorState.floatValue = targetBottomInset
-                withFrameNanos { }
-            }
-            stackedListState.animateScrollToOffset(
-                targetScrollPx = neededTargetScroll,
-                durationMs = 240,
-                animated = !isReducedMotion
-            )
-        }
-    }
-
     val progressCardHeightState = remember(checklist.id) {
         mutableFloatStateOf(with(density) { 142.dp.toPx() })
     }
@@ -353,6 +279,246 @@ internal fun ChecklistPageContent(
     ) {
         {
             progressCardHeightState.floatValue * (1f - pageCollapseProvider())
+        }
+    }
+
+    // 進入單項原地編輯時以單一微彈物理彈簧同步驅動：
+    // 1. 扣除頂部覆蓋（若受 [INV-01] 凍結則保留資訊卡高度）與軟鍵盤高度後精準置中，首尾／短清單以整組列表位移補齊；
+    // 2. 其餘非編輯項目同步縮至 0.92f、淡化至 0.25f；
+    // 3. 退出編輯後同步平滑復歸原尺寸、原不透明度與編輯前捲動位置（嚴守 [INV-01] 封存錨點例外）。
+    val editFocusProgressAnim = remember(checklist.id) { Animatable(0f) }
+    val editCenterCalibrateAnim = remember(checklist.id) { Animatable(0f) }
+    val preEditScrollOffsetHolder = remember(checklist.id) { FloatValueHolder(-1f) }
+    LaunchedEffect(editingItemId, isReducedMotion) {
+        val targetEditId = editingItemId
+        if (targetEditId == null) {
+            val savedPreEditScroll = preEditScrollOffsetHolder.value
+            val exitStartProgress = editFocusProgressAnim.value.coerceIn(0f, 1f)
+            val exitStartFloor = stackedListState.editBottomInsetFloorState.floatValue
+            val hasAnyFocusState = stackedListState.editFocusKey != null ||
+                exitStartProgress > 0.0005f ||
+                exitStartFloor > 0.5f ||
+                savedPreEditScroll >= 0f
+            if (!hasAnyFocusState) return@LaunchedEffect
+
+            val shouldRestoreScroll = savedPreEditScroll >= 0f &&
+                !stackedListState.userScrolledManuallySinceReset &&
+                !stackedListState.hasActiveExitAnchor()
+
+            val focusKey = stackedListState.editFocusKey
+            val latchedExitTopY = focusKey?.let { stackedListState.getCurrentVisualTopY(it) }
+                ?: stackedListState.editFocusDesiredTopYState.floatValue
+            if (!latchedExitTopY.isNaN()) {
+                stackedListState.editFocusDesiredTopYState.floatValue = latchedExitTopY
+            }
+            stackedListState.editFocusIsExiting = true
+            stackedListState.editFocusExitDenom = exitStartProgress.coerceAtLeast(0.001f)
+            val exitStartScroll = stackedListState.scrollOffsetPx
+
+            if (isReducedMotion) {
+                editFocusProgressAnim.snapTo(0f)
+                stackedListState.editBottomInsetFloorState.floatValue = 0f
+                if (shouldRestoreScroll) {
+                    stackedListState.setScrollOffsetDirect(savedPreEditScroll)
+                }
+                stackedListState.clearEditFocusVisualState()
+                preEditScrollOffsetHolder.value = -1f
+            } else if (exitStartProgress > 0.0005f) {
+                val exitDenom = exitStartProgress.coerceAtLeast(0.001f)
+                editFocusProgressAnim.snapTo(exitStartProgress)
+                editFocusProgressAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = 380f,
+                        visibilityThreshold = 0.0005f
+                    )
+                ) {
+                    val pClamped = value.coerceIn(0f, 1f)
+                    stackedListState.editFocusProgressState.floatValue = pClamped
+                    val ratio = (pClamped / exitDenom).coerceIn(0f, 1f)
+                    if (exitStartFloor > 0.5f) {
+                        stackedListState.editBottomInsetFloorState.floatValue = exitStartFloor * ratio
+                    }
+                    if (shouldRestoreScroll) {
+                        stackedListState.setScrollOffsetDirect(
+                            lerp(savedPreEditScroll, exitStartScroll, ratio)
+                        )
+                    }
+                }
+                stackedListState.editBottomInsetFloorState.floatValue = 0f
+                if (shouldRestoreScroll) {
+                    stackedListState.setScrollOffsetDirect(savedPreEditScroll)
+                }
+                stackedListState.clearEditFocusVisualState()
+                preEditScrollOffsetHolder.value = -1f
+            } else {
+                stackedListState.editBottomInsetFloorState.floatValue = 0f
+                if (shouldRestoreScroll) {
+                    stackedListState.animateScrollToOffset(
+                        targetScrollPx = savedPreEditScroll,
+                        durationMs = 240,
+                        animated = true
+                    )
+                }
+                stackedListState.clearEditFocusVisualState()
+                preEditScrollOffsetHolder.value = -1f
+            }
+            return@LaunchedEffect
+        }
+        if (visibleItems.none { it.id == targetEditId }) return@LaunchedEffect
+
+        stackedListState.clearExitAnchorLock()
+        stackedListState.userScrolledManuallySinceReset = false
+        if (preEditScrollOffsetHolder.value < 0f) {
+            preEditScrollOffsetHolder.value = stackedListState.scrollOffsetPx
+        }
+        val startScroll = stackedListState.scrollOffsetPx
+
+        if (stackedListState.viewportHeightState.floatValue <= 1f ||
+            stackedListState.getCurrentVisualTopY(targetEditId) == null
+        ) {
+            withFrameNanos { }
+        }
+
+        val targetTopInset = if (currentIsTopInsetFrozenProvider()) {
+            progressCardHeightState.floatValue
+        } else {
+            0f
+        }
+        val expectedImePx = observedImeHeightPxProvider()
+            .coerceAtLeast(with(density) { 240.dp.toPx() })
+        val initialTargetBottomInset = maxOf(
+            imeInsets.getBottom(density).toFloat(),
+            navBarInsets.getBottom(density).toFloat() + expectedImePx
+        )
+        val initialPlan = stackedListState.computeEditCenteringPlan(
+            key = targetEditId,
+            targetTopInsetPx = targetTopInset,
+            targetBottomInsetPx = initialTargetBottomInset
+        ) ?: return@LaunchedEffect
+
+        val capturedStartTopY = stackedListState.getCurrentVisualTopY(targetEditId)
+            ?: initialPlan.desiredTopYPx
+        val startProgress = editFocusProgressAnim.value.coerceIn(0f, 1f)
+        val normalizedStartTopY = if (startProgress > 0.001f && startProgress < 0.95f) {
+            (capturedStartTopY - initialPlan.desiredTopYPx * startProgress) / (1f - startProgress)
+        } else {
+            capturedStartTopY
+        }
+
+        stackedListState.editFocusKey = targetEditId
+        stackedListState.editFocusIsExiting = false
+        stackedListState.editFocusExitDenom = 1f
+        stackedListState.editFocusStartTopYState.floatValue = normalizedStartTopY
+        stackedListState.editFocusDesiredTopYState.floatValue = initialPlan.desiredTopYPx
+
+        if (initialTargetBottomInset > stackedListState.editBottomInsetFloorState.floatValue) {
+            stackedListState.editBottomInsetFloorState.floatValue = initialTargetBottomInset
+            if (initialPlan.targetScrollPx > stackedListState.maxScrollPx) {
+                withFrameNanos { }
+            }
+        }
+
+        coroutineScope {
+            val enterJob = launch {
+                if (isReducedMotion) {
+                    editFocusProgressAnim.snapTo(1f)
+                    stackedListState.editFocusProgressState.floatValue = 1f
+                    stackedListState.setScrollOffsetDirect(initialPlan.targetScrollPx)
+                } else {
+                    editFocusProgressAnim.snapTo(startProgress)
+                    val enterDenom = (1f - startProgress).coerceAtLeast(0.001f)
+                    editFocusProgressAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.72f,
+                            stiffness = 360f,
+                            visibilityThreshold = 0.0005f
+                        )
+                    ) {
+                        stackedListState.editFocusProgressState.floatValue = value
+                        val scrollT = ((value - startProgress) / enterDenom).coerceIn(0f, 1f)
+                        stackedListState.setScrollOffsetDirect(
+                            lerp(startScroll, initialPlan.targetScrollPx, scrollT)
+                        )
+                    }
+                    stackedListState.editFocusProgressState.floatValue = 1f
+                    stackedListState.setScrollOffsetDirect(initialPlan.targetScrollPx)
+                }
+            }
+
+            // 實機 IME 高度動態校準與外接實體鍵盤回退：待軟鍵盤高度穩定（或確認無軟鍵盤）時平滑微調中心基準
+            launch {
+                val recalibrateThresholdPx = with(density) { 6.dp.toPx() }
+                val softImeThresholdPx = with(density) { 24.dp.toPx() }
+                val recalibrateToBottom: suspend (Float) -> Unit = { actualBottomInset ->
+                    val liveTopInset = if (currentIsTopInsetFrozenProvider()) {
+                        progressCardHeightState.floatValue
+                    } else {
+                        0f
+                    }
+                    val updatedPlan = stackedListState.computeEditCenteringPlan(
+                        key = targetEditId,
+                        targetTopInsetPx = liveTopInset,
+                        targetBottomInsetPx = actualBottomInset
+                    )
+                    val currentDesired = stackedListState.editFocusDesiredTopYState.floatValue
+                    if (
+                        updatedPlan != null &&
+                        !currentDesired.isNaN() &&
+                        abs(updatedPlan.desiredTopYPx - currentDesired) > recalibrateThresholdPx
+                    ) {
+                        if (actualBottomInset > stackedListState.editBottomInsetFloorState.floatValue) {
+                            stackedListState.editBottomInsetFloorState.floatValue = actualBottomInset
+                        }
+                        if (isReducedMotion) {
+                            stackedListState.editFocusDesiredTopYState.floatValue = updatedPlan.desiredTopYPx
+                        } else {
+                            editCenterCalibrateAnim.snapTo(currentDesired)
+                            editCenterCalibrateAnim.animateTo(
+                                targetValue = updatedPlan.desiredTopYPx,
+                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                            ) {
+                                stackedListState.editFocusDesiredTopYState.floatValue = value
+                            }
+                        }
+                    }
+                }
+
+                // 檢查外接實體鍵盤（280ms 內無軟鍵盤彈出則改依系統導覽列高度置中）
+                val hwFallbackJob = launch {
+                    delay(280L)
+                    val liveIme = imeInsets.getBottom(density).toFloat()
+                    val liveNav = navBarInsets.getBottom(density).toFloat()
+                    if ((liveIme - liveNav) < softImeThresholdPx && !isImeVisibleState.value) {
+                        enterJob.join()
+                        recalibrateToBottom(liveNav)
+                    }
+                }
+
+                var lastSeenImeBottom = -1f
+                snapshotFlow {
+                    val imeB = imeInsets.getBottom(density).toFloat()
+                    val navB = navBarInsets.getBottom(density).toFloat()
+                    Triple(imeB, (imeB - navB).coerceAtLeast(0f), isImeVisibleState.value)
+                }.collect { (imeBottom, imeExtra, imeVisible) ->
+                    if (imeVisible && imeExtra > softImeThresholdPx) {
+                        hwFallbackJob.cancel()
+                        if (abs(imeBottom - lastSeenImeBottom) > recalibrateThresholdPx) {
+                            lastSeenImeBottom = imeBottom
+                            delay(100L)
+                            if (isImeVisibleState.value) {
+                                val settledIme = imeInsets.getBottom(density).toFloat()
+                                val settledNav = navBarInsets.getBottom(density).toFloat()
+                                if ((settledIme - settledNav) > softImeThresholdPx) {
+                                    recalibrateToBottom(settledIme)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -765,6 +931,57 @@ internal fun ChecklistPageContent(
                         containerHeightPx = size.height.toFloat()
                     }
                     .pointerInput(checklist.id) {
+                        val horizontalInsetPx = with(density) { 16.dp.toPx() }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            val activeEditId = currentEditingItemIdState.value ?: return@awaitEachGesture
+                            val widthPx = containerWidthPx
+                            if (widthPx <= 0f) return@awaitEachGesture
+
+                            val isInsideEditingCard = stackedListState.isPointInsideItemVisualBounds(
+                                key = activeEditId,
+                                x = down.position.x,
+                                y = down.position.y,
+                                horizontalStartPx = horizontalInsetPx,
+                                horizontalEndPx = (widthPx - horizontalInsetPx).coerceAtLeast(horizontalInsetPx)
+                            )
+                            if (isInsideEditingCard) {
+                                return@awaitEachGesture
+                            }
+
+                            // 編輯模式下點擊空白處或淡化背景項目：立即消費避免誤觸，放開時自動儲存變更並平滑退出
+                            down.consume()
+                            val touchSlop = viewConfiguration.touchSlop
+                            var movedTooFar = false
+                            var pointerCancelled = false
+                            while (true) {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    pointerCancelled = true
+                                    break
+                                }
+                                change.consume()
+                                if (!change.pressed) {
+                                    break
+                                }
+                                val dist = hypot(
+                                    change.position.x - down.position.x,
+                                    change.position.y - down.position.y
+                                )
+                                if (dist > touchSlop * 2.5f) {
+                                    movedTooFar = true
+                                }
+                            }
+                            if (!pointerCancelled && !movedTooFar && currentEditingItemIdState.value == activeEditId) {
+                                currentOnCommitActiveInlineEdit()
+                            }
+                        }
+                    }
+                    .pointerInput(checklist.id) {
                         val handleRightInsetPx = with(density) { 14.dp.toPx() }
                         val handleLeftInsetPx = with(density) { 64.dp.toPx() }
                         val moveBottomThresholdPx = with(density) { 56.dp.toPx() }
@@ -775,7 +992,9 @@ internal fun ChecklistPageContent(
                                 requireUnconsumed = true,
                                 pass = PointerEventPass.Initial
                             )
-                            if (draggedItemId != null || isSettlingDrop) return@awaitEachGesture
+                            if (draggedItemId != null || isSettlingDrop || currentEditingItemIdState.value != null) {
+                                return@awaitEachGesture
+                            }
                             val widthPx = containerWidthPx
                             if (widthPx <= 0f) return@awaitEachGesture
 
@@ -1044,6 +1263,7 @@ internal fun ChecklistPageContent(
                     topInsetPxProvider = topOverlayInsetPxProvider,
                     bottomInsetPxProvider = pageBottomOverlayInsetPxProvider,
                     pinnedExpandedKeyProvider = { currentEditingItemIdState.value },
+                    scrollEnabled = editingItemId == null,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalSpacing = 10.dp,
                     peekStep = 8.dp,
@@ -1093,6 +1313,14 @@ internal fun ChecklistPageContent(
                                 )
                             },
                             isEditing = editingItemId == item.id,
+                            isDimmedByOtherEdit = editingItemId != null && editingItemId != item.id,
+                            editFocusProgressProvider = {
+                                if (stackedListState.editFocusKey == item.id) {
+                                    stackedListState.editFocusProgressState.floatValue
+                                } else {
+                                    0f
+                                }
+                            },
                             hasAutoRestore = itemAutoRestore?.isEnabled == true,
                             displayConfig = displayConfig,
                             tagPool = mergedAvailableTags,
