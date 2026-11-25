@@ -214,20 +214,14 @@ internal fun CapsuleItemEditActionToolbar(
 }
 
 /**
- * UI-27 項目提醒時間（位於狀態窗左側，onSurfaceVariant 中性色；指定日期與週期提醒皆採置中上下兩行排列，略過一次時於上行附加略過前綴並整體淡化）。
+ * UI-27 項目提醒時間（位於狀態窗左側，onSurfaceVariant 中性色；純視覺資訊顯示，不攔截點擊事件以避免誤觸；
+ * 指定日期與週期提醒皆採置中上下兩行排列，略過一次時於上行附加精簡略過前綴並整體淡化）。
  */
 @Composable
 internal fun CapsuleItemReminderTimeBadge(
     itemId: Long,
     activeItemReminder: ReminderEntity,
     isSkippedOnce: Boolean,
-    isDeleting: Boolean,
-    cancelOrSkipReminderLabel: String,
-    isCompressedProvider: () -> Boolean,
-    onCompressedClick: (() -> Unit)?,
-    onOpenItemReminder: () -> Unit,
-    onQuickItemReminder15m: () -> Unit,
-    onPressChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -241,72 +235,77 @@ internal fun CapsuleItemReminderTimeBadge(
         colorScheme.onSurfaceVariant
     }
 
-    Spacer(modifier = Modifier.width(4.dp))
-    Box(
-        modifier = Modifier
-            .slideOutCancelClickable(
-                enabled = !isDeleting,
-                shape = RoundedCornerShape(6.dp),
-                sinkScale = 0.96f,
-                longPressTimeoutMs = 350L,
-                onLongClickLabel = cancelOrSkipReminderLabel,
-                onPressChanged = onPressChanged,
-                onLongClick = {
-                    if (isCompressedProvider()) {
-                        onCompressedClick?.invoke()
-                    } else {
-                        onQuickItemReminder15m()
-                    }
-                },
-                onClick = {
-                    if (isCompressedProvider()) {
-                        onCompressedClick?.invoke()
-                    } else {
-                        onOpenItemReminder()
-                    }
-                }
-            )
-            .clip(RoundedCornerShape(6.dp))
-            .padding(horizontal = 2.dp, vertical = 1.dp)
-            .testTag("item_reminder_badge_$itemId"),
-        contentAlignment = Alignment.Center
+    Row(
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        if ((isSpecificDateBadge && specificDateEpochDay != null) || isRecurringBadge) {
-            val topLineText = if (isSpecificDateBadge && specificDateEpochDay != null) {
-                ReminderFormatter.formatDateTabLabel(specificDateEpochDay)
-            } else {
-                val rawRepeatLabel = ReminderFormatter.formatRepeatSummary(context, maskedRepeat)
-                if (isSkippedOnce) {
-                    stringResource(R.string.reminder_badge_skipped_prefix, rawRepeatLabel)
+        Spacer(modifier = Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 2.dp, vertical = 1.dp)
+                .testTag("item_reminder_badge_$itemId"),
+            contentAlignment = Alignment.Center
+        ) {
+            if ((isSpecificDateBadge && specificDateEpochDay != null) || isRecurringBadge) {
+                val topLineText = if (isSpecificDateBadge && specificDateEpochDay != null) {
+                    ReminderFormatter.formatDateTabLabel(specificDateEpochDay)
                 } else {
-                    rawRepeatLabel
+                    val rawRepeatLabel = ReminderFormatter.formatRepeatSummary(context, maskedRepeat)
+                    if (isSkippedOnce) {
+                        stringResource(R.string.reminder_badge_skipped_prefix, rawRepeatLabel)
+                    } else {
+                        rawRepeatLabel
+                    }
                 }
-            }
-            val timeLabel = ReminderFormatter.formatTime(
-                activeItemReminder.hour,
-                activeItemReminder.minute
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = topLineText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    fontWeight = FontWeight.Normal,
-                    color = reminderTimeColor.copy(alpha = reminderTimeColor.alpha * 0.78f),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 88.dp)
+                val timeLabel = ReminderFormatter.formatTime(
+                    activeItemReminder.hour,
+                    activeItemReminder.minute
                 )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = topLineText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.Normal,
+                        color = reminderTimeColor.copy(alpha = reminderTimeColor.alpha * 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 88.dp)
+                    )
+                    Text(
+                        text = timeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            lineHeight = 13.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        color = reminderTimeColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                val rawBadgeText = ReminderFormatter.formatCompactBadge(
+                    context = context,
+                    hour = activeItemReminder.hour,
+                    minute = activeItemReminder.minute,
+                    repeatDaysBitmask = activeItemReminder.repeatDaysBitmask,
+                    targetDateEpochDay = activeItemReminder.targetDateEpochDay
+                )
+                val badgeText = if (isSkippedOnce) {
+                    stringResource(R.string.reminder_badge_skipped_prefix, rawBadgeText)
+                } else {
+                    rawBadgeText
+                }
                 Text(
-                    text = timeLabel,
+                    text = badgeText,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        lineHeight = 13.sp,
                         fontFeatureSettings = "tnum"
                     ),
                     fontWeight = FontWeight.Medium,
@@ -316,30 +315,6 @@ internal fun CapsuleItemReminderTimeBadge(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        } else {
-            val rawBadgeText = ReminderFormatter.formatCompactBadge(
-                context = context,
-                hour = activeItemReminder.hour,
-                minute = activeItemReminder.minute,
-                repeatDaysBitmask = activeItemReminder.repeatDaysBitmask,
-                targetDateEpochDay = activeItemReminder.targetDateEpochDay
-            )
-            val badgeText = if (isSkippedOnce) {
-                stringResource(R.string.reminder_badge_skipped_prefix, rawBadgeText)
-            } else {
-                rawBadgeText
-            }
-            Text(
-                text = badgeText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFeatureSettings = "tnum"
-                ),
-                fontWeight = FontWeight.Medium,
-                color = reminderTimeColor,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

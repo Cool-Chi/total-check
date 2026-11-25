@@ -668,6 +668,7 @@ fun TotalCheckScreen(
     }
 
     val reliabilityStatus = rememberReminderReliabilityStatus()
+    val offlineSpeechAvailability = rememberOfflineSpeechAvailability()
 
     CompositionLocalProvider(LocalKeyboardFocusVisible provides keyboardFocusController) {
         Box(modifier = modifier.fillMaxSize()) {
@@ -1262,6 +1263,12 @@ fun TotalCheckScreen(
                             onClipboardEmpty = {
                                 feedbackCoordinator.showMessage(R.string.snackbar_quick_input_clipboard_empty)
                             },
+                            appLanguage = appLanguage,
+                            offlineSpeechAvailability = offlineSpeechAvailability,
+                            isVoiceInputBlocked = editingItemId != null || isModalOpen || isGlobalSettingsOpen,
+                            onVoiceMessage = { resId ->
+                                feedbackCoordinator.showMessage(resId)
+                            },
                             imeInsets = imeInsets,
                             navBarInsets = navBarInsets,
                             shouldFreezeImeProvider = { shouldFreezeQuickBarImeState.value },
@@ -1452,6 +1459,7 @@ fun TotalCheckScreen(
                         viewModel.setHapticsIntensity(intensity)
                     },
                     reliabilityStatus = reliabilityStatus,
+                    offlineSpeechAvailability = offlineSpeechAvailability,
                     globalTagPool = tagPool,
                     onCreateGlobalTag = { name, iconKey ->
                         viewModel.createTagInPool(

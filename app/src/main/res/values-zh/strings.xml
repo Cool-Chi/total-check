@@ -106,7 +106,7 @@
     <string name="cd_item_reminder">設定「%1$s」提醒</string>
     <string name="a11y_quick_reminder_15m">快速設定 15 分鐘後提醒</string>
     <string name="a11y_cancel_or_skip_reminder">取消或略過本次提醒</string>
-    <string name="reminder_badge_skipped_prefix">已略過 · %1$s</string>
+    <string name="reminder_badge_skipped_prefix">略過%1$s</string>
     <string name="dialog_reminder_checklist_title">清單清點提醒</string>
     <string name="dialog_reminder_item_title">單品清點提醒</string>
     <string name="reminder_target_checklist">目標清單：%1$s</string>
@@ -381,6 +381,21 @@
     <string name="color_picker_hex_invalid_hint">請輸入有效的 6 位十六進位色碼（例如 38BDF8）</string>
     <string name="snackbar_custom_colors_applied">已套用自訂應用程式色彩</string>
     <string name="snackbar_custom_colors_reset">已恢復精調預設配色</string>
+
+    <!-- Offline Voice Input -->
+    <string name="cd_voice_input_start">離線語音輸入（點一下或按住說話）</string>
+    <string name="cd_voice_input_stop">停止語音輸入</string>
+    <string name="cd_voice_input_unavailable">此裝置不支援離線語音輸入</string>
+    <string name="quick_input_voice_listening_hint">正在聆聽… 再點麥克風停止</string>
+    <string name="quick_input_voice_hold_hint">正在說話… 放開結束辨識</string>
+    <string name="snackbar_voice_permission_denied">需要麥克風權限才能使用語音輸入</string>
+    <string name="snackbar_voice_no_speech">未偵測到語音輸入</string>
+    <string name="snackbar_voice_no_match">無法辨識語音內容，請再試一次</string>
+    <string name="snackbar_voice_offline_pack_missing">尚未安裝或啟用離線語音包，請至系統語音輸入設定檢查</string>
+    <string name="snackbar_voice_engine_error">離線語音辨識暫時無法使用，請稍後再試</string>
+    <string name="global_settings_offline_speech_title">離線語音輸入</string>
+    <string name="global_settings_offline_speech_desc">TotalCheck 採純離線架構且不連線網路。目前偵測到此裝置未提供裝置端離線語音辨識服務，底部新增欄麥克風按鈕已停用；請前往系統語音輸入設定啟用裝置端辨識或下載離線語音包。</string>
+    <string name="global_settings_offline_speech_open_settings">前往系統語音輸入設定</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">正在載入清單資料</string>

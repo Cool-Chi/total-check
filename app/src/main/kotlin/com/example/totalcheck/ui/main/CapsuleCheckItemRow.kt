@@ -1,11 +1,20 @@
 package com.example.totalcheck.ui.main
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -396,6 +405,38 @@ fun CapsuleCheckItemRow(
     val hasActiveReminder = activeItemReminder != null && activeItemReminder.isEnabled
     val isSkippedOnce = hasActiveReminder &&
         ReminderScheduler.isPeriodicReminderSkipped(activeItemReminder)
+    var lastRenderedReminder by remember(item.id) { mutableStateOf<ReminderEntity?>(null) }
+    var lastRenderedSkippedOnce by remember(item.id) { mutableStateOf(false) }
+    if (hasActiveReminder && activeItemReminder != null) {
+        lastRenderedReminder = activeItemReminder
+        lastRenderedSkippedOnce = isSkippedOnce
+    }
+    val reminderEnterTransition = remember(isReducedMotion) {
+        if (isReducedMotion) {
+            EnterTransition.None
+        } else {
+            expandHorizontally(
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = 420f
+                ),
+                expandFrom = Alignment.End
+            ) + fadeIn(animationSpec = tween(durationMillis = 180))
+        }
+    }
+    val reminderExitTransition = remember(isReducedMotion) {
+        if (isReducedMotion) {
+            ExitTransition.None
+        } else {
+            shrinkHorizontally(
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = 460f
+                ),
+                shrinkTowards = Alignment.End
+            ) + fadeOut(animationSpec = tween(durationMillis = 140))
+        }
+    }
 
     val cardShape = remember { RoundedCornerShape(24.dp) }
     Box(
@@ -697,6 +738,17 @@ fun CapsuleCheckItemRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = if (isReducedMotion) {
+                            snap()
+                        } else {
+                            spring(
+                                dampingRatio = 0.82f,
+                                stiffness = 420f
+                            )
+                        },
+                        alignment = Alignment.Center
+                    )
                     .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
                     .graphicsLayer {
                         alpha = lerp(1f, 0.45f, checkedProgress.value.coerceIn(0f, 1f))
@@ -827,19 +879,20 @@ fun CapsuleCheckItemRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (hasActiveReminder) {
-                        CapsuleItemReminderTimeBadge(
-                            itemId = item.id,
-                            activeItemReminder = activeItemReminder,
-                            isSkippedOnce = isSkippedOnce,
-                            isDeleting = isDeleting,
-                            cancelOrSkipReminderLabel = cancelOrSkipReminderLabel,
-                            isCompressedProvider = currentIsCompressedProvider,
-                            onCompressedClick = currentOnCompressedClick,
-                            onOpenItemReminder = onOpenItemReminder,
-                            onQuickItemReminder15m = currentOnQuickItemReminder15m,
-                            onPressChanged = { pressed -> isChildButtonPressed = pressed }
-                        )
+                    AnimatedVisibility(
+                        visible = hasActiveReminder,
+                        enter = reminderEnterTransition,
+                        exit = reminderExitTransition
+                    ) {
+                        val badgeReminder = if (hasActiveReminder) activeItemReminder else lastRenderedReminder
+                        val badgeSkippedOnce = if (hasActiveReminder) isSkippedOnce else lastRenderedSkippedOnce
+                        if (badgeReminder != null) {
+                            CapsuleItemReminderTimeBadge(
+                                itemId = item.id,
+                                activeItemReminder = badgeReminder,
+                                isSkippedOnce = badgeSkippedOnce
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                     CapsuleItemStatusFlipWindow(

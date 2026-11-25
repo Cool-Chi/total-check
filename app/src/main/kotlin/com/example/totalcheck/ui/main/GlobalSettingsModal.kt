@@ -151,6 +151,7 @@ internal fun GlobalSettingsModalOverlay(
     onSetHapticsHoldAndWheelEnabled: (Boolean) -> Unit,
     onSetHapticsIntensity: (HapticIntensity) -> Unit,
     reliabilityStatus: ReminderReliabilityStatus,
+    offlineSpeechAvailability: OfflineSpeechAvailability,
     globalTagPool: List<TagDefinition>,
     onCreateGlobalTag: (name: String, iconKey: String) -> Unit,
     onUpdateGlobalTag: (originalTag: TagDefinition, newName: String, newIconKey: String) -> Unit = { _, _, _ -> },
@@ -475,6 +476,11 @@ internal fun GlobalSettingsModalOverlay(
                             NotificationReliabilitySettingsCard(
                                 status = reliabilityStatus
                             )
+
+                            // 條件卡片：離線語音輸入引導（僅在裝置不支援裝置端離線辨識時顯示）
+                            if (!offlineSpeechAvailability.isSupported) {
+                                OfflineSpeechUnavailableSettingsCard()
+                            }
 
                             // 卡片 4：全域標籤（自資訊卡設定面板遷移至此，沿用固定 6 格非滑動圖示列＋氣泡浮窗）
                             GlobalTagsSettingsCard(

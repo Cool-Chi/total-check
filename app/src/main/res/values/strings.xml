@@ -106,7 +106,7 @@
     <string name="cd_item_reminder">Set reminder for \"%1$s\"</string>
     <string name="a11y_quick_reminder_15m">Quick set 15-minute reminder</string>
     <string name="a11y_cancel_or_skip_reminder">Cancel or skip next reminder</string>
-    <string name="reminder_badge_skipped_prefix">Skipped · %1$s</string>
+    <string name="reminder_badge_skipped_prefix">Skip %1$s</string>
     <string name="dialog_reminder_checklist_title">Checklist Reminder</string>
     <string name="dialog_reminder_item_title">Item Reminder</string>
     <string name="reminder_target_checklist">Checklist: %1$s</string>
@@ -381,6 +381,21 @@
     <string name="color_picker_hex_invalid_hint">Enter a valid 6-digit hex code (e.g. 38BDF8)</string>
     <string name="snackbar_custom_colors_applied">Applied custom theme colors</string>
     <string name="snackbar_custom_colors_reset">Restored default curated palette</string>
+
+    <!-- Offline Voice Input -->
+    <string name="cd_voice_input_start">Voice input (tap or hold to speak)</string>
+    <string name="cd_voice_input_stop">Stop voice input</string>
+    <string name="cd_voice_input_unavailable">Offline voice input is unavailable on this device</string>
+    <string name="quick_input_voice_listening_hint">Listening… tap mic to stop</string>
+    <string name="quick_input_voice_hold_hint">Speaking… release to finish</string>
+    <string name="snackbar_voice_permission_denied">Microphone permission is required for voice input</string>
+    <string name="snackbar_voice_no_speech">No speech detected</string>
+    <string name="snackbar_voice_no_match">Could not recognize speech. Please try again</string>
+    <string name="snackbar_voice_offline_pack_missing">Offline speech pack unavailable. Check system voice input settings</string>
+    <string name="snackbar_voice_engine_error">Offline voice input failed. Please try again</string>
+    <string name="global_settings_offline_speech_title">Offline Voice Input</string>
+    <string name="global_settings_offline_speech_desc">TotalCheck runs completely offline without internet access. On-device offline speech recognition is currently unavailable on this device, so the microphone button is disabled. Enable on-device recognition or download an offline language pack in system settings.</string>
+    <string name="global_settings_offline_speech_open_settings">Open Voice Input Settings</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">Loading checklists</string>
