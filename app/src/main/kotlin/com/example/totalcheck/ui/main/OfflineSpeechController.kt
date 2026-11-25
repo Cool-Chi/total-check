@@ -93,23 +93,24 @@ internal enum class OfflineSpeechError {
 internal object OfflineSpeechChecker {
 
     fun inspect(context: Context): OfflineSpeechAvailability {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val supported = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val onDeviceSupported = runCatching {
                 SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
             }.getOrDefault(false)
-            OfflineSpeechAvailability(
-                isSupported = supported,
-                usesOnDeviceApi = true
-            )
-        } else {
-            val supported = runCatching {
-                SpeechRecognizer.isRecognitionAvailable(context)
-            }.getOrDefault(false)
-            OfflineSpeechAvailability(
-                isSupported = supported,
-                usesOnDeviceApi = false
-            )
+            if (onDeviceSupported) {
+                return OfflineSpeechAvailability(
+                    isSupported = true,
+                    usesOnDeviceApi = true
+                )
+            }
         }
+        val fallbackSupported = runCatching {
+            SpeechRecognizer.isRecognitionAvailable(context)
+        }.getOrDefault(false)
+        return OfflineSpeechAvailability(
+            isSupported = fallbackSupported,
+            usesOnDeviceApi = false
+        )
     }
 
     fun hasRecordAudioPermission(context: Context): Boolean {
