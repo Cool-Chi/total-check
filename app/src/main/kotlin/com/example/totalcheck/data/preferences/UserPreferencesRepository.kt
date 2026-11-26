@@ -37,26 +37,24 @@ data class WidgetPreferences(
     val showUncheckedOnly: Boolean = false
 )
 
-enum class HapticIntensity(val storageCode: String) {
-    GENTLE("gentle"),
-    STANDARD("standard"),
-    FIRM("firm");
-
-    companion object {
-        fun fromStorageCode(raw: String?): HapticIntensity {
-            val normalized = raw?.trim()?.lowercase()
-            return entries.firstOrNull { it.storageCode == normalized } ?: STANDARD
-        }
-    }
-}
-
 @androidx.compose.runtime.Immutable
 data class HapticSettings(
     val masterEnabled: Boolean = true,
     val uiClicksEnabled: Boolean = true,
     val listAndDragEnabled: Boolean = true,
-    val holdAndWheelEnabled: Boolean = true,
-    val intensity: HapticIntensity = HapticIntensity.STANDARD
+    val holdAndWheelEnabled: Boolean = true
+) {
+    val effectiveUiClicks: Boolean get() = masterEnabled && uiClicksEnabled
+    val effectiveListAndDrag: Boolean get() = masterEnabled && listAndDragEnabled
+    val effectiveHoldAndWheel: Boolean get() = masterEnabled && holdAndWheelEnabled
+}
+
+@androidx.compose.runtime.Immutable
+data class SoundSettings(
+    val masterEnabled: Boolean = true,
+    val uiClicksEnabled: Boolean = true,
+    val listAndDragEnabled: Boolean = true,
+    val holdAndWheelEnabled: Boolean = true
 ) {
     val effectiveUiClicks: Boolean get() = masterEnabled && uiClicksEnabled
     val effectiveListAndDrag: Boolean get() = masterEnabled && listAndDragEnabled
@@ -85,6 +83,7 @@ data class AppPreferencesSnapshot(
     val themeConfig: ThemeConfig,
     val appLanguage: AppLanguage,
     val hapticSettings: HapticSettings = HapticSettings(),
+    val soundSettings: SoundSettings = SoundSettings(),
     val globalTags: List<TagDefinition>,
     val checklistTagPools: Map<Long, List<TagDefinition>>,
     val checklistDisplayConfigs: Map<Long, ChecklistDisplayConfig>
@@ -117,14 +116,23 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
-    /** 觸覺震動分組與強度偏好（總開關＋三段強度＋介面點擊／列表與拖曳／長按蓄力與滾輪） */
+    /** 觸覺震動分組偏好（總開關＋介面點擊／列表與拖曳／長按蓄力與滾輪） */
     val hapticSettings: Flow<HapticSettings> = dataStore.data.map { prefs ->
         HapticSettings(
             masterEnabled = prefs[KEY_HAPTICS_MASTER_ENABLED] ?: true,
             uiClicksEnabled = prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] ?: true,
             listAndDragEnabled = prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] ?: true,
-            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true,
-            intensity = HapticIntensity.fromStorageCode(prefs[KEY_HAPTICS_INTENSITY])
+            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true
+        )
+    }
+
+    /** 操作音效分組偏好（預設開啟，完全跟隨系統音量且於系統靜音／震動模式自動靜音） */
+    val soundSettings: Flow<SoundSettings> = dataStore.data.map { prefs ->
+        SoundSettings(
+            masterEnabled = prefs[KEY_SOUNDS_MASTER_ENABLED] ?: true,
+            uiClicksEnabled = prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] ?: true,
+            listAndDragEnabled = prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] ?: true,
+            holdAndWheelEnabled = prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] ?: true
         )
     }
 
@@ -543,9 +551,27 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
-    suspend fun setHapticsIntensity(intensity: HapticIntensity) {
+    suspend fun setSoundsMasterEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
-            prefs[KEY_HAPTICS_INTENSITY] = intensity.storageCode
+            prefs[KEY_SOUNDS_MASTER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSoundsUiClicksEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSoundsListAndDragEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSoundsHoldAndWheelEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] = enabled
         }
     }
 
@@ -563,8 +589,13 @@ class UserPreferencesRepository(context: Context) {
             masterEnabled = prefs[KEY_HAPTICS_MASTER_ENABLED] ?: true,
             uiClicksEnabled = prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] ?: true,
             listAndDragEnabled = prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] ?: true,
-            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true,
-            intensity = HapticIntensity.fromStorageCode(prefs[KEY_HAPTICS_INTENSITY])
+            holdAndWheelEnabled = prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] ?: true
+        )
+        val sounds = SoundSettings(
+            masterEnabled = prefs[KEY_SOUNDS_MASTER_ENABLED] ?: true,
+            uiClicksEnabled = prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] ?: true,
+            listAndDragEnabled = prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] ?: true,
+            holdAndWheelEnabled = prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] ?: true
         )
         val globalTags = TagCatalog.deserializeTagPool(
             rawJson = prefs[KEY_TAG_POOL_JSON],
@@ -577,6 +608,7 @@ class UserPreferencesRepository(context: Context) {
             themeConfig = theme,
             appLanguage = language,
             hapticSettings = haptics,
+            soundSettings = sounds,
             globalTags = globalTags,
             checklistTagPools = checklistTags,
             checklistDisplayConfigs = displayConfigs
@@ -663,7 +695,10 @@ class UserPreferencesRepository(context: Context) {
             prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
             prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = backupPrefs.haptics.listAndDragEnabled
             prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.haptics.holdAndWheelEnabled
-            prefs[KEY_HAPTICS_INTENSITY] = backupPrefs.haptics.intensity.storageCode
+            prefs[KEY_SOUNDS_MASTER_ENABLED] = backupPrefs.sounds.masterEnabled
+            prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] = backupPrefs.sounds.uiClicksEnabled
+            prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] = backupPrefs.sounds.listAndDragEnabled
+            prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.sounds.holdAndWheelEnabled
         }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
@@ -733,7 +768,10 @@ class UserPreferencesRepository(context: Context) {
         val KEY_HAPTICS_UI_CLICKS_ENABLED = booleanPreferencesKey("haptics_ui_clicks_enabled")
         val KEY_HAPTICS_LIST_AND_DRAG_ENABLED = booleanPreferencesKey("haptics_list_and_drag_enabled")
         val KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED = booleanPreferencesKey("haptics_hold_and_wheel_enabled")
-        val KEY_HAPTICS_INTENSITY = stringPreferencesKey("haptics_intensity")
+        val KEY_SOUNDS_MASTER_ENABLED = booleanPreferencesKey("sounds_master_enabled")
+        val KEY_SOUNDS_UI_CLICKS_ENABLED = booleanPreferencesKey("sounds_ui_clicks_enabled")
+        val KEY_SOUNDS_LIST_AND_DRAG_ENABLED = booleanPreferencesKey("sounds_list_and_drag_enabled")
+        val KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED = booleanPreferencesKey("sounds_hold_and_wheel_enabled")
         val KEY_VOICE_INPUT_MODE = stringPreferencesKey("voice_input_mode")
         val KEY_VOICE_PREFERRED_SERVICE = stringPreferencesKey("voice_preferred_service")
         val KEY_TAG_POOL_JSON = stringPreferencesKey("tag_pool_json")

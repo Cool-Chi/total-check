@@ -16,8 +16,8 @@ import com.example.totalcheck.data.parser.ClipboardImportPayload
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
-import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.preferences.VoiceInputMode
@@ -267,6 +267,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = HapticSettings()
+        )
+
+    val soundSettings: StateFlow<SoundSettings> = preferencesRepository.soundSettings
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = SoundSettings()
         )
 
     val voiceInputSettings: StateFlow<VoiceInputSettings> = preferencesRepository.voiceInputSettings
@@ -621,9 +628,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setHapticsIntensity(intensity: HapticIntensity) {
+    fun setSoundsMasterEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            preferencesRepository.setHapticsIntensity(intensity)
+            preferencesRepository.setSoundsMasterEnabled(enabled)
+        }
+    }
+
+    fun setSoundsUiClicksEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSoundsUiClicksEnabled(enabled)
+        }
+    }
+
+    fun setSoundsListAndDragEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSoundsListAndDragEnabled(enabled)
+        }
+    }
+
+    fun setSoundsHoldAndWheelEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSoundsHoldAndWheelEnabled(enabled)
         }
     }
 
@@ -1406,6 +1431,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         useDynamicColor = snapshot.themeConfig.useDynamicColor,
                         appLanguage = snapshot.appLanguage,
                         haptics = snapshot.hapticSettings,
+                        sounds = snapshot.soundSettings,
                         customPrimaryArgb = snapshot.themeConfig.customPrimaryArgb,
                         customTertiaryArgb = snapshot.themeConfig.customTertiaryArgb,
                     ),

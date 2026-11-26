@@ -1,12 +1,16 @@
 package com.example.totalcheck.ui.main
 
 import com.example.totalcheck.data.local.CheckItemEntity
+import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.parser.AppBackupCodec
+import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPreferences
 import com.example.totalcheck.data.parser.ChecklistTextParser
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.data.widget.WidgetDisplayTextFormatter
@@ -463,5 +467,115 @@ class MainScreenViewModelTest {
         assertNull(summary2.primaryTimeText)
         assertTrue(summary2.activeItemRemindersByItemId.isEmpty())
         assertEquals(setOf(20L), summary2.activeAutoRestoreItemIds)
+    }
+
+    @Test
+    fun soundSettingsAndCatalog_renderValidWavAndGateSubgroups() {
+        val defaultSounds = SoundSettings()
+        assertTrue(defaultSounds.effectiveUiClicks)
+        assertTrue(defaultSounds.effectiveListAndDrag)
+        assertTrue(defaultSounds.effectiveHoldAndWheel)
+
+        val mutedMaster = defaultSounds.copy(masterEnabled = false)
+        assertFalse(mutedMaster.effectiveUiClicks)
+        assertFalse(mutedMaster.effectiveListAndDrag)
+        assertFalse(mutedMaster.effectiveHoldAndWheel)
+
+        val partial = defaultSounds.copy(holdAndWheelEnabled = false)
+        assertTrue(partial.effectiveUiClicks)
+        assertTrue(partial.effectiveListAndDrag)
+        assertFalse(partial.effectiveHoldAndWheel)
+
+        for (id in SoundEffectId.entries) {
+            val spec = SoundEffectCatalog.specOf(id)
+            val wav = SoundEffectCatalog.renderWavBytes(spec.synthRecipe)
+            assertTrue("WAV header too short for $id", wav.size > 44)
+            assertEquals('R'.code.toByte(), wav[0])
+            assertEquals('I'.code.toByte(), wav[1])
+            assertEquals('F'.code.toByte(), wav[2])
+            assertEquals('F'.code.toByte(), wav[3])
+            assertEquals('W'.code.toByte(), wav[8])
+            assertEquals('A'.code.toByte(), wav[9])
+            assertEquals('V'.code.toByte(), wav[10])
+            assertEquals('E'.code.toByte(), wav[11])
+        }
+    }
+
+    @Test
+    fun appBackupCodec_roundTripsSoundsAndIgnoresLegacyHapticIntensity() {
+        val checklist = ChecklistEntity(id = 1L, name = "出門清單", sortOrder = 0)
+        val item = CheckItemEntity(id = 10L, checklistId = 1L, label = "鑰匙", isChecked = false, sortOrder = 0)
+        val customSounds = SoundSettings(
+            masterEnabled = true,
+            uiClicksEnabled = false,
+            listAndDragEnabled = true,
+            holdAndWheelEnabled = false
+        )
+        val json = AppBackupCodec.buildAppBackupJson(
+            preferences = AppBackupPreferences(
+                isDarkMode = true,
+                useDynamicColor = false,
+                appLanguage = AppLanguage.ZH_HANT,
+                haptics = HapticSettings(masterEnabled = true, uiClicksEnabled = true, listAndDragEnabled = false, holdAndWheelEnabled = true),
+                sounds = customSounds
+            ),
+            globalTags = emptyList(),
+            checklists = listOf(checklist),
+            allItems = listOf(item),
+            allReminders = emptyList(),
+            checklistTagPools = emptyMap(),
+            checklistDisplayConfigs = emptyMap()
+        )
+        assertFalse(json.contains("\"intensity\""))
+
+        val parsed = AppBackupCodec.parseAppBackupJson(json)
+        assertTrue(parsed is AppBackupParseResult.Success)
+        val prefs = (parsed as AppBackupParseResult.Success).payload.preferences!!
+        assertEquals(customSounds, prefs.sounds)
+        assertFalse(prefs.haptics.listAndDragEnabled)
+
+        // Legacy backup with haptics.intensity and without sounds section
+        val legacyJson = """
+            {
+              "format": "totalcheck.app_backup.v1",
+              "schemaVersion": 1,
+              "exportedAt": 1700000000000,
+              "preferences": {
+                "isDarkMode": false,
+                "useDynamicColor": true,
+                "appLanguage": "en",
+                "haptics": {
+                  "masterEnabled": true,
+                  "uiClicksEnabled": false,
+                  "listAndDragEnabled": true,
+                  "holdAndWheelEnabled": false,
+                  "intensity": "firm"
+                }
+              },
+              "globalTags": [],
+              "checklists": [
+                {
+                  "name": "Legacy",
+                  "sortOrder": 0,
+                  "checklistTags": [],
+                  "items": [{"localId": 1, "label": "Phone", "isChecked": false, "sortOrder": 0, "isArchived": false, "tags": []}],
+                  "reminders": []
+                }
+              ]
+            }
+        """.trimIndent()
+        val legacyParsed = AppBackupCodec.parseAppBackupJson(legacyJson)
+        assertTrue(legacyParsed is AppBackupParseResult.Success)
+        val legacyPrefs = (legacyParsed as AppBackupParseResult.Success).payload.preferences!!
+        assertEquals(
+            HapticSettings(
+                masterEnabled = true,
+                uiClicksEnabled = false,
+                listAndDragEnabled = true,
+                holdAndWheelEnabled = false
+            ),
+            legacyPrefs.haptics
+        )
+        assertEquals(SoundSettings(), legacyPrefs.sounds)
     }
 }

@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Check
@@ -108,8 +109,8 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.preferences.AppLanguage
-import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.preferences.VoiceInputMode
 import com.example.totalcheck.data.preferences.VoiceInputSettings
 import com.example.totalcheck.data.reminder.ReminderReliabilityStatus
@@ -151,7 +152,11 @@ internal fun GlobalSettingsModalOverlay(
     onSetHapticsUiClicksEnabled: (Boolean) -> Unit,
     onSetHapticsListAndDragEnabled: (Boolean) -> Unit,
     onSetHapticsHoldAndWheelEnabled: (Boolean) -> Unit,
-    onSetHapticsIntensity: (HapticIntensity) -> Unit,
+    soundSettings: SoundSettings,
+    onSetSoundsMasterEnabled: (Boolean) -> Unit,
+    onSetSoundsUiClicksEnabled: (Boolean) -> Unit,
+    onSetSoundsListAndDragEnabled: (Boolean) -> Unit,
+    onSetSoundsHoldAndWheelEnabled: (Boolean) -> Unit,
     reliabilityStatus: ReminderReliabilityStatus,
     offlineSpeechAvailability: OfflineSpeechAvailability,
     offlineSpeechDiagnostics: OfflineSpeechDiagnosticsController,
@@ -185,6 +190,7 @@ internal fun GlobalSettingsModalOverlay(
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val tactileHaptics = rememberTactileHaptics()
+    val tactileSounds = rememberTactileSounds()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isReducedMotion = LocalReducedMotion.current
@@ -211,10 +217,15 @@ internal fun GlobalSettingsModalOverlay(
         }
     }
     LaunchedEffect(isOpen) {
-        if (!isOpen && editingGlobalTag != null) {
-            editingGlobalTag = null
-            newGlobalTagName = ""
-            selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+        if (isOpen) {
+            tactileSounds.playModalOpen()
+        } else {
+            tactileSounds.playModalClose()
+            if (editingGlobalTag != null) {
+                editingGlobalTag = null
+                newGlobalTagName = ""
+                selectedGlobalIconKey = TagCatalog.DEFAULT_ICON_KEY
+            }
         }
     }
 
@@ -436,7 +447,7 @@ internal fun GlobalSettingsModalOverlay(
                                 onSelectLanguage = onSelectAppLanguage
                             )
 
-                            // 卡片 2：觸覺回饋（總開關＋三段震動強度＋3 分組開關）
+                            // 卡片 2：觸覺回饋（總開關＋3 分組開關）
                             HapticSettingsCard(
                                 settings = hapticSettings,
                                 onMasterChange = { enabled ->
@@ -447,10 +458,6 @@ internal fun GlobalSettingsModalOverlay(
                                         tactileHaptics.performGroupToggleOffFeedback()
                                         onSetHapticsMasterEnabled(false)
                                     }
-                                },
-                                onIntensitySelect = { intensity ->
-                                    onSetHapticsIntensity(intensity)
-                                    tactileHaptics.performIntensityPreview(intensity)
                                 },
                                 onUiClicksChange = { enabled ->
                                     if (enabled) {
@@ -477,6 +484,51 @@ internal fun GlobalSettingsModalOverlay(
                                     } else {
                                         tactileHaptics.performGroupToggleOffFeedback()
                                         onSetHapticsHoldAndWheelEnabled(false)
+                                    }
+                                }
+                            )
+
+                            // 卡片 3：操作音效（總開關＋3 分組開關，完全跟隨系統音量並自動尊重靜音／震動模式）
+                            SoundSettingsCard(
+                                settings = soundSettings,
+                                onMasterChange = { enabled ->
+                                    tactileHaptics.performUiClick(playSound = false)
+                                    if (enabled) {
+                                        onSetSoundsMasterEnabled(true)
+                                        tactileSounds.playGroupEnablePreview(SoundPreviewGroup.Master)
+                                    } else {
+                                        tactileSounds.playGroupToggleOffFeedback()
+                                        onSetSoundsMasterEnabled(false)
+                                    }
+                                },
+                                onUiClicksChange = { enabled ->
+                                    tactileHaptics.performUiClick(playSound = false)
+                                    if (enabled) {
+                                        onSetSoundsUiClicksEnabled(true)
+                                        tactileSounds.playGroupEnablePreview(SoundPreviewGroup.UiClicks)
+                                    } else {
+                                        tactileSounds.playGroupToggleOffFeedback()
+                                        onSetSoundsUiClicksEnabled(false)
+                                    }
+                                },
+                                onListAndDragChange = { enabled ->
+                                    tactileHaptics.performUiClick(playSound = false)
+                                    if (enabled) {
+                                        onSetSoundsListAndDragEnabled(true)
+                                        tactileSounds.playGroupEnablePreview(SoundPreviewGroup.ListAndDrag)
+                                    } else {
+                                        tactileSounds.playGroupToggleOffFeedback()
+                                        onSetSoundsListAndDragEnabled(false)
+                                    }
+                                },
+                                onHoldAndWheelChange = { enabled ->
+                                    tactileHaptics.performUiClick(playSound = false)
+                                    if (enabled) {
+                                        onSetSoundsHoldAndWheelEnabled(true)
+                                        tactileSounds.playGroupEnablePreview(SoundPreviewGroup.HoldAndWheel)
+                                    } else {
+                                        tactileSounds.playGroupToggleOffFeedback()
+                                        onSetSoundsHoldAndWheelEnabled(false)
                                     }
                                 }
                             )
@@ -767,7 +819,6 @@ private fun AppLanguageSettingsCard(
 private fun HapticSettingsCard(
     settings: HapticSettings,
     onMasterChange: (Boolean) -> Unit,
-    onIntensitySelect: (HapticIntensity) -> Unit,
     onUiClicksChange: (Boolean) -> Unit,
     onListAndDragChange: (Boolean) -> Unit,
     onHoldAndWheelChange: (Boolean) -> Unit
@@ -779,15 +830,6 @@ private fun HapticSettingsCard(
         animationSpec = tween(durationMillis = if (isReducedMotion) 1 else 180),
         label = "hapticsSubgroupsAlpha"
     )
-    val intensityTiers = remember {
-        listOf(HapticIntensity.GENTLE, HapticIntensity.STANDARD, HapticIntensity.FIRM)
-    }
-    val intensityLabels = listOf(
-        stringResource(R.string.global_settings_haptics_intensity_gentle),
-        stringResource(R.string.global_settings_haptics_intensity_standard),
-        stringResource(R.string.global_settings_haptics_intensity_firm)
-    )
-    val selectedIntensityIndex = intensityTiers.indexOf(settings.intensity).takeIf { it >= 0 } ?: 1
 
     Surface(
         modifier = Modifier
@@ -855,45 +897,7 @@ private fun HapticSettingsCard(
                     .alpha(groupsAlpha),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // 三段震動強度（輕柔 / 標準 / 紮實），點擊即即時試震目標檔位
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.global_settings_haptics_intensity_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    LiquidTabBar(
-                        labels = intensityLabels,
-                        selectedIndex = selectedIntensityIndex,
-                        enabled = settings.masterEnabled,
-                        clickHaptic = TactileClickFeedback.None,
-                        onSelect = { idx ->
-                            val target = intensityTiers.getOrNull(idx) ?: return@LiquidTabBar
-                            onIntensitySelect(target)
-                        },
-                        containerColor = colorScheme.surfaceContainerHighest,
-                        indicatorColor = colorScheme.primary,
-                        selectedContentColor = colorScheme.onPrimary,
-                        unselectedContentColor = colorScheme.onSurfaceVariant,
-                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                        textStyle = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("global_settings_haptics_intensity_bar")
-                    )
-                }
-
-                HorizontalDivider(
-                    color = colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
-
-                HapticGroupToggleRow(
+                SettingsGroupToggleRow(
                     title = stringResource(R.string.global_settings_haptics_ui_clicks_title),
                     description = stringResource(R.string.global_settings_haptics_ui_clicks_desc),
                     checked = settings.uiClicksEnabled,
@@ -902,7 +906,7 @@ private fun HapticSettingsCard(
                     switchTestTag = "global_settings_haptics_ui_clicks_switch",
                     onCheckedChange = onUiClicksChange
                 )
-                HapticGroupToggleRow(
+                SettingsGroupToggleRow(
                     title = stringResource(R.string.global_settings_haptics_list_drag_title),
                     description = stringResource(R.string.global_settings_haptics_list_drag_desc),
                     checked = settings.listAndDragEnabled,
@@ -911,7 +915,7 @@ private fun HapticSettingsCard(
                     switchTestTag = "global_settings_haptics_list_drag_switch",
                     onCheckedChange = onListAndDragChange
                 )
-                HapticGroupToggleRow(
+                SettingsGroupToggleRow(
                     title = stringResource(R.string.global_settings_haptics_hold_wheel_title),
                     description = stringResource(R.string.global_settings_haptics_hold_wheel_desc),
                     checked = settings.holdAndWheelEnabled,
@@ -926,7 +930,127 @@ private fun HapticSettingsCard(
 }
 
 @Composable
-private fun HapticGroupToggleRow(
+private fun SoundSettingsCard(
+    settings: SoundSettings,
+    onMasterChange: (Boolean) -> Unit,
+    onUiClicksChange: (Boolean) -> Unit,
+    onListAndDragChange: (Boolean) -> Unit,
+    onHoldAndWheelChange: (Boolean) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isReducedMotion = LocalReducedMotion.current
+    val groupsAlpha by animateFloatAsState(
+        targetValue = if (settings.masterEnabled) 1f else 0.45f,
+        animationSpec = tween(durationMillis = if (isReducedMotion) 1 else 180),
+        label = "soundsSubgroupsAlpha"
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("global_settings_sounds_card"),
+        shape = RoundedCornerShape(20.dp),
+        color = colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.72f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // 標題列內建總開關，維持 [INV-04] 潔淨卡片標頭規範（不置放右上角說明副標）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        role = Role.Switch,
+                        onClick = { onMasterChange(!settings.masterEnabled) }
+                    )
+                    .testTag("global_settings_sounds_master_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.global_settings_sounds_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Switch(
+                    checked = settings.masterEnabled,
+                    onCheckedChange = onMasterChange,
+                    modifier = Modifier.testTag("global_settings_sounds_master_switch")
+                )
+            }
+
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(groupsAlpha),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.global_settings_sounds_system_volume_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+                SettingsGroupToggleRow(
+                    title = stringResource(R.string.global_settings_sounds_ui_clicks_title),
+                    description = stringResource(R.string.global_settings_sounds_ui_clicks_desc),
+                    checked = settings.uiClicksEnabled,
+                    enabled = settings.masterEnabled,
+                    rowTestTag = "global_settings_sounds_ui_clicks_row",
+                    switchTestTag = "global_settings_sounds_ui_clicks_switch",
+                    onCheckedChange = onUiClicksChange
+                )
+                SettingsGroupToggleRow(
+                    title = stringResource(R.string.global_settings_sounds_list_drag_title),
+                    description = stringResource(R.string.global_settings_sounds_list_drag_desc),
+                    checked = settings.listAndDragEnabled,
+                    enabled = settings.masterEnabled,
+                    rowTestTag = "global_settings_sounds_list_drag_row",
+                    switchTestTag = "global_settings_sounds_list_drag_switch",
+                    onCheckedChange = onListAndDragChange
+                )
+                SettingsGroupToggleRow(
+                    title = stringResource(R.string.global_settings_sounds_hold_wheel_title),
+                    description = stringResource(R.string.global_settings_sounds_hold_wheel_desc),
+                    checked = settings.holdAndWheelEnabled,
+                    enabled = settings.masterEnabled,
+                    rowTestTag = "global_settings_sounds_hold_wheel_row",
+                    switchTestTag = "global_settings_sounds_hold_wheel_switch",
+                    onCheckedChange = onHoldAndWheelChange
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupToggleRow(
     title: String,
     description: String,
     checked: Boolean,

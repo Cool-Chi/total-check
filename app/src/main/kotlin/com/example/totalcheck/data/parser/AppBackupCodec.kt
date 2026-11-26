@@ -5,8 +5,8 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
-import com.example.totalcheck.data.preferences.HapticIntensity
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.ui.main.TagCatalog
 import com.example.totalcheck.ui.main.TagDefinition
@@ -22,6 +22,7 @@ data class AppBackupPreferences(
     val useDynamicColor: Boolean,
     val appLanguage: AppLanguage,
     val haptics: HapticSettings = HapticSettings(),
+    val sounds: SoundSettings = SoundSettings(),
     val customPrimaryArgb: Int? = null,
     val customTertiaryArgb: Int? = null,
 )
@@ -228,7 +229,15 @@ object AppBackupCodec {
                             put("uiClicksEnabled", preferences.haptics.uiClicksEnabled)
                             put("listAndDragEnabled", preferences.haptics.listAndDragEnabled)
                             put("holdAndWheelEnabled", preferences.haptics.holdAndWheelEnabled)
-                            put("intensity", preferences.haptics.intensity.storageCode)
+                        }
+                    )
+                    put(
+                        "sounds",
+                        JSONObject().apply {
+                            put("masterEnabled", preferences.sounds.masterEnabled)
+                            put("uiClicksEnabled", preferences.sounds.uiClicksEnabled)
+                            put("listAndDragEnabled", preferences.sounds.listAndDragEnabled)
+                            put("holdAndWheelEnabled", preferences.sounds.holdAndWheelEnabled)
                         }
                     )
                 }
@@ -262,24 +271,34 @@ object AppBackupCodec {
         val prefsObj = root.optJSONObject("preferences")
         val preferences = prefsObj?.let { obj ->
             val hapticsObj = obj.optJSONObject("haptics")
+            // 舊版備份若含 haptics.intensity 欄位將自動忽略，保持完全向下相容
             val parsedHaptics = if (hapticsObj != null) {
                 HapticSettings(
                     masterEnabled = hapticsObj.optBoolean("masterEnabled", true),
                     uiClicksEnabled = hapticsObj.optBoolean("uiClicksEnabled", true),
                     listAndDragEnabled = hapticsObj.optBoolean("listAndDragEnabled", true),
-                    holdAndWheelEnabled = hapticsObj.optBoolean("holdAndWheelEnabled", true),
-                    intensity = HapticIntensity.fromStorageCode(
-                        hapticsObj.optString("intensity", HapticIntensity.STANDARD.storageCode)
-                    )
+                    holdAndWheelEnabled = hapticsObj.optBoolean("holdAndWheelEnabled", true)
                 )
             } else {
                 HapticSettings()
+            }
+            val soundsObj = obj.optJSONObject("sounds")
+            val parsedSounds = if (soundsObj != null) {
+                SoundSettings(
+                    masterEnabled = soundsObj.optBoolean("masterEnabled", true),
+                    uiClicksEnabled = soundsObj.optBoolean("uiClicksEnabled", true),
+                    listAndDragEnabled = soundsObj.optBoolean("listAndDragEnabled", true),
+                    holdAndWheelEnabled = soundsObj.optBoolean("holdAndWheelEnabled", true)
+                )
+            } else {
+                SoundSettings()
             }
             AppBackupPreferences(
                 isDarkMode = obj.optBoolean("isDarkMode", true),
                 useDynamicColor = obj.optBoolean("useDynamicColor", false),
                 appLanguage = AppLanguage.fromStorageCode(obj.optString("appLanguage", AppLanguage.SYSTEM.storageCode)),
                 haptics = parsedHaptics,
+                sounds = parsedSounds,
                 customPrimaryArgb = ThemeColorDerivation.parseHexOrNull(obj.optString("customPrimaryHex", "")),
                 customTertiaryArgb = ThemeColorDerivation.parseHexOrNull(obj.optString("customTertiaryHex", "")),
             )

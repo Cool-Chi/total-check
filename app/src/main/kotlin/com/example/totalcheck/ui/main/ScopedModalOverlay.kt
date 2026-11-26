@@ -248,6 +248,7 @@ internal fun ScopedModalHost(
         }
     }
     val tactileHaptics = rememberTactileHaptics()
+    val tactileSounds = rememberTactileSounds()
     val isAnyInputFocusedState = rememberUpdatedState(isAnyInputFocused)
     val dismissImeAndFocusState = rememberUpdatedState(dismissImeAndFocus)
     val onRequestCloseState = rememberUpdatedState(onRequestClose)
@@ -269,6 +270,14 @@ internal fun ScopedModalHost(
     val primaryFocus = remember(sessionKey) { FocusRequester() }
     val cancelFocus = remember(sessionKey) { FocusRequester() }
     val confirmFocus = remember(sessionKey) { FocusRequester() }
+
+    LaunchedEffect(isOpen, sessionKey) {
+        if (isOpen) {
+            tactileSounds.playModalOpen()
+        } else {
+            tactileSounds.playModalClose()
+        }
+    }
 
     LaunchedEffect(isOpen, sessionKey, isReducedMotion) {
         if (isOpen) {

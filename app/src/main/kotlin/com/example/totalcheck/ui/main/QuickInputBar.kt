@@ -259,6 +259,7 @@ private fun QuickInputBar(
     val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val tactileHaptics = rememberTactileHaptics()
+    val tactileSounds = rememberTactileSounds()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val viewConfig = LocalViewConfiguration.current
@@ -372,7 +373,8 @@ private fun QuickInputBar(
                         supportByKey = currentSpeechSupportByKey
                     )
                 ) {
-                    tactileHaptics.performUiClick()
+                    tactileHaptics.performUiClick(playSound = false)
+                    tactileSounds.playVoiceStart()
                 }
             }
         } else {
@@ -411,7 +413,8 @@ private fun QuickInputBar(
 
     BackHandler(enabled = isVoiceActive) {
         speechSession.cancel()
-        tactileHaptics.performUiClick()
+        tactileHaptics.performUiClick(playSound = false)
+        tactileSounds.playVoiceStop()
     }
 
     // 切換清單時立即退出原地提示文字編輯，避免草稿誤存至其他清單
@@ -985,7 +988,8 @@ private fun QuickInputBar(
                                     onLaunchSystemDialog = {
                                         currentKeyboardController?.hide()
                                         focusManager.clearFocus()
-                                        tactileHaptics.performUiClick()
+                                        tactileHaptics.performUiClick(playSound = false)
+                                        tactileSounds.playVoiceStart()
                                         val allInstalled = currentSpeechSupportByKey.values
                                             .flatMap { it.installedLanguages }
                                             .distinct()
@@ -1029,7 +1033,8 @@ private fun QuickInputBar(
                                             supportByKey = currentSpeechSupportByKey
                                         )
                                         if (started) {
-                                            tactileHaptics.performUiClick()
+                                            tactileHaptics.performUiClick(playSound = false)
+                                            tactileSounds.playVoiceStart()
                                         }
                                         started
                                     },
@@ -1039,7 +1044,8 @@ private fun QuickInputBar(
                                     },
                                     onStopListening = {
                                         speechSession.stopListening()
-                                        tactileHaptics.performUiClick()
+                                        tactileHaptics.performUiClick(playSound = false)
+                                        tactileSounds.playVoiceStop()
                                     }
                                 )
                             }

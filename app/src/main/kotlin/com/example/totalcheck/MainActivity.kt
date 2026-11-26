@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.ui.main.MainViewModel
 import com.example.totalcheck.ui.main.ProvideTactileHaptics
+import com.example.totalcheck.ui.main.ProvideTactileSounds
 import com.example.totalcheck.ui.main.TotalCheckScreen
 import com.example.totalcheck.ui.theme.RadialThemeTransitionContainer
 import com.example.totalcheck.ui.theme.TotalCheckTheme
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
             val themeConfig by mainViewModel.themeConfig.collectAsStateWithLifecycle()
             val appLanguage by mainViewModel.appLanguage.collectAsStateWithLifecycle()
             val hapticSettings by mainViewModel.hapticSettings.collectAsStateWithLifecycle()
+            val soundSettings by mainViewModel.soundSettings.collectAsStateWithLifecycle()
             val currentTheme = themeConfig ?: return@setContent
 
             val localizedContext = remember(this, appLanguage) {
@@ -49,8 +51,9 @@ class MainActivity : ComponentActivity() {
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedContext.resources.configuration
             ) {
-                ProvideTactileHaptics(settings = hapticSettings) {
-                    TotalCheckTheme(
+                ProvideTactileSounds(settings = soundSettings) {
+                    ProvideTactileHaptics(settings = hapticSettings) {
+                        TotalCheckTheme(
                         darkTheme = currentTheme.isDarkMode,
                         dynamicColor = currentTheme.useDynamicColor,
                         customPrimaryArgb = currentTheme.customPrimaryArgb,
@@ -86,6 +89,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
                 }
             }
         }

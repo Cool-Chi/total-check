@@ -86,6 +86,7 @@ fun TotalCheckScreen(
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val tactileHaptics = rememberTactileHaptics()
+    val tactileSounds = rememberTactileSounds()
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -100,6 +101,7 @@ fun TotalCheckScreen(
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val hapticSettings by viewModel.hapticSettings.collectAsStateWithLifecycle()
+    val soundSettings by viewModel.soundSettings.collectAsStateWithLifecycle()
     val voiceInputSettings by viewModel.voiceInputSettings.collectAsStateWithLifecycle()
     val isDarkMode = themeConfig?.isDarkMode ?: true
     val useDynamicColor = themeConfig?.useDynamicColor ?: false
@@ -973,7 +975,8 @@ fun TotalCheckScreen(
                                             val currentChecklistId = checklists[pagerState.currentPage].id
                                             viewModel.addItem(currentChecklistId, trimmed)
                                             inputTextState.value = ""
-                                            tactileHaptics.performUiToggle()
+                                            tactileHaptics.performUiToggle(playSound = false)
+                                            tactileSounds.playItemAdd()
                                         }
                                     }
                                     submitHolder.onSubmit = submitNewItem
@@ -1299,10 +1302,12 @@ fun TotalCheckScreen(
                                 closeModal(restoreFocus)
                             },
                             onConfirmCreate = { name ->
+                                tactileSounds.playItemAdd()
                                 closeModal(restoreFocus = true)
                                 viewModel.createChecklist(name)
                             },
                             onConfirmImport = { title, items ->
+                                tactileSounds.playItemAdd()
                                 closeModal(restoreFocus = false)
                                 viewModel.importChecklist(title, items) { createdChecklist, count ->
                                     feedbackCoordinator.showMessage(
@@ -1465,8 +1470,18 @@ fun TotalCheckScreen(
                     onSetHapticsHoldAndWheelEnabled = { enabled ->
                         viewModel.setHapticsHoldAndWheelEnabled(enabled)
                     },
-                    onSetHapticsIntensity = { intensity ->
-                        viewModel.setHapticsIntensity(intensity)
+                    soundSettings = soundSettings,
+                    onSetSoundsMasterEnabled = { enabled ->
+                        viewModel.setSoundsMasterEnabled(enabled)
+                    },
+                    onSetSoundsUiClicksEnabled = { enabled ->
+                        viewModel.setSoundsUiClicksEnabled(enabled)
+                    },
+                    onSetSoundsListAndDragEnabled = { enabled ->
+                        viewModel.setSoundsListAndDragEnabled(enabled)
+                    },
+                    onSetSoundsHoldAndWheelEnabled = { enabled ->
+                        viewModel.setSoundsHoldAndWheelEnabled(enabled)
                     },
                     reliabilityStatus = reliabilityStatus,
                     offlineSpeechAvailability = offlineSpeechAvailability,

@@ -20,8 +20,8 @@ android {
     applicationId = "com.example.totalcheck"
     minSdk = 26
     targetSdk = 36
-    versionCode = 26
-    versionName = "0.31.1"
+    versionCode = 27
+    versionName = "0.32.0"
   }
 
   val rootDebugKeystore = rootProject.file("debug.keystore")
@@ -111,6 +111,7 @@ dependencies {
 
   // Local tests: jUnit, coroutines, Android runner
   testImplementation(libs.junit)
+  testImplementation("org.json:json:20231013")
   testImplementation(libs.kotlinx.coroutines.test)
 
   // Instrumented tests: jUnit rules and runners
