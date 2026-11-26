@@ -16,6 +16,8 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <package android:name="com.google.android.tts" />
+        <package android:name="com.google.android.as" />
     </queries>
 
     <application

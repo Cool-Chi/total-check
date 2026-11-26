@@ -411,6 +411,26 @@
     <string name="global_settings_offline_speech_engine_auto">Auto (Prefer Offline Engine)</string>
     <string name="global_settings_offline_speech_engine_auto_desc">Prioritizing: %1$s</string>
     <string name="global_settings_offline_speech_engine_none">No speech recognition service installed on this device</string>
+    <string name="global_settings_offline_speech_summary_missing_models">Engine found, but no system offline speech model is installed yet. Download a language model below.</string>
+    <string name="global_settings_offline_speech_engine_sub_probing">%1$s · Checking offline models…</string>
+    <string name="global_settings_offline_speech_engine_sub_installed_count">%1$s · %2$d offline pack(s)</string>
+    <string name="global_settings_offline_speech_engine_sub_no_models">%1$s · No offline pack</string>
+    <string name="global_settings_offline_speech_diag_installed_label">Installed System Offline Models</string>
+    <string name="global_settings_offline_speech_diag_probing">Checking installed offline language packs…</string>
+    <string name="global_settings_offline_speech_diag_none_installed">None detected in system speech service (Gboard models are private to the keyboard)</string>
+    <string name="global_settings_offline_speech_diag_api_legacy">Requires Android 13+ to inspect installed offline language packs</string>
+    <string name="global_settings_offline_speech_diag_pending">Downloading: %1$s</string>
+    <string name="cd_offline_speech_reprobe">Re-check offline speech models</string>
+    <string name="global_settings_offline_speech_dl_title">Download Offline Speech Model</string>
+    <string name="global_settings_offline_speech_dl_hint">Requests the Android system speech service to download an offline pack (TotalCheck stays 100% offline).</string>
+    <string name="global_settings_offline_speech_dl_zh_tw">繁體中文</string>
+    <string name="global_settings_offline_speech_dl_zh_cn">簡體中文</string>
+    <string name="global_settings_offline_speech_dl_en_us">English</string>
+    <string name="global_settings_offline_speech_dl_progress">Downloading %1$s via system service (%2$d%%)…</string>
+    <string name="global_settings_offline_speech_dl_scheduled">System download scheduled for %1$s. Keep device online until it finishes.</string>
+    <string name="global_settings_offline_speech_dl_completed">Offline model %1$s is ready!</string>
+    <string name="global_settings_offline_speech_dl_failed">System download failed for %1$s: %2$s (%3$d)</string>
+    <string name="global_settings_offline_speech_last_error_title">Last Recognition Error</string>
     <string name="global_settings_offline_speech_open_settings">Open Voice Input Settings</string>
 
     <!-- Skeleton -->

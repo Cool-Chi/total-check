@@ -15,33 +15,6 @@ import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -52,23 +25,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.VoiceInputMode
 import com.example.totalcheck.data.preferences.VoiceInputSettings
@@ -121,6 +82,27 @@ internal data class OfflineSpeechAvailability(
         return discoveredServices.firstOrNull()
     }
 
+    /**
+     * 自動模式依實測結果動態排序：實際已安裝離線模型的引擎優先於無已安裝模型的引擎，
+     * 同等級則維持原本離線相容度優先序（Google TTS → ASI → Google App → 其他）。
+     */
+    fun rankedServicesForAuto(
+        supportByKey: Map<String, EngineSupportSnapshot>
+    ): List<DiscoveredSpeechService> {
+        if (supportByKey.isEmpty()) return discoveredServices
+        return discoveredServices.sortedWith(
+            compareByDescending<DiscoveredSpeechService> { service ->
+                val count = supportByKey[service.flattenedComponent]?.installedLanguages?.size ?: 0
+                if (count > 0) 1 else 0
+            }.thenBy { it.priorityRank }
+                .thenBy { it.displayName.lowercase(Locale.ROOT) }
+        )
+    }
+
+    fun resolveBestAutoService(
+        supportByKey: Map<String, EngineSupportSnapshot>
+    ): DiscoveredSpeechService? = rankedServicesForAuto(supportByKey).firstOrNull()
+
     fun hasExplicitMatch(preferredFlattened: String?): Boolean {
         return !preferredFlattened.isNullOrBlank() &&
             discoveredServices.any { it.flattenedComponent == preferredFlattened }
@@ -147,7 +129,8 @@ internal enum class OfflineSpeechError {
 private data class RecognitionAttempt(
     val service: DiscoveredSpeechService?,
     val useOnDeviceApi: Boolean,
-    val languageTag: String?
+    val languageTag: String?,
+    val engineLabel: String
 )
 
 /**
@@ -264,7 +247,8 @@ internal object OfflineSpeechChecker {
     fun buildSystemDialogIntent(
         context: Context,
         appLanguage: AppLanguage,
-        prompt: String
+        prompt: String,
+        matchedLanguageTag: String? = null
     ): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -272,10 +256,13 @@ internal object OfflineSpeechChecker {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-            when (appLanguage) {
-                AppLanguage.ZH_HANT -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-TW")
-                AppLanguage.EN -> putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-                AppLanguage.SYSTEM -> Unit
+            val resolvedLang = matchedLanguageTag ?: when (appLanguage) {
+                AppLanguage.ZH_HANT -> "zh-TW"
+                AppLanguage.EN -> "en-US"
+                AppLanguage.SYSTEM -> null
+            }
+            if (!resolvedLang.isNullOrBlank()) {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedLang)
             }
         }
     }
@@ -325,14 +312,16 @@ internal fun rememberOfflineSpeechAvailability(): OfflineSpeechAvailability {
 }
 
 /**
- * 封裝系統原生離線 SpeechRecognizer 生命週期、顯式 ComponentName 綁定、語系與多引擎自動級聯重試，
- * 以及即時草稿串流與 RMS 振幅追蹤（零重組驅動聲波光環）。
+ * 封裝系統原生離線 SpeechRecognizer 生命週期、顯式 ComponentName 綁定、
+ * API 33+ 已安裝語系自動對齊與多引擎級聯重試，以及即時草稿串流、RMS 振幅追蹤與錯誤碼診斷回報。
  */
 internal class OfflineSpeechSession(
     private val context: Context,
     private val onPartialText: (String) -> Unit,
     private val onFinalText: (String) -> Unit,
-    private val onError: (OfflineSpeechError) -> Unit
+    private val onError: (OfflineSpeechError) -> Unit,
+    private val onDiagnosticError: (SpeechDiagnosticError) -> Unit = {},
+    private val onDiagnosticSuccess: () -> Unit = {}
 ) {
     val phaseState: MutableState<OfflineSpeechPhase> = mutableStateOf(OfflineSpeechPhase.IDLE)
     val rmsLevelState: MutableFloatState = mutableFloatStateOf(0f)
@@ -350,12 +339,13 @@ internal class OfflineSpeechSession(
         initialPhase: OfflineSpeechPhase,
         appLanguage: AppLanguage,
         availability: OfflineSpeechAvailability,
-        settings: VoiceInputSettings
+        settings: VoiceInputSettings,
+        supportByKey: Map<String, EngineSupportSnapshot> = emptyMap()
     ): Boolean {
         if (!availability.hasInlineEngine) return false
         cancelInternal(resetState = false)
 
-        val plan = buildAttemptPlan(appLanguage, availability, settings)
+        val plan = buildAttemptPlan(appLanguage, availability, settings, supportByKey)
         if (plan.isEmpty()) {
             phaseState.value = OfflineSpeechPhase.IDLE
             onError(OfflineSpeechError.ENGINE_ERROR)
@@ -375,44 +365,130 @@ internal class OfflineSpeechSession(
     private fun buildAttemptPlan(
         appLanguage: AppLanguage,
         availability: OfflineSpeechAvailability,
-        settings: VoiceInputSettings
+        settings: VoiceInputSettings,
+        supportByKey: Map<String, EngineSupportSnapshot>
     ): List<RecognitionAttempt> {
-        val primaryLang = resolveSpeechLanguageTag(appLanguage)
-        val rawPlan = ArrayList<RecognitionAttempt>(8)
+        val defaultLang = resolveSpeechLanguageTag(appLanguage)
+        val rawPlan = ArrayList<RecognitionAttempt>(10)
+
+        fun addAttemptsForService(service: DiscoveredSpeechService, includeDefaultFallbacks: Boolean) {
+            val installed = supportByKey[service.flattenedComponent]?.installedLanguages.orEmpty()
+            val matchedInstalled = resolveMatchingInstalledLanguage(appLanguage, installed)
+            val label = "${service.displayName} (${service.packageName})"
+            if (matchedInstalled != null) {
+                rawPlan.add(
+                    RecognitionAttempt(
+                        service = service,
+                        useOnDeviceApi = false,
+                        languageTag = matchedInstalled,
+                        engineLabel = label
+                    )
+                )
+            }
+            if (includeDefaultFallbacks) {
+                if (defaultLang != null && !defaultLang.equals(matchedInstalled, ignoreCase = true)) {
+                    rawPlan.add(
+                        RecognitionAttempt(
+                            service = service,
+                            useOnDeviceApi = false,
+                            languageTag = defaultLang,
+                            engineLabel = label
+                        )
+                    )
+                }
+                rawPlan.add(
+                    RecognitionAttempt(
+                        service = service,
+                        useOnDeviceApi = false,
+                        languageTag = null,
+                        engineLabel = label
+                    )
+                )
+            } else if (matchedInstalled == null) {
+                rawPlan.add(
+                    RecognitionAttempt(
+                        service = service,
+                        useOnDeviceApi = false,
+                        languageTag = null,
+                        engineLabel = label
+                    )
+                )
+            }
+        }
 
         val explicitManual = settings.preferredServiceComponent
             ?.takeIf { it.isNotBlank() }
             ?.let { target -> availability.discoveredServices.firstOrNull { it.flattenedComponent == target } }
 
         if (explicitManual != null) {
-            // 手動指定單一引擎：先嘗試帶目標語系，若因地區語系代碼不符失敗再以引擎預設語系重試一次
-            rawPlan.add(RecognitionAttempt(service = explicitManual, useOnDeviceApi = false, languageTag = primaryLang))
-            if (primaryLang != null) {
-                rawPlan.add(RecognitionAttempt(service = explicitManual, useOnDeviceApi = false, languageTag = null))
-            }
+            // 手動指定單一引擎：優先使用已對齊的實測離線語系，再降級嘗試預設語系與引擎自動語系
+            addAttemptsForService(explicitManual, includeDefaultFallbacks = true)
         } else {
-            // 自動模式：依離線相容度優先順序建立級聯計畫（Google TTS → ASI → Google App → 其他引擎）
-            val topService = availability.discoveredServices.firstOrNull()
+            // 自動模式：先將實際有已安裝離線模型的引擎排到最前，依序級聯嘗試
+            val rankedServices = availability.rankedServicesForAuto(supportByKey)
+            val topService = rankedServices.firstOrNull()
             if (topService != null) {
-                rawPlan.add(RecognitionAttempt(service = topService, useOnDeviceApi = false, languageTag = primaryLang))
-                if (primaryLang != null) {
-                    rawPlan.add(RecognitionAttempt(service = topService, useOnDeviceApi = false, languageTag = null))
-                }
+                addAttemptsForService(topService, includeDefaultFallbacks = true)
             }
+
             if (availability.hasOnDeviceApi) {
-                rawPlan.add(RecognitionAttempt(service = null, useOnDeviceApi = true, languageTag = primaryLang))
-                if (primaryLang != null) {
-                    rawPlan.add(RecognitionAttempt(service = null, useOnDeviceApi = true, languageTag = null))
+                val onDeviceInstalled = supportByKey[OFFLINE_ON_DEVICE_PROBE_KEY]?.installedLanguages.orEmpty()
+                val matchedOnDevice = resolveMatchingInstalledLanguage(appLanguage, onDeviceInstalled)
+                val onDeviceLabel = "On-Device SpeechRecognizer"
+                if (matchedOnDevice != null) {
+                    rawPlan.add(
+                        RecognitionAttempt(
+                            service = null,
+                            useOnDeviceApi = true,
+                            languageTag = matchedOnDevice,
+                            engineLabel = onDeviceLabel
+                        )
+                    )
                 }
+                if (defaultLang != null && !defaultLang.equals(matchedOnDevice, ignoreCase = true)) {
+                    rawPlan.add(
+                        RecognitionAttempt(
+                            service = null,
+                            useOnDeviceApi = true,
+                            languageTag = defaultLang,
+                            engineLabel = onDeviceLabel
+                        )
+                    )
+                }
+                rawPlan.add(
+                    RecognitionAttempt(
+                        service = null,
+                        useOnDeviceApi = true,
+                        languageTag = null,
+                        engineLabel = onDeviceLabel
+                    )
+                )
             }
-            for (candidate in availability.discoveredServices.drop(1).take(3)) {
-                rawPlan.add(RecognitionAttempt(service = candidate, useOnDeviceApi = false, languageTag = null))
+
+            for (candidate in rankedServices.drop(1).take(3)) {
+                addAttemptsForService(candidate, includeDefaultFallbacks = false)
             }
+
             if (rawPlan.isEmpty() && availability.hasDefaultRecognitionApi) {
-                rawPlan.add(RecognitionAttempt(service = null, useOnDeviceApi = false, languageTag = primaryLang))
-                if (primaryLang != null) {
-                    rawPlan.add(RecognitionAttempt(service = null, useOnDeviceApi = false, languageTag = null))
+                val defaultLabel = "System Default SpeechRecognizer"
+                if (defaultLang != null) {
+                    rawPlan.add(
+                        RecognitionAttempt(
+                            service = null,
+                            useOnDeviceApi = false,
+                            languageTag = defaultLang,
+                            engineLabel = defaultLabel
+                        )
+                    )
                 }
+                rawPlan.add(
+                    RecognitionAttempt(
+                        service = null,
+                        useOnDeviceApi = false,
+                        languageTag = null,
+                        engineLabel = defaultLabel
+                    )
+                )
             }
         }
 
@@ -445,6 +521,14 @@ internal class OfflineSpeechSession(
                 return launchAttempt(token, index + 1)
             }
             cleanupSession()
+            onDiagnosticError(
+                SpeechDiagnosticError(
+                    errorCode = SpeechRecognizer.ERROR_CLIENT,
+                    errorName = speechErrorCodeName(SpeechRecognizer.ERROR_CLIENT),
+                    engineLabel = attempt.engineLabel,
+                    attemptedLanguage = attempt.languageTag
+                )
+            )
             onError(OfflineSpeechError.ENGINE_ERROR)
             return false
         }
@@ -482,6 +566,7 @@ internal class OfflineSpeechSession(
                     (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
                 ) {
                     cleanupSession()
+                    onDiagnosticSuccess()
                     onFinalText(fallbackDraft)
                     return
                 }
@@ -501,7 +586,16 @@ internal class OfflineSpeechSession(
                     return
                 }
 
+                val failedAttempt = attemptPlan.getOrNull(attemptIndex) ?: attempt
                 cleanupSession()
+                onDiagnosticError(
+                    SpeechDiagnosticError(
+                        errorCode = error,
+                        errorName = speechErrorCodeName(error),
+                        engineLabel = failedAttempt.engineLabel,
+                        attemptedLanguage = failedAttempt.languageTag
+                    )
+                )
                 val mappedError = when (error) {
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> OfflineSpeechError.NO_SPEECH
                     SpeechRecognizer.ERROR_NO_MATCH -> OfflineSpeechError.NO_MATCH
@@ -519,6 +613,7 @@ internal class OfflineSpeechSession(
                 val best = extractBestTranscript(results).ifEmpty { lastPartialText.trim() }
                 cleanupSession()
                 if (best.isNotEmpty()) {
+                    onDiagnosticSuccess()
                     onFinalText(best)
                 } else {
                     onError(OfflineSpeechError.NO_MATCH)
@@ -558,6 +653,14 @@ internal class OfflineSpeechSession(
                 return launchAttempt(token, index + 1)
             }
             cleanupSession()
+            onDiagnosticError(
+                SpeechDiagnosticError(
+                    errorCode = SpeechRecognizer.ERROR_CLIENT,
+                    errorName = speechErrorCodeName(SpeechRecognizer.ERROR_CLIENT),
+                    engineLabel = attempt.engineLabel,
+                    attemptedLanguage = attempt.languageTag
+                )
+            )
             onError(OfflineSpeechError.ENGINE_ERROR)
             return false
         }
@@ -598,6 +701,7 @@ internal class OfflineSpeechSession(
             val fallbackDraft = lastPartialText.trim()
             cleanupSession()
             if (fallbackDraft.isNotEmpty()) {
+                onDiagnosticSuccess()
                 onFinalText(fallbackDraft)
             }
         }
@@ -656,6 +760,7 @@ internal class OfflineSpeechSession(
             val fallbackDraft = lastPartialText.trim()
             cleanupSession()
             if (fallbackDraft.isNotEmpty()) {
+                onDiagnosticSuccess()
                 onFinalText(fallbackDraft)
             }
         }
@@ -689,349 +794,6 @@ internal class OfflineSpeechSession(
             AppLanguage.ZH_HANT -> "zh-TW"
             AppLanguage.EN -> "en-US"
             AppLanguage.SYSTEM -> Locale.getDefault().toLanguageTag().takeIf { it.isNotBlank() }
-        }
-    }
-}
-
-/**
- * 全域設定面板（UI-47c）常駐「離線語音輸入」管理卡片：
- * - 嚴守 [INV-04] 潔淨卡片標頭規範（無右上角說明副標），風格與通知可靠度、觸覺回饋卡片一致。
- * - 提供即時支援狀態摘要、原地即時／系統彈窗模式切換、已掃描 RecognitionService 引擎手動指定與前往系統語音設定捷徑。
- */
-@Composable
-internal fun OfflineSpeechSettingsCard(
-    availability: OfflineSpeechAvailability,
-    settings: VoiceInputSettings,
-    onSelectMode: (VoiceInputMode) -> Unit,
-    onSelectPreferredService: (String?) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val tactileHaptics = rememberTactileHaptics()
-
-    val isModeUsable = availability.isUsable(settings.mode)
-    val resolvedService = availability.resolveSelectedService(settings.preferredServiceComponent)
-    val isAutoSelected = !availability.hasExplicitMatch(settings.preferredServiceComponent)
-
-    val modeOptions = remember {
-        listOf(VoiceInputMode.INLINE, VoiceInputMode.SYSTEM_DIALOG)
-    }
-    val modeLabels = listOf(
-        stringResource(R.string.global_settings_offline_speech_mode_inline),
-        stringResource(R.string.global_settings_offline_speech_mode_dialog)
-    )
-    val selectedModeIndex = modeOptions.indexOf(settings.mode).coerceAtLeast(0)
-
-    val statusSummaryText = when {
-        !isModeUsable -> stringResource(R.string.global_settings_offline_speech_summary_unavailable)
-        settings.mode == VoiceInputMode.SYSTEM_DIALOG -> {
-            stringResource(R.string.global_settings_offline_speech_summary_dialog_ready)
-        }
-        resolvedService != null -> {
-            stringResource(
-                R.string.global_settings_offline_speech_summary_inline_ready,
-                resolvedService.displayName,
-                availability.discoveredServices.size
-            )
-        }
-        else -> stringResource(R.string.global_settings_offline_speech_summary_inline_system_default)
-    }
-
-    val badgeBg = if (isModeUsable) colorScheme.primaryContainer else colorScheme.tertiaryContainer
-    val badgeFg = if (isModeUsable) colorScheme.onPrimaryContainer else colorScheme.onTertiaryContainer
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("global_settings_offline_speech_card"),
-        shape = RoundedCornerShape(20.dp),
-        color = colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.72f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // 嚴守 [INV-04]：標題列僅置放圖示與標題，不放右上角副標文字
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = null,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = stringResource(R.string.global_settings_offline_speech_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.45f))
-
-            // 狀態摘要與膠囊標籤
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = statusSummaryText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = badgeBg
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (isModeUsable) {
-                                R.string.global_settings_offline_speech_status_ready
-                            } else {
-                                R.string.global_settings_offline_speech_status_setup
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // 模式切換：原地即時 ⇄ 系統彈窗
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.global_settings_offline_speech_mode_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
-                LiquidTabBar(
-                    labels = modeLabels,
-                    selectedIndex = selectedModeIndex,
-                    onSelect = { idx ->
-                        val target = modeOptions.getOrNull(idx) ?: return@LiquidTabBar
-                        if (target != settings.mode) {
-                            onSelectMode(target)
-                        }
-                    },
-                    equalWidth = true,
-                    scrollable = false,
-                    containerColor = colorScheme.surfaceContainerHighest,
-                    indicatorColor = colorScheme.primaryContainer,
-                    selectedContentColor = colorScheme.onPrimaryContainer,
-                    unselectedContentColor = colorScheme.onSurfaceVariant,
-                    containerPadding = 3.dp,
-                    itemSpacing = 3.dp,
-                    itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                    textStyle = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("global_settings_offline_speech_mode_bar")
-                )
-                Text(
-                    text = stringResource(
-                        if (settings.mode == VoiceInputMode.INLINE) {
-                            R.string.global_settings_offline_speech_mode_inline_hint
-                        } else {
-                            R.string.global_settings_offline_speech_mode_dialog_hint
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
-            }
-
-            // 原地即時模式下的語音辨識引擎選擇清單
-            AnimatedVisibility(
-                visible = settings.mode == VoiceInputMode.INLINE,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    HorizontalDivider(
-                        color = colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.padding(vertical = 2.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.global_settings_offline_speech_engine_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-                    )
-
-                    if (availability.discoveredServices.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.global_settings_offline_speech_engine_none),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
-                        )
-                    } else {
-                        val autoPrimaryName = availability.discoveredServices.first().displayName
-                        SpeechEngineOptionRow(
-                            title = stringResource(R.string.global_settings_offline_speech_engine_auto),
-                            subtitle = stringResource(
-                                R.string.global_settings_offline_speech_engine_auto_desc,
-                                autoPrimaryName
-                            ),
-                            selected = isAutoSelected,
-                            testTag = "global_settings_offline_speech_engine_auto",
-                            onClick = {
-                                if (!isAutoSelected) {
-                                    tactileHaptics.performUiToggle()
-                                    onSelectPreferredService(null)
-                                }
-                            }
-                        )
-
-                        availability.discoveredServices.forEachIndexed { idx, service ->
-                            val isSelected = !isAutoSelected &&
-                                settings.preferredServiceComponent == service.flattenedComponent
-                            SpeechEngineOptionRow(
-                                title = service.displayName,
-                                subtitle = service.packageName,
-                                selected = isSelected,
-                                testTag = "global_settings_offline_speech_engine_$idx",
-                                onClick = {
-                                    if (!isSelected) {
-                                        tactileHaptics.performUiToggle()
-                                        onSelectPreferredService(service.flattenedComponent)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 前往系統語音輸入設定捷徑按鈕
-            TactileButton(
-                onClick = { OfflineSpeechChecker.openVoiceInputSettings(context) },
-                shape = RoundedCornerShape(14.dp),
-                containerColor = colorScheme.secondaryContainer,
-                contentColor = colorScheme.onSecondaryContainer,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("global_settings_offline_speech_open_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.global_settings_offline_speech_open_settings),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SpeechEngineOptionRow(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val containerColor = if (selected) {
-        colorScheme.primaryContainer.copy(alpha = 0.55f)
-    } else {
-        colorScheme.surfaceContainer
-    }
-    val borderColor = if (selected) {
-        colorScheme.primary.copy(alpha = 0.55f)
-    } else {
-        colorScheme.outlineVariant.copy(alpha = 0.4f)
-    }
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .slideOutCancelClickable(
-                shape = RoundedCornerShape(14.dp),
-                role = Role.RadioButton,
-                onClick = onClick
-            )
-            .semantics { this.selected = selected }
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = if (selected) {
-                    Icons.Rounded.CheckCircle
-                } else {
-                    Icons.Rounded.RadioButtonUnchecked
-                },
-                contentDescription = null,
-                tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }

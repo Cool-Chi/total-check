@@ -670,6 +670,7 @@ fun TotalCheckScreen(
 
     val reliabilityStatus = rememberReminderReliabilityStatus()
     val offlineSpeechAvailability = rememberOfflineSpeechAvailability()
+    val offlineSpeechDiagnostics = rememberOfflineSpeechDiagnosticsController(offlineSpeechAvailability)
 
     CompositionLocalProvider(LocalKeyboardFocusVisible provides keyboardFocusController) {
         Box(modifier = modifier.fillMaxSize()) {
@@ -1267,9 +1268,16 @@ fun TotalCheckScreen(
                             appLanguage = appLanguage,
                             offlineSpeechAvailability = offlineSpeechAvailability,
                             voiceInputSettings = voiceInputSettings,
+                            speechSupportByKey = offlineSpeechDiagnostics.supportByKey,
                             isVoiceInputBlocked = editingItemId != null || isModalOpen || isGlobalSettingsOpen,
                             onVoiceMessage = { resId ->
                                 feedbackCoordinator.showMessage(resId)
+                            },
+                            onSpeechDiagnosticError = { err ->
+                                offlineSpeechDiagnostics.recordError(err)
+                            },
+                            onSpeechDiagnosticSuccess = {
+                                offlineSpeechDiagnostics.clearError()
                             },
                             imeInsets = imeInsets,
                             navBarInsets = navBarInsets,
@@ -1462,12 +1470,26 @@ fun TotalCheckScreen(
                     },
                     reliabilityStatus = reliabilityStatus,
                     offlineSpeechAvailability = offlineSpeechAvailability,
+                    offlineSpeechDiagnostics = offlineSpeechDiagnostics,
                     voiceInputSettings = voiceInputSettings,
                     onSelectVoiceInputMode = { mode ->
                         viewModel.setVoiceInputMode(mode)
                     },
                     onSelectVoicePreferredService = { componentFlattened ->
                         viewModel.setVoicePreferredService(componentFlattened)
+                    },
+                    onReprobeOfflineSpeech = {
+                        offlineSpeechDiagnostics.probeAll(offlineSpeechAvailability)
+                    },
+                    onTriggerOfflineSpeechModelDownload = { langTag ->
+                        offlineSpeechDiagnostics.triggerModelDownload(
+                            availability = offlineSpeechAvailability,
+                            settings = voiceInputSettings,
+                            requestedTag = langTag
+                        )
+                    },
+                    onClearOfflineSpeechLastError = {
+                        offlineSpeechDiagnostics.clearError()
                     },
                     globalTagPool = tagPool,
                     onCreateGlobalTag = { name, iconKey ->

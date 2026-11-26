@@ -154,9 +154,13 @@ internal fun GlobalSettingsModalOverlay(
     onSetHapticsIntensity: (HapticIntensity) -> Unit,
     reliabilityStatus: ReminderReliabilityStatus,
     offlineSpeechAvailability: OfflineSpeechAvailability,
+    offlineSpeechDiagnostics: OfflineSpeechDiagnosticsController,
     voiceInputSettings: VoiceInputSettings,
     onSelectVoiceInputMode: (VoiceInputMode) -> Unit,
     onSelectVoicePreferredService: (String?) -> Unit,
+    onReprobeOfflineSpeech: () -> Unit,
+    onTriggerOfflineSpeechModelDownload: (String) -> Unit,
+    onClearOfflineSpeechLastError: () -> Unit,
     globalTagPool: List<TagDefinition>,
     onCreateGlobalTag: (name: String, iconKey: String) -> Unit,
     onUpdateGlobalTag: (originalTag: TagDefinition, newName: String, newIconKey: String) -> Unit = { _, _, _ -> },
@@ -482,12 +486,16 @@ internal fun GlobalSettingsModalOverlay(
                                 status = reliabilityStatus
                             )
 
-                            // 卡片 4：離線語音輸入（常駐顯示狀態、原地即時／系統彈窗切換、引擎指定與系統語音設定捷徑）
+                            // 卡片 4：離線語音輸入（常駐顯示狀態、原地即時／系統彈窗切換、引擎指定、模型診斷／下載與系統語音設定捷徑）
                             OfflineSpeechSettingsCard(
                                 availability = offlineSpeechAvailability,
                                 settings = voiceInputSettings,
+                                diagnostics = offlineSpeechDiagnostics,
                                 onSelectMode = onSelectVoiceInputMode,
-                                onSelectPreferredService = onSelectVoicePreferredService
+                                onSelectPreferredService = onSelectVoicePreferredService,
+                                onReprobeSupport = onReprobeOfflineSpeech,
+                                onTriggerModelDownload = onTriggerOfflineSpeechModelDownload,
+                                onClearLastError = onClearOfflineSpeechLastError
                             )
 
                             // 卡片 4：全域標籤（自資訊卡設定面板遷移至此，沿用固定 6 格非滑動圖示列＋氣泡浮窗）

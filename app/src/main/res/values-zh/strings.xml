@@ -411,6 +411,26 @@
     <string name="global_settings_offline_speech_engine_auto">自動（優先離線引擎）</string>
     <string name="global_settings_offline_speech_engine_auto_desc">目前優先：%1$s</string>
     <string name="global_settings_offline_speech_engine_none">裝置尚未安裝任何可用的系統語音辨識服務</string>
+    <string name="global_settings_offline_speech_summary_missing_models">已偵測到語音引擎，但系統語音模型庫尚未安裝離線語系，請先於下方下載。</string>
+    <string name="global_settings_offline_speech_engine_sub_probing">%1$s · 檢測離線模型中…</string>
+    <string name="global_settings_offline_speech_engine_sub_installed_count">%1$s · 已安裝 %2$d 個離線語系</string>
+    <string name="global_settings_offline_speech_engine_sub_no_models">%1$s · 尚未安裝離線語系</string>
+    <string name="global_settings_offline_speech_diag_installed_label">已安裝系統離線語系</string>
+    <string name="global_settings_offline_speech_diag_probing">正在向系統語音服務查詢離線語系…</string>
+    <string name="global_settings_offline_speech_diag_none_installed">尚未偵測到系統離線模型（Gboard 鍵盤離線包無法與其他 App 共用）</string>
+    <string name="global_settings_offline_speech_diag_api_legacy">需 Android 13 以上系統才支援即時查詢已安裝的離線語系</string>
+    <string name="global_settings_offline_speech_diag_pending">系統下載中：%1$s</string>
+    <string name="cd_offline_speech_reprobe">重新檢測離線語音模型</string>
+    <string name="global_settings_offline_speech_dl_title">下載系統離線語音模型</string>
+    <string name="global_settings_offline_speech_dl_hint">委派系統語音服務下載一次性離線模型（本 App 維持完全離線，完成後斷網即可使用）。</string>
+    <string name="global_settings_offline_speech_dl_zh_tw">繁體中文</string>
+    <string name="global_settings_offline_speech_dl_zh_cn">簡體中文</string>
+    <string name="global_settings_offline_speech_dl_en_us">English</string>
+    <string name="global_settings_offline_speech_dl_progress">正在透過系統服務下載 %1$s（%2$d%%）…</string>
+    <string name="global_settings_offline_speech_dl_scheduled">已排程系統下載 %1$s，請暫時保持網路連線待背景下載完成。</string>
+    <string name="global_settings_offline_speech_dl_completed">已完成下載 %1$s 離線模型，現在可斷網使用！</string>
+    <string name="global_settings_offline_speech_dl_failed">系統下載 %1$s 失敗：%2$s（%3$d）</string>
+    <string name="global_settings_offline_speech_last_error_title">最近一次辨識錯誤</string>
     <string name="global_settings_offline_speech_open_settings">前往系統語音輸入設定</string>
 
     <!-- Skeleton -->

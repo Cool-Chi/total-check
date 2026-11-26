@@ -183,8 +183,11 @@ internal fun QuickInputBarHost(
     appLanguage: AppLanguage,
     offlineSpeechAvailability: OfflineSpeechAvailability,
     voiceInputSettings: VoiceInputSettings,
+    speechSupportByKey: Map<String, EngineSupportSnapshot> = emptyMap(),
     isVoiceInputBlocked: Boolean,
     onVoiceMessage: (Int) -> Unit,
+    onSpeechDiagnosticError: (SpeechDiagnosticError) -> Unit = {},
+    onSpeechDiagnosticSuccess: () -> Unit = {},
     imeInsets: WindowInsets,
     navBarInsets: WindowInsets,
     shouldFreezeImeProvider: () -> Boolean,
@@ -207,8 +210,11 @@ internal fun QuickInputBarHost(
         appLanguage = appLanguage,
         offlineSpeechAvailability = offlineSpeechAvailability,
         voiceInputSettings = voiceInputSettings,
+        speechSupportByKey = speechSupportByKey,
         isVoiceInputBlocked = isVoiceInputBlocked,
         onVoiceMessage = onVoiceMessage,
+        onSpeechDiagnosticError = onSpeechDiagnosticError,
+        onSpeechDiagnosticSuccess = onSpeechDiagnosticSuccess,
         imeInsets = imeInsets,
         navBarInsets = navBarInsets,
         shouldFreezeImeProvider = shouldFreezeImeProvider,
@@ -234,8 +240,11 @@ private fun QuickInputBar(
     appLanguage: AppLanguage,
     offlineSpeechAvailability: OfflineSpeechAvailability,
     voiceInputSettings: VoiceInputSettings,
+    speechSupportByKey: Map<String, EngineSupportSnapshot>,
     isVoiceInputBlocked: Boolean,
     onVoiceMessage: (Int) -> Unit,
+    onSpeechDiagnosticError: (SpeechDiagnosticError) -> Unit,
+    onSpeechDiagnosticSuccess: () -> Unit,
     imeInsets: WindowInsets,
     navBarInsets: WindowInsets,
     shouldFreezeImeProvider: () -> Boolean,
@@ -275,7 +284,10 @@ private fun QuickInputBar(
     val currentAppLanguage by rememberUpdatedState(appLanguage)
     val currentOfflineSpeechAvailability by rememberUpdatedState(offlineSpeechAvailability)
     val currentVoiceInputSettings by rememberUpdatedState(voiceInputSettings)
+    val currentSpeechSupportByKey by rememberUpdatedState(speechSupportByKey)
     val currentIsVoiceInputBlocked by rememberUpdatedState(isVoiceInputBlocked)
+    val currentOnSpeechDiagnosticError by rememberUpdatedState(onSpeechDiagnosticError)
+    val currentOnSpeechDiagnosticSuccess by rememberUpdatedState(onSpeechDiagnosticSuccess)
 
     val speechSession = remember(context) {
         OfflineSpeechSession(
@@ -300,6 +312,12 @@ private fun QuickInputBar(
                     OfflineSpeechError.ENGINE_ERROR -> R.string.snackbar_voice_engine_error
                 }
                 currentOnVoiceMessage(resId)
+            },
+            onDiagnosticError = { err ->
+                currentOnSpeechDiagnosticError(err)
+            },
+            onDiagnosticSuccess = {
+                currentOnSpeechDiagnosticSuccess()
             }
         )
     }
@@ -320,6 +338,7 @@ private fun QuickInputBar(
                 .replace(Regex(""" {2,}"""), " ")
                 .trim()
             if (transcript.isNotEmpty() && currentCanSubmit && !currentIsVoiceInputBlocked) {
+                currentOnSpeechDiagnosticSuccess()
                 currentOnValueChange(transcript)
                 tactileHaptics.performUiToggle()
             } else if (transcript.isEmpty()) {
@@ -349,7 +368,8 @@ private fun QuickInputBar(
                         initialPhase = OfflineSpeechPhase.LISTENING_TAP,
                         appLanguage = currentAppLanguage,
                         availability = currentOfflineSpeechAvailability,
-                        settings = currentVoiceInputSettings
+                        settings = currentVoiceInputSettings,
+                        supportByKey = currentSpeechSupportByKey
                     )
                 ) {
                     tactileHaptics.performUiClick()
@@ -966,15 +986,31 @@ private fun QuickInputBar(
                                         currentKeyboardController?.hide()
                                         focusManager.clearFocus()
                                         tactileHaptics.performUiClick()
+                                        val allInstalled = currentSpeechSupportByKey.values
+                                            .flatMap { it.installedLanguages }
+                                            .distinct()
+                                        val matchedTag = resolveMatchingInstalledLanguage(
+                                            appLanguage = currentAppLanguage,
+                                            installedLanguages = allInstalled
+                                        )
                                         val intent = OfflineSpeechChecker.buildSystemDialogIntent(
                                             context = context,
                                             appLanguage = currentAppLanguage,
-                                            prompt = currentVoiceDialogPrompt
+                                            prompt = currentVoiceDialogPrompt,
+                                            matchedLanguageTag = matchedTag
                                         )
                                         runCatching {
                                             systemSpeechDialogLauncher.launch(intent)
                                         }.onFailure {
                                             tactileHaptics.performErrorShake()
+                                            currentOnSpeechDiagnosticError(
+                                                SpeechDiagnosticError(
+                                                    errorCode = android.speech.SpeechRecognizer.ERROR_CLIENT,
+                                                    errorName = speechErrorCodeName(android.speech.SpeechRecognizer.ERROR_CLIENT),
+                                                    engineLabel = "ACTION_RECOGNIZE_SPEECH",
+                                                    attemptedLanguage = matchedTag
+                                                )
+                                            )
                                             currentOnVoiceMessage(R.string.snackbar_voice_engine_error)
                                         }
                                     },
@@ -989,7 +1025,8 @@ private fun QuickInputBar(
                                             initialPhase = OfflineSpeechPhase.LISTENING_TAP,
                                             appLanguage = currentAppLanguage,
                                             availability = currentOfflineSpeechAvailability,
-                                            settings = currentVoiceInputSettings
+                                            settings = currentVoiceInputSettings,
+                                            supportByKey = currentSpeechSupportByKey
                                         )
                                         if (started) {
                                             tactileHaptics.performUiClick()
