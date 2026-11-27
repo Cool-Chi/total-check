@@ -25,11 +25,13 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -348,9 +350,12 @@ class StackedCardListState {
     internal val rawOverscrollState: MutableFloatState = mutableFloatStateOf(0f)
     internal val visualOverscrollState: MutableFloatState = mutableFloatStateOf(0f)
     internal val editBottomInsetFloorState: MutableFloatState = mutableFloatStateOf(0f)
+    internal val editTopInsetTargetState: MutableFloatState = mutableFloatStateOf(Float.NaN)
     internal val editFocusProgressState: MutableFloatState = mutableFloatStateOf(0f)
     internal val editFocusStartTopYState: MutableFloatState = mutableFloatStateOf(Float.NaN)
     internal val editFocusDesiredTopYState: MutableFloatState = mutableFloatStateOf(Float.NaN)
+    internal val editExitRestTopYState: MutableFloatState = mutableFloatStateOf(Float.NaN)
+    internal val editExitHoldActiveState: MutableState<Boolean> = mutableStateOf(false)
     internal var editFocusKey: Any? = null
     internal var editFocusIsExiting: Boolean = false
     internal var editFocusExitDenom: Float = 1f
@@ -553,9 +558,12 @@ class StackedCardListState {
         editFocusKey = null
         editFocusIsExiting = false
         editFocusExitDenom = 1f
+        editTopInsetTargetState.floatValue = Float.NaN
         editFocusProgressState.floatValue = 0f
         editFocusStartTopYState.floatValue = Float.NaN
         editFocusDesiredTopYState.floatValue = Float.NaN
+        editExitRestTopYState.floatValue = Float.NaN
+        editExitHoldActiveState.value = false
         lastAppliedFocusShiftYPx = 0f
     }
 
@@ -624,6 +632,9 @@ class StackedCardListState {
         if (!isProgrammaticScroll && abs(delta) > 0.5f) {
             userScrolledManuallySinceReset = true
             clearExitAnchorLock()
+            if (editExitHoldActiveState.value) {
+                clearEditFocusVisualState()
+            }
         }
         var remainingDelta = delta
         val currentVisual = visualOverscrollState.floatValue
@@ -982,13 +993,26 @@ class StackedCardListState {
         }
     }
 
+    internal fun computeRestTopY(
+        key: Any,
+        targetTopInsetPx: Float,
+        targetScrollPx: Float
+    ): Float? {
+        val index = currentKeys.indexOf(key)
+        if (index !in currentItemTops.indices) return null
+        return targetTopInsetPx + currentItemTops[index] - targetScrollPx
+    }
+
     internal fun clearEditFocusVisualState() {
         editFocusKey = null
         editFocusIsExiting = false
         editFocusExitDenom = 1f
+        editTopInsetTargetState.floatValue = Float.NaN
         editFocusProgressState.floatValue = 0f
         editFocusStartTopYState.floatValue = Float.NaN
         editFocusDesiredTopYState.floatValue = Float.NaN
+        editExitRestTopYState.floatValue = Float.NaN
+        editExitHoldActiveState.value = false
         lastAppliedFocusShiftYPx = 0f
     }
 
@@ -1469,11 +1493,25 @@ fun <T> BidirectionalStackedCardList(
                 state.currentTopInsetPx = topInsetPx
                 state.currentBottomInsetPx = bottomInsetPx
 
+                val focusProgressRaw = state.editFocusProgressState.floatValue
+                val focusProgressClamped = focusProgressRaw.coerceIn(0f, 1f)
+                val isExitHoldActive = state.editFocusIsExiting && state.editExitHoldActiveState.value
+                val isFocusEffectActive = abs(focusProgressRaw) > 0.0005f ||
+                    focusProgressClamped > 0.0005f ||
+                    isExitHoldActive
+
+                val lockedTopForMaxScroll = state.editTopInsetTargetState.floatValue
+                val effectiveTopForMaxScroll = if (isFocusEffectActive && !lockedTopForMaxScroll.isNaN()) {
+                    lockedTopForMaxScroll
+                } else {
+                    topInsetPx
+                }
                 val effectiveBottomForMaxScroll = maxOf(
                     bottomInsetPx,
                     state.editBottomInsetFloorState.floatValue
                 )
-                val usableHeight = (viewportH - topInsetPx - effectiveBottomForMaxScroll).coerceAtLeast(1f)
+                val usableHeight = (viewportH - effectiveTopForMaxScroll - effectiveBottomForMaxScroll)
+                    .coerceAtLeast(1f)
                 val maxScroll = (totalLinearHeight - usableHeight).coerceAtLeast(0f)
                 if (abs(state.maxScrollState.floatValue - maxScroll) > 0.05f ||
                     (maxScroll == 0f && state.maxScrollState.floatValue != 0f)
@@ -1575,10 +1613,7 @@ fun <T> BidirectionalStackedCardList(
                 val isTopFlags = state.isTopStackBuffer
                 val isBottomFlags = state.isBottomStackBuffer
 
-                val focusProgressRaw = state.editFocusProgressState.floatValue
-                val focusProgressClamped = focusProgressRaw.coerceIn(0f, 1f)
                 val focusKey = state.editFocusKey
-                val isFocusEffectActive = abs(focusProgressRaw) > 0.0005f || focusProgressClamped > 0.0005f
                 val focusBgScale = if (isFocusEffectActive) lerp(1f, 0.92f, focusProgressClamped) else 1f
                 val focusBgAlpha = if (isFocusEffectActive) lerp(1f, 0.25f, focusProgressClamped) else 1f
 
@@ -1598,9 +1633,19 @@ fun <T> BidirectionalStackedCardList(
                                 val idealFocusTopY = startTopY + (desiredTopY - startTopY) * focusProgressRaw
                                 activeFocusShiftY = idealFocusTopY - naturalFocusTopY
                             } else {
-                                val exitRatio = (focusProgressClamped / state.editFocusExitDenom.coerceAtLeast(0.001f))
-                                    .coerceIn(0f, 1f)
-                                activeFocusShiftY = (desiredTopY - naturalFocusTopY) * exitRatio
+                                val exitRatio = if (isExitHoldActive) {
+                                    0f
+                                } else {
+                                    (focusProgressClamped / state.editFocusExitDenom.coerceAtLeast(0.001f))
+                                        .coerceIn(0f, 1f)
+                                }
+                                val restTopY = state.editExitRestTopYState.floatValue
+                                activeFocusShiftY = if (!restTopY.isNaN()) {
+                                    val idealExitTopY = restTopY + (desiredTopY - restTopY) * exitRatio
+                                    idealExitTopY - naturalFocusTopY
+                                } else {
+                                    (desiredTopY - naturalFocusTopY) * exitRatio
+                                }
                             }
                             state.lastAppliedFocusShiftYPx = activeFocusShiftY
                         } else {

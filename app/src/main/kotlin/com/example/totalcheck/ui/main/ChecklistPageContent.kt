@@ -1,5 +1,6 @@
 package com.example.totalcheck.ui.main
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
@@ -13,7 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -49,10 +51,11 @@ import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -166,8 +169,12 @@ internal fun ChecklistPageContent(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val imeInsets = WindowInsets.ime
+    val imeAnimationTargetInsets = WindowInsets.imeAnimationTarget
     val navBarInsets = WindowInsets.navigationBars
-    val isImeVisibleState = rememberUpdatedState(WindowInsets.isImeVisible)
+    val configuration = LocalConfiguration.current
+    val isHardwareKeyboardAttached = configuration.keyboard != Configuration.KEYBOARD_NOKEYS &&
+        configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    val isHardwareKeyboardAttachedState = rememberUpdatedState(isHardwareKeyboardAttached)
     val currentIsActivePageProvider by rememberUpdatedState(isActivePageProvider)
     val currentIsTopInsetFrozenProvider by rememberUpdatedState(isTopInsetFrozenProvider)
     val currentOnCommitActiveInlineEdit by rememberUpdatedState(onCommitActiveInlineEdit)
@@ -282,12 +289,12 @@ internal fun ChecklistPageContent(
         }
     }
 
-    // 進入單項原地編輯時以單一微彈物理彈簧同步驅動：
-    // 1. 扣除頂部覆蓋（若受 [INV-01] 凍結則保留資訊卡高度）與軟鍵盤高度後精準置中，首尾／短清單以整組列表位移補齊；
-    // 2. 其餘非編輯項目同步縮至 0.92f、淡化至 0.25f；
-    // 3. 退出編輯後同步平滑復歸原尺寸、原不透明度與編輯前捲動位置（嚴守 [INV-01] 封存錨點例外）。
+    // 進入單項原地編輯時以「單次目標鎖定＋臨界阻尼無過衝曲線」同步驅動：
+    // 1. 優先於 Android 11+ 以 WindowInsets.imeAnimationTarget 捕捉最終鍵盤高度並一次性鎖定置中目標，
+    //    徹底消除進場中途重校與回退計時造成之「上、下、上」多次移動；
+    // 2. 其餘非編輯項目同步縮至 0.92f、淡化至 0.25f，且編輯期間鎖定位置不受鍵盤高度微變干擾；
+    // 3. 退出編輯時直達資訊卡完全復原後之最終靜止座標並無縫移交自然佈局（嚴守 [INV-01] 封存錨點例外）。
     val editFocusProgressAnim = remember(checklist.id) { Animatable(0f) }
-    val editCenterCalibrateAnim = remember(checklist.id) { Animatable(0f) }
     val preEditScrollOffsetHolder = remember(checklist.id) { FloatValueHolder(-1f) }
     LaunchedEffect(editingItemId, isReducedMotion) {
         val targetEditId = editingItemId
@@ -298,6 +305,7 @@ internal fun ChecklistPageContent(
             val hasAnyFocusState = stackedListState.editFocusKey != null ||
                 exitStartProgress > 0.0005f ||
                 exitStartFloor > 0.5f ||
+                stackedListState.editExitHoldActiveState.value ||
                 savedPreEditScroll >= 0f
             if (!hasAnyFocusState) return@LaunchedEffect
 
@@ -311,15 +319,47 @@ internal fun ChecklistPageContent(
             if (!latchedExitTopY.isNaN()) {
                 stackedListState.editFocusDesiredTopYState.floatValue = latchedExitTopY
             }
+
+            // 計算清單資訊卡完全復原後之最終靜止頂部留白與合法捲動量，避免退場途中遭半收合 maxScroll 截斷或反向拉扯
+            val exitFinalTopInset = progressCardHeightState.floatValue
+            val postExitBottomInset = baseBottomOverlayInsetPxProvider()
+            val postExitUsableH = (
+                stackedListState.viewportHeightState.floatValue -
+                    exitFinalTopInset -
+                    postExitBottomInset
+                ).coerceAtLeast(1f)
+            val postExitMaxScroll = (stackedListState.currentTotalLinearHeight - postExitUsableH)
+                .coerceAtLeast(0f)
+            val targetRestScroll = if (shouldRestoreScroll) {
+                savedPreEditScroll.coerceIn(0f, postExitMaxScroll)
+            } else {
+                stackedListState.scrollOffsetPx.coerceIn(0f, postExitMaxScroll)
+            }
+            val restTopY = if (focusKey != null && !stackedListState.hasActiveExitAnchor()) {
+                stackedListState.computeRestTopY(
+                    key = focusKey,
+                    targetTopInsetPx = exitFinalTopInset,
+                    targetScrollPx = targetRestScroll
+                ) ?: Float.NaN
+            } else {
+                Float.NaN
+            }
+
             stackedListState.editFocusIsExiting = true
+            stackedListState.editExitHoldActiveState.value = false
+            stackedListState.editTopInsetTargetState.floatValue = exitFinalTopInset
+            stackedListState.editExitRestTopYState.floatValue = restTopY
             stackedListState.editFocusExitDenom = exitStartProgress.coerceAtLeast(0.001f)
             val exitStartScroll = stackedListState.scrollOffsetPx
+            if (shouldRestoreScroll && targetRestScroll > stackedListState.maxScrollPx) {
+                withFrameNanos { }
+            }
 
             if (isReducedMotion) {
                 editFocusProgressAnim.snapTo(0f)
                 stackedListState.editBottomInsetFloorState.floatValue = 0f
                 if (shouldRestoreScroll) {
-                    stackedListState.setScrollOffsetDirect(savedPreEditScroll)
+                    stackedListState.setScrollOffsetDirect(targetRestScroll)
                 }
                 stackedListState.clearEditFocusVisualState()
                 preEditScrollOffsetHolder.value = -1f
@@ -329,8 +369,8 @@ internal fun ChecklistPageContent(
                 editFocusProgressAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = spring(
-                        dampingRatio = 0.80f,
-                        stiffness = 380f,
+                        dampingRatio = 1.0f,
+                        stiffness = 340f,
                         visibilityThreshold = 0.0005f
                     )
                 ) {
@@ -342,13 +382,32 @@ internal fun ChecklistPageContent(
                     }
                     if (shouldRestoreScroll) {
                         stackedListState.setScrollOffsetDirect(
-                            lerp(savedPreEditScroll, exitStartScroll, ratio)
+                            lerp(targetRestScroll, exitStartScroll, ratio)
                         )
                     }
                 }
+                stackedListState.editFocusProgressState.floatValue = 0f
                 stackedListState.editBottomInsetFloorState.floatValue = 0f
                 if (shouldRestoreScroll) {
-                    stackedListState.setScrollOffsetDirect(savedPreEditScroll)
+                    stackedListState.setScrollOffsetDirect(targetRestScroll)
+                }
+                // 若復歸曲線早於系統鍵盤收合完成，短暫維持靜止座標補償直到資訊卡完全歸位，確保移交零跳動
+                if (!restTopY.isNaN() && !stackedListState.hasActiveExitAnchor()) {
+                    val remainingTopDelta = abs(exitFinalTopInset - topOverlayInsetPxProvider())
+                    if (remainingTopDelta > 0.5f && !stackedListState.userScrolledManuallySinceReset) {
+                        stackedListState.editExitHoldActiveState.value = true
+                        val holdStartMs = android.os.SystemClock.uptimeMillis()
+                        while (
+                            stackedListState.editExitHoldActiveState.value &&
+                            !stackedListState.userScrolledManuallySinceReset &&
+                            android.os.SystemClock.uptimeMillis() - holdStartMs < 450L
+                        ) {
+                            if (abs(exitFinalTopInset - topOverlayInsetPxProvider()) <= 0.5f) {
+                                break
+                            }
+                            withFrameNanos { }
+                        }
+                    }
                 }
                 stackedListState.clearEditFocusVisualState()
                 preEditScrollOffsetHolder.value = -1f
@@ -356,7 +415,7 @@ internal fun ChecklistPageContent(
                 stackedListState.editBottomInsetFloorState.floatValue = 0f
                 if (shouldRestoreScroll) {
                     stackedListState.animateScrollToOffset(
-                        targetScrollPx = savedPreEditScroll,
+                        targetScrollPx = targetRestScroll,
                         durationMs = 240,
                         animated = true
                     )
@@ -369,40 +428,66 @@ internal fun ChecklistPageContent(
         if (visibleItems.none { it.id == targetEditId }) return@LaunchedEffect
 
         stackedListState.clearExitAnchorLock()
+        stackedListState.editExitHoldActiveState.value = false
         stackedListState.userScrolledManuallySinceReset = false
         if (preEditScrollOffsetHolder.value < 0f) {
             preEditScrollOffsetHolder.value = stackedListState.scrollOffsetPx
         }
-        val startScroll = stackedListState.scrollOffsetPx
 
+        // 先等 1 幀：讓項目卡片以編輯態實際行高完成量測並送出焦點與鍵盤喚起請求
+        withFrameNanos { }
         if (stackedListState.viewportHeightState.floatValue <= 1f ||
             stackedListState.getCurrentVisualTopY(targetEditId) == null
         ) {
             withFrameNanos { }
         }
 
+        // 單次解析並鎖定最終底部高度基準（絕不於進場後二次重校）
+        val softImeThresholdPx = with(density) { 120.dp.toPx() }
+        val navBottomPx = navBarInsets.getBottom(density).toFloat()
+        val immediateTargetIme = imeAnimationTargetInsets.getBottom(density).toFloat()
+        val immediateLiveIme = imeInsets.getBottom(density).toFloat()
+        val lockedTargetBottomInset: Float = when {
+            immediateTargetIme > navBottomPx + softImeThresholdPx -> immediateTargetIme
+            immediateLiveIme > navBottomPx + softImeThresholdPx -> immediateLiveIme
+            isHardwareKeyboardAttachedState.value -> navBottomPx
+            else -> {
+                val awaitedImeTarget = withTimeoutOrNull(110L) {
+                    snapshotFlow {
+                        val targetB = imeAnimationTargetInsets.getBottom(density).toFloat()
+                        val liveB = imeInsets.getBottom(density).toFloat()
+                        val navB = navBarInsets.getBottom(density).toFloat()
+                        when {
+                            targetB > navB + softImeThresholdPx -> targetB
+                            liveB > navB + softImeThresholdPx -> liveB
+                            else -> 0f
+                        }
+                    }.first { it > 0f }
+                }
+                awaitedImeTarget ?: (
+                    navBarInsets.getBottom(density).toFloat() +
+                        observedImeHeightPxProvider().coerceAtLeast(with(density) { 260.dp.toPx() })
+                    )
+            }
+        }
+
+        val startScroll = stackedListState.scrollOffsetPx
         val targetTopInset = if (currentIsTopInsetFrozenProvider()) {
             progressCardHeightState.floatValue
         } else {
             0f
         }
-        val expectedImePx = observedImeHeightPxProvider()
-            .coerceAtLeast(with(density) { 240.dp.toPx() })
-        val initialTargetBottomInset = maxOf(
-            imeInsets.getBottom(density).toFloat(),
-            navBarInsets.getBottom(density).toFloat() + expectedImePx
-        )
-        val initialPlan = stackedListState.computeEditCenteringPlan(
+        val plan = stackedListState.computeEditCenteringPlan(
             key = targetEditId,
             targetTopInsetPx = targetTopInset,
-            targetBottomInsetPx = initialTargetBottomInset
+            targetBottomInsetPx = lockedTargetBottomInset
         ) ?: return@LaunchedEffect
 
         val capturedStartTopY = stackedListState.getCurrentVisualTopY(targetEditId)
-            ?: initialPlan.desiredTopYPx
+            ?: plan.desiredTopYPx
         val startProgress = editFocusProgressAnim.value.coerceIn(0f, 1f)
         val normalizedStartTopY = if (startProgress > 0.001f && startProgress < 0.95f) {
-            (capturedStartTopY - initialPlan.desiredTopYPx * startProgress) / (1f - startProgress)
+            (capturedStartTopY - plan.desiredTopYPx * startProgress) / (1f - startProgress)
         } else {
             capturedStartTopY
         }
@@ -410,115 +495,40 @@ internal fun ChecklistPageContent(
         stackedListState.editFocusKey = targetEditId
         stackedListState.editFocusIsExiting = false
         stackedListState.editFocusExitDenom = 1f
+        stackedListState.editExitRestTopYState.floatValue = Float.NaN
+        stackedListState.editExitHoldActiveState.value = false
+        stackedListState.editTopInsetTargetState.floatValue = targetTopInset
         stackedListState.editFocusStartTopYState.floatValue = normalizedStartTopY
-        stackedListState.editFocusDesiredTopYState.floatValue = initialPlan.desiredTopYPx
-
-        if (initialTargetBottomInset > stackedListState.editBottomInsetFloorState.floatValue) {
-            stackedListState.editBottomInsetFloorState.floatValue = initialTargetBottomInset
-            if (initialPlan.targetScrollPx > stackedListState.maxScrollPx) {
-                withFrameNanos { }
-            }
+        stackedListState.editFocusDesiredTopYState.floatValue = plan.desiredTopYPx
+        stackedListState.editBottomInsetFloorState.floatValue = lockedTargetBottomInset
+        if (plan.targetScrollPx > stackedListState.maxScrollPx) {
+            withFrameNanos { }
         }
 
-        coroutineScope {
-            val enterJob = launch {
-                if (isReducedMotion) {
-                    editFocusProgressAnim.snapTo(1f)
-                    stackedListState.editFocusProgressState.floatValue = 1f
-                    stackedListState.setScrollOffsetDirect(initialPlan.targetScrollPx)
-                } else {
-                    editFocusProgressAnim.snapTo(startProgress)
-                    val enterDenom = (1f - startProgress).coerceAtLeast(0.001f)
-                    editFocusProgressAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.72f,
-                            stiffness = 360f,
-                            visibilityThreshold = 0.0005f
-                        )
-                    ) {
-                        stackedListState.editFocusProgressState.floatValue = value
-                        val scrollT = ((value - startProgress) / enterDenom).coerceIn(0f, 1f)
-                        stackedListState.setScrollOffsetDirect(
-                            lerp(startScroll, initialPlan.targetScrollPx, scrollT)
-                        )
-                    }
-                    stackedListState.editFocusProgressState.floatValue = 1f
-                    stackedListState.setScrollOffsetDirect(initialPlan.targetScrollPx)
-                }
+        if (isReducedMotion) {
+            editFocusProgressAnim.snapTo(1f)
+            stackedListState.editFocusProgressState.floatValue = 1f
+            stackedListState.setScrollOffsetDirect(plan.targetScrollPx)
+        } else {
+            editFocusProgressAnim.snapTo(startProgress)
+            val enterDenom = (1f - startProgress).coerceAtLeast(0.001f)
+            editFocusProgressAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 1.0f,
+                    stiffness = 340f,
+                    visibilityThreshold = 0.0005f
+                )
+            ) {
+                val pClamped = value.coerceIn(0f, 1f)
+                stackedListState.editFocusProgressState.floatValue = pClamped
+                val scrollT = ((pClamped - startProgress) / enterDenom).coerceIn(0f, 1f)
+                stackedListState.setScrollOffsetDirect(
+                    lerp(startScroll, plan.targetScrollPx, scrollT)
+                )
             }
-
-            // 實機 IME 高度動態校準與外接實體鍵盤回退：待軟鍵盤高度穩定（或確認無軟鍵盤）時平滑微調中心基準
-            launch {
-                val recalibrateThresholdPx = with(density) { 6.dp.toPx() }
-                val softImeThresholdPx = with(density) { 24.dp.toPx() }
-                val recalibrateToBottom: suspend (Float) -> Unit = { actualBottomInset ->
-                    val liveTopInset = if (currentIsTopInsetFrozenProvider()) {
-                        progressCardHeightState.floatValue
-                    } else {
-                        0f
-                    }
-                    val updatedPlan = stackedListState.computeEditCenteringPlan(
-                        key = targetEditId,
-                        targetTopInsetPx = liveTopInset,
-                        targetBottomInsetPx = actualBottomInset
-                    )
-                    val currentDesired = stackedListState.editFocusDesiredTopYState.floatValue
-                    if (
-                        updatedPlan != null &&
-                        !currentDesired.isNaN() &&
-                        abs(updatedPlan.desiredTopYPx - currentDesired) > recalibrateThresholdPx
-                    ) {
-                        if (actualBottomInset > stackedListState.editBottomInsetFloorState.floatValue) {
-                            stackedListState.editBottomInsetFloorState.floatValue = actualBottomInset
-                        }
-                        if (isReducedMotion) {
-                            stackedListState.editFocusDesiredTopYState.floatValue = updatedPlan.desiredTopYPx
-                        } else {
-                            editCenterCalibrateAnim.snapTo(currentDesired)
-                            editCenterCalibrateAnim.animateTo(
-                                targetValue = updatedPlan.desiredTopYPx,
-                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                            ) {
-                                stackedListState.editFocusDesiredTopYState.floatValue = value
-                            }
-                        }
-                    }
-                }
-
-                // 檢查外接實體鍵盤（280ms 內無軟鍵盤彈出則改依系統導覽列高度置中）
-                val hwFallbackJob = launch {
-                    delay(280L)
-                    val liveIme = imeInsets.getBottom(density).toFloat()
-                    val liveNav = navBarInsets.getBottom(density).toFloat()
-                    if ((liveIme - liveNav) < softImeThresholdPx && !isImeVisibleState.value) {
-                        enterJob.join()
-                        recalibrateToBottom(liveNav)
-                    }
-                }
-
-                var lastSeenImeBottom = -1f
-                snapshotFlow {
-                    val imeB = imeInsets.getBottom(density).toFloat()
-                    val navB = navBarInsets.getBottom(density).toFloat()
-                    Triple(imeB, (imeB - navB).coerceAtLeast(0f), isImeVisibleState.value)
-                }.collect { (imeBottom, imeExtra, imeVisible) ->
-                    if (imeVisible && imeExtra > softImeThresholdPx) {
-                        hwFallbackJob.cancel()
-                        if (abs(imeBottom - lastSeenImeBottom) > recalibrateThresholdPx) {
-                            lastSeenImeBottom = imeBottom
-                            delay(100L)
-                            if (isImeVisibleState.value) {
-                                val settledIme = imeInsets.getBottom(density).toFloat()
-                                val settledNav = navBarInsets.getBottom(density).toFloat()
-                                if ((settledIme - settledNav) > softImeThresholdPx) {
-                                    recalibrateToBottom(settledIme)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            stackedListState.editFocusProgressState.floatValue = 1f
+            stackedListState.setScrollOffsetDirect(plan.targetScrollPx)
         }
     }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -316,9 +317,11 @@ fun TotalCheckScreen(
     val isHeaderOrCardInputActive = isTabInlineRenameActive || isActiveChecklistSettingsOpen
 
     val imeInsets = WindowInsets.ime
+    val imeAnimationTargetInsets = WindowInsets.imeAnimationTarget
     val navBarInsets = WindowInsets.navigationBars
     val isImeVisible = WindowInsets.isImeVisible
     val isImeVisibleState = rememberUpdatedState(isImeVisible)
+    val isInlineEditingState = rememberUpdatedState(editingItemId != null)
     val isModalPresent = isModalOpen || modalContent != null || isGlobalSettingsOpen || isGlobalSettingsMounted
     val shouldFreezeMainIme = isModalPresent || suppressMainImeUntilClosed || isHeaderOrCardInputActive
     val shouldFreezeMainImeState = rememberUpdatedState(shouldFreezeMainIme)
@@ -396,31 +399,58 @@ fun TotalCheckScreen(
         }
     }
 
-    // 單項原地重命名專屬 IME 監聽：一旦系統返回手勢觸發軟鍵盤退場（isImeVisible 轉為 false 或高度自峰值回落），第 1 幀即刻完成重命名並恢復介面
+    // 單項原地重命名專屬 IME 監聽：
+    // - 優先以 WindowInsets.imeAnimationTarget 歸零於系統返回收鍵盤第 1 幀即刻完成儲存；
+    // - 編輯中途切換鍵盤表情／工具列僅改變高度時（target 仍大於門檻）不誤判退場；
+    // - 從底部快速輸入列直接切入項目編輯時給予 180ms 焦點轉移寬限期，防止短暫閃收誤觸提交。
     LaunchedEffect(editingItemId) {
         val currentEditId = editingItemId ?: return@LaunchedEffect
-        var hasSeenImeOpen = false
-        var peakImeExtraPx = 0f
         val openThresholdPx = with(density) { 40.dp.toPx() }
-        val dropTriggerPx = with(density) { 12.dp.toPx() }
+        val closeThresholdPx = with(density) { 8.dp.toPx() }
+        val focusTransferGraceMs = 180L
+        val enterUptimeMs = android.os.SystemClock.uptimeMillis()
+
+        val initialNavBottom = navBarInsets.getBottom(density).toFloat()
+        val initialImeExtra = (imeInsets.getBottom(density).toFloat() - initialNavBottom).coerceAtLeast(0f)
+        val initialTargetExtra = (imeAnimationTargetInsets.getBottom(density).toFloat() - initialNavBottom)
+            .coerceAtLeast(0f)
+        val imeWasOpenOnEnter = isImeVisibleState.value ||
+            initialImeExtra > openThresholdPx ||
+            initialTargetExtra > openThresholdPx
+
+        var hasSeenImeOpen = imeWasOpenOnEnter
+        var sawNonZeroTarget = initialTargetExtra > openThresholdPx
 
         snapshotFlow {
-            val imeBottom = imeInsets.getBottom(density).toFloat()
             val navBottom = navBarInsets.getBottom(density).toFloat()
-            val imeExtra = (imeBottom - navBottom).coerceAtLeast(0f)
-            imeExtra to isImeVisibleState.value
-        }.collect { (imeExtra, imeVisible) ->
+            val imeExtra = (imeInsets.getBottom(density).toFloat() - navBottom).coerceAtLeast(0f)
+            val targetExtra = (imeAnimationTargetInsets.getBottom(density).toFloat() - navBottom)
+                .coerceAtLeast(0f)
+            Triple(imeExtra, targetExtra, isImeVisibleState.value)
+        }.collect { (imeExtra, targetExtra, imeVisible) ->
             if (isModalPresentState.value) return@collect
-            if (imeExtra > openThresholdPx && imeVisible) {
+            if (targetExtra > openThresholdPx) {
+                sawNonZeroTarget = true
+            }
+            val isOpeningOrOpen = (imeVisible && imeExtra > openThresholdPx) || targetExtra > openThresholdPx
+            if (isOpeningOrOpen) {
                 hasSeenImeOpen = true
-                if (imeExtra > peakImeExtraPx) {
-                    peakImeExtraPx = imeExtra
+            } else if (hasSeenImeOpen) {
+                val elapsedMs = android.os.SystemClock.uptimeMillis() - enterUptimeMs
+                if (imeWasOpenOnEnter && elapsedMs < focusTransferGraceMs) {
+                    return@collect
                 }
-            } else if (hasSeenImeOpen && (!imeVisible || imeExtra < peakImeExtraPx - dropTriggerPx)) {
-                hasSeenImeOpen = false
-                if (editingItemId == currentEditId) {
-                    commitActiveInlineEdit()
-                    focusManager.clearFocus()
+                val isGenuineDismiss = if (sawNonZeroTarget) {
+                    targetExtra <= closeThresholdPx || (!imeVisible && imeExtra <= closeThresholdPx)
+                } else {
+                    !imeVisible
+                }
+                if (isGenuineDismiss) {
+                    hasSeenImeOpen = false
+                    if (editingItemId == currentEditId) {
+                        commitActiveInlineEdit()
+                        focusManager.clearFocus()
+                    }
                 }
             }
         }
@@ -462,7 +492,7 @@ fun TotalCheckScreen(
         }
     }
 
-    // 動態校準實際軟鍵盤高度，確保資訊卡收合／展開速度與軟鍵盤上滑／下滑 1:1 逐幀同步
+    // 動態校準實際軟鍵盤高度：優先於 Android 11+ 以 imeAnimationTarget 首幀即鎖定終點高度，確保資訊卡 1:1 收合精準零跳動
     val defaultImeHeightPx = with(density) { 260.dp.toPx() }
     val minImeCalibrateHeightPx = with(density) { 120.dp.toPx() }
     val minImeSpanPx = with(density) { 140.dp.toPx() }.coerceAtLeast(1f)
@@ -471,12 +501,19 @@ fun TotalCheckScreen(
         var lastStableCandidate = 0f
         var candidateSinceMs = 0L
         snapshotFlow {
-            val imeBottom = imeInsets.getBottom(density).toFloat()
             val navBottom = navBarInsets.getBottom(density).toFloat()
-            val imeExtra = (imeBottom - navBottom).coerceAtLeast(0f)
-            imeExtra to isImeVisibleState.value
-        }.collect { (imeExtra, imeVisible) ->
-            if (imeVisible && imeExtra > minImeCalibrateHeightPx) {
+            val imeExtra = (imeInsets.getBottom(density).toFloat() - navBottom).coerceAtLeast(0f)
+            val targetExtra = (imeAnimationTargetInsets.getBottom(density).toFloat() - navBottom)
+                .coerceAtLeast(0f)
+            Triple(imeExtra, targetExtra, isImeVisibleState.value)
+        }.collect { (imeExtra, targetExtra, imeVisible) ->
+            if (targetExtra > minImeCalibrateHeightPx) {
+                if (abs(observedImeHeightHolder.value - targetExtra) > 2f) {
+                    observedImeHeightHolder.value = targetExtra
+                }
+                lastStableCandidate = targetExtra
+                candidateSinceMs = android.os.SystemClock.uptimeMillis()
+            } else if (imeVisible && imeExtra > minImeCalibrateHeightPx) {
                 if (imeExtra > observedImeHeightHolder.value) {
                     observedImeHeightHolder.value = imeExtra
                     lastStableCandidate = imeExtra
@@ -573,7 +610,8 @@ fun TotalCheckScreen(
         density,
         quickBarBodyHeightHolder,
         quickInputHideAnim,
-        shouldFreezeQuickBarImeState
+        shouldFreezeQuickBarImeState,
+        isInlineEditingState
     ) {
         {
             val navPx = navBarInsets.getBottom(density).toFloat()
@@ -582,8 +620,13 @@ fun TotalCheckScreen(
             } else {
                 imeInsets.getBottom(density).toFloat()
             }
-            val visibleQuickBarPx = quickBarBodyHeightHolder.value * (1f - quickInputHideAnim.value.coerceIn(0f, 1f))
-            maxOf(imePx, navPx) + visibleQuickBarPx
+            if (isInlineEditingState.value) {
+                // 進入單項行內編輯時底部留白絕不先掉回 navPx 再被鍵盤頂起，維持單調不墜落
+                maxOf(imePx, navPx + quickBarBodyHeightHolder.value)
+            } else {
+                val visibleQuickBarPx = quickBarBodyHeightHolder.value * (1f - quickInputHideAnim.value.coerceIn(0f, 1f))
+                maxOf(imePx, navPx) + visibleQuickBarPx
+            }
         }
     }
 

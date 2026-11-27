@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -735,11 +736,16 @@ fun CapsuleCheckItemRow(
                     }
                 }
         ) {
+            var lastEditStateForSize by remember(item.id) { mutableStateOf(isEditing) }
+            val isEditSizeTransition = isEditing || lastEditStateForSize != isEditing
+            SideEffect {
+                lastEditStateForSize = isEditing
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateContentSize(
-                        animationSpec = if (isReducedMotion) {
+                        animationSpec = if (isReducedMotion || isEditSizeTransition) {
                             snap()
                         } else {
                             spring(
