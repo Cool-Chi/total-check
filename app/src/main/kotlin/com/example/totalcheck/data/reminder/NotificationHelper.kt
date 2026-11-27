@@ -17,6 +17,7 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.AppLanguageManager
+import com.example.totalcheck.ui.main.SnoozeOverlayActivity
 
 object NotificationHelper {
 
@@ -25,6 +26,7 @@ object NotificationHelper {
     private const val REQ_CONTENT_BASE = 400_000
     private const val REQ_SNOOZE_ACTION_BASE = 410_000
     private const val REQ_CHECK_ACTION_BASE = 420_000
+    private const val REQ_SNOOZE_OVERLAY_ACTION_BASE = 430_000
 
     fun ensureChannel(context: Context) {
         val appContext = context.applicationContext
@@ -77,7 +79,7 @@ object NotificationHelper {
         val contentIntent = buildOpenChecklistPendingIntent(appContext, reminder, notificationId)
 
         val snoozeIntent = Intent(appContext, ReminderBroadcastReceiver::class.java).apply {
-            action = ReminderBroadcastReceiver.ACTION_SNOOZE_15M
+            action = ReminderBroadcastReceiver.ACTION_SNOOZE_5M
             putExtra(ReminderBroadcastReceiver.EXTRA_REMINDER_ID, reminder.id)
             putExtra(ReminderBroadcastReceiver.EXTRA_CHECKLIST_ID, reminder.checklistId)
             if (reminder.itemId != null) {
@@ -85,6 +87,7 @@ object NotificationHelper {
             }
             putExtra(ReminderBroadcastReceiver.EXTRA_ONLY_IF_UNCHECKED, reminder.onlyIfUnchecked)
             putExtra(ReminderBroadcastReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(ReminderBroadcastReceiver.EXTRA_SNOOZE_MINUTES, 5)
             data = Uri.parse("totalcheck://notif/$notificationId/snooze")
         }
         val snoozePendingIntent = PendingIntent.getBroadcast(
@@ -102,7 +105,7 @@ object NotificationHelper {
             .setContentIntent(contentIntent)
             .addAction(
                 0,
-                localizedContext.getString(R.string.notif_action_snooze_15m),
+                localizedContext.getString(R.string.notif_action_snooze_5m),
                 snoozePendingIntent
             )
 
@@ -141,6 +144,16 @@ object NotificationHelper {
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .addAction(
+                    0,
+                    localizedContext.getString(R.string.notif_action_snooze_custom),
+                    buildSnoozeOverlayPendingIntent(
+                        context = appContext,
+                        reminder = reminder,
+                        notificationId = notificationId,
+                        overlayTitle = checklist.name
+                    )
+                )
 
             if (uncheckedItems.isNotEmpty() || isTestNotification) {
                 val markAllIntent = Intent(appContext, ReminderBroadcastReceiver::class.java).apply {
@@ -176,6 +189,16 @@ object NotificationHelper {
             builder
                 .setContentTitle(title)
                 .setContentText(body)
+                .addAction(
+                    0,
+                    localizedContext.getString(R.string.notif_action_snooze_custom),
+                    buildSnoozeOverlayPendingIntent(
+                        context = appContext,
+                        reminder = reminder,
+                        notificationId = notificationId,
+                        overlayTitle = targetItem.label
+                    )
+                )
 
             if (!targetItem.isChecked || isTestNotification) {
                 val markItemIntent = Intent(appContext, ReminderBroadcastReceiver::class.java).apply {
@@ -245,6 +268,30 @@ object NotificationHelper {
         return PendingIntent.getActivity(
             context,
             REQ_CONTENT_BASE + (notificationId and 0xFFFF),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildSnoozeOverlayPendingIntent(
+        context: Context,
+        reminder: ReminderEntity,
+        notificationId: Int,
+        overlayTitle: String,
+    ): PendingIntent {
+        val intent = Intent(context, SnoozeOverlayActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+            putExtra(SnoozeOverlayActivity.EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(SnoozeOverlayActivity.EXTRA_REMINDER_ID, reminder.id)
+            putExtra(SnoozeOverlayActivity.EXTRA_CHECKLIST_ID, reminder.checklistId)
+            putExtra(SnoozeOverlayActivity.EXTRA_ITEM_ID, reminder.itemId ?: -1L)
+            putExtra(SnoozeOverlayActivity.EXTRA_ONLY_IF_UNCHECKED, reminder.onlyIfUnchecked)
+            putExtra(SnoozeOverlayActivity.EXTRA_TITLE, overlayTitle)
+            data = Uri.parse("totalcheck://notif/$notificationId/snooze_overlay")
+        }
+        return PendingIntent.getActivity(
+            context,
+            REQ_SNOOZE_OVERLAY_ACTION_BASE + (notificationId and 0xFFFF),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

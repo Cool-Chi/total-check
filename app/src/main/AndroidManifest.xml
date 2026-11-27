@@ -37,6 +37,15 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.main.SnoozeOverlayActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.TotalCheck.TranslucentOverlay" />
+
         <receiver
             android:name=".data.widget.TotalCheckWidgetReceiver"
             android:exported="true"

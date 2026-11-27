@@ -161,9 +161,25 @@
     <string name="notif_checklist_body_all_set">目前所有項目皆已備齊！</string>
     <string name="notif_item_title">別忘了帶：%1$s</string>
     <string name="notif_item_body">所屬清單：%1$s</string>
-    <string name="notif_action_snooze_15m">延後 15 分鐘</string>
-    <string name="notif_action_mark_all_checked">✓ 全部標為已備</string>
-    <string name="notif_action_mark_item_checked">✓ 已帶此項</string>
+    <string name="notif_action_snooze_5m">+5 分</string>
+    <string name="notif_action_snooze_custom">調時間</string>
+    <string name="notif_action_mark_all_checked">✓ 全備</string>
+    <string name="notif_action_mark_item_checked">✓ 已備</string>
+
+    <!-- Translucent Snooze Overlay -->
+    <string name="snooze_overlay_default_title">清點提醒</string>
+    <string name="snooze_overlay_minutes_format">+%1$d 分鐘</string>
+    <string name="snooze_overlay_target_time_format">→ %1$s</string>
+    <string name="snooze_overlay_release_to_cancel">放開以取消</string>
+    <string name="snooze_overlay_confirmed_hint">已延後提醒</string>
+    <string name="snooze_overlay_drag_hint">點擊或滑動選擇延後時間 · 垂直滑出可取消</string>
+    <string name="snooze_stop_5m">5分</string>
+    <string name="snooze_stop_15m">15分</string>
+    <string name="snooze_stop_30m">30分</string>
+    <string name="snooze_stop_1h">1時</string>
+    <string name="cd_snooze_overlay_scrim">關閉延後視窗</string>
+    <string name="cd_snooze_slider">延後時間刻度滑桿</string>
+    <string name="a11y_snooze_confirm_minutes">延後 %1$d 分鐘</string>
 
     <!-- Archive & Filter -->
     <string name="cd_archive_item">封存項目</string>

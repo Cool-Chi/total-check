@@ -111,8 +111,12 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                         )
                     }
 
+                    ACTION_SNOOZE_5M,
                     ACTION_SNOOZE_15M -> {
-                        NotificationHelper.cancelNotificationById(appContext, notificationId)
+                        val defaultDelay = if (action == ACTION_SNOOZE_5M) 5 else 15
+                        val delayMinutes = intent
+                            .getIntExtra(EXTRA_SNOOZE_MINUTES, defaultDelay)
+                            .coerceIn(1, 180)
                         val resolvedChecklistId = if (checklistId > 0L) {
                             checklistId
                         } else {
@@ -125,8 +129,9 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                                 checklistId = resolvedChecklistId,
                                 itemId = itemId,
                                 onlyIfUnchecked = onlyIfUnchecked,
-                                delayMinutes = 15
+                                delayMinutes = delayMinutes
                             )
+                            NotificationHelper.cancelNotificationById(appContext, notificationId)
                         }
                     }
 
@@ -162,6 +167,7 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_FIRE_REMINDER = "com.example.totalcheck.reminder.ACTION_FIRE_REMINDER"
         const val ACTION_FIRE_SNOOZE = "com.example.totalcheck.reminder.ACTION_FIRE_SNOOZE"
+        const val ACTION_SNOOZE_5M = "com.example.totalcheck.reminder.ACTION_SNOOZE_5M"
         const val ACTION_SNOOZE_15M = "com.example.totalcheck.reminder.ACTION_SNOOZE_15M"
         const val ACTION_MARK_ALL_CHECKED = "com.example.totalcheck.reminder.ACTION_MARK_ALL_CHECKED"
         const val ACTION_MARK_ITEM_CHECKED = "com.example.totalcheck.reminder.ACTION_MARK_ITEM_CHECKED"
@@ -171,6 +177,7 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
         const val EXTRA_ITEM_ID = "extra_reminder_item_id"
         const val EXTRA_ONLY_IF_UNCHECKED = "extra_reminder_only_if_unchecked"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+        const val EXTRA_SNOOZE_MINUTES = "extra_snooze_minutes"
 
         private const val WAKE_LOCK_TAG = "totalcheck:reminder_wake"
         private const val WAKE_LOCK_TIMEOUT_MS = 10_000L

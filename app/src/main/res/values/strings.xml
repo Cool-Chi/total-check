@@ -161,9 +161,25 @@
     <string name="notif_checklist_body_all_set">All items in this checklist are ready!</string>
     <string name="notif_item_title">Don\'t forget: %1$s</string>
     <string name="notif_item_body">Checklist: %1$s</string>
-    <string name="notif_action_snooze_15m">Snooze 15m</string>
-    <string name="notif_action_mark_all_checked">✓ Mark All Ready</string>
-    <string name="notif_action_mark_item_checked">✓ Mark Ready</string>
+    <string name="notif_action_snooze_5m">+5m</string>
+    <string name="notif_action_snooze_custom">Snooze…</string>
+    <string name="notif_action_mark_all_checked">Done</string>
+    <string name="notif_action_mark_item_checked">Done</string>
+
+    <!-- Translucent Snooze Overlay -->
+    <string name="snooze_overlay_default_title">Reminder</string>
+    <string name="snooze_overlay_minutes_format">+%1$d min</string>
+    <string name="snooze_overlay_target_time_format">→ %1$s</string>
+    <string name="snooze_overlay_release_to_cancel">Release to cancel</string>
+    <string name="snooze_overlay_confirmed_hint">Snoozed</string>
+    <string name="snooze_overlay_drag_hint">Tap or slide to snooze · Pull away to cancel</string>
+    <string name="snooze_stop_5m">5m</string>
+    <string name="snooze_stop_15m">15m</string>
+    <string name="snooze_stop_30m">30m</string>
+    <string name="snooze_stop_1h">1h</string>
+    <string name="cd_snooze_overlay_scrim">Dismiss snooze overlay</string>
+    <string name="cd_snooze_slider">Snooze duration slider</string>
+    <string name="a11y_snooze_confirm_minutes">Snooze for %1$d minutes</string>
 
     <!-- Archive & Filter -->
     <string name="cd_archive_item">Archive item</string>
