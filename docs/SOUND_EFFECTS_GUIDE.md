@@ -10,11 +10,11 @@
   - 定義 `SoundEffectGroup`（3 分組）、`SoundEffectId`（16 種操作語意）、`SoundEffectSpec`（含 `rawResId`、`defaultVolume`、`defaultRate`、`cooldownMs`、`priority` 與內建溫潤清脆 `SynthRecipe`）。
 - **低延遲播放引擎**：`app/src/main/kotlin/com/example/totalcheck/ui/main/TactileSounds.kt`
   - 使用 `SoundPool`（`maxStreams = 6`、`AudioAttributes.USAGE_ASSISTANCE_SONIFICATION` / `CONTENT_TYPE_SONIFICATION`）。
-  - 透過 `ProvideTactileSounds` 掛載於 `MainActivity` 根層，並於 `ProvideTactileHaptics` 橋接至 `TactileHaptics`。
+  - 透過 `ProvideTactileSounds` 掛載於 `MainActivity` 與透明延後浮層 `SnoozeOverlayActivity`（`UI-50`）根層，並於 `ProvideTactileHaptics` 橋接至 `TactileHaptics`。
   - **開關完全解耦**：音效與觸覺回饋各有獨立偏好（`SoundSettings` 與 `HapticSettings`）；關閉觸覺震動不會靜音音效，關閉音效亦不影響震動。
   - **系統靜音／震動自動靜音**：播放前即時檢查 `AudioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL`，處於靜音或震動模式時自動不發聲。
   - **完全跟隨系統音量**：不提供 App 內音量檔位，音量完全依系統設定縮放。
-  - **防抖節流與不氾濫原則**：連續清單捲動（`performListScrollDetent`）、邊界撞擊（`performListBoundaryThud`）與長按蓄力 8 階脈衝（`performHoldChargePulse`）刻意不播放音效；拖曳換位與 3D 時間滾輪刻度僅發極輕微低頻滴答並具毫秒級節流冷卻。
+  - **防抖節流與不氾濫原則**：連續清單捲動（`performListScrollDetent`）、邊界撞擊（`performListBoundaryThud`）與長按蓄力 8 階脈衝（`performHoldChargePulse`）刻意不播放音效；拖曳換位、3D 時間滾輪與通知延後浮層刻度僅發極輕微低頻滴答並具毫秒級節流冷卻。
 
 ---
 
@@ -24,7 +24,7 @@
 | :--- | :--- | :---: | :---: | :--- |
 | `UI_CLICK` | `UI_CLICKS` | `0.42` | `18 ms` | 一般按鈕、圖示鈕、輸入框短按聚焦 |
 | `TAB_SWITCH` | `UI_CLICKS` / `LIST_AND_DRAG` | `0.40` | `30 ms` | 清單頁籤點擊、分頁列切換、清單水平滑頁 |
-| `UI_TOGGLE` | `UI_CLICKS` | `0.46` | `25 ms` | 項目勾選、開關切換、儲存確認、復原操作 |
+| `UI_TOGGLE` | `UI_CLICKS` | `0.46` | `25 ms` | 項目勾選、開關切換、儲存確認、復原操作、**通知延後刻度浮層（`UI-50`）**放手確認排程 |
 | `MODAL_OPEN` | `UI_CLICKS` | `0.34` | `60 ms` | **全域設定面板**與各局部彈窗（**彈窗遮罩宿主**）開啟 |
 | `MODAL_CLOSE` | `UI_CLICKS` | `0.30` | `60 ms` | **全域設定面板**與各局部彈窗關閉（確認新增／刪除後 180ms 內自動避讓） |
 | `DESTRUCTIVE_CONFIRM` | `UI_CLICKS` | `0.48` | `60 ms` | 刪除確認、覆蓋備份二次武裝等警示操作 |
@@ -37,7 +37,7 @@
 | `DRAG_SWAP_TICK` | `LIST_AND_DRAG` | `0.22` | `45 ms` | 拖曳排序換位時的極輕微低頻木質滴答 |
 | `DRAG_DROP` | `LIST_AND_DRAG` | `0.40` | `40 ms` | 放開拖曳落位完成 |
 | `HOLD_CHARGE_COMPLETE` | `HOLD_AND_WHEEL` | `0.46` | `80 ms` | 長按資訊卡蓄力展開、長按刪除環達標、長按轉按住收音 |
-| `WHEEL_TICK` | `HOLD_AND_WHEEL` | `0.18` | `36 ms` | **3D 時間滾輪**每格刻度與自訂色彩色相滑桿刻度 |
+| `WHEEL_TICK` | `HOLD_AND_WHEEL` | `0.18` | `36 ms` | **3D 時間滾輪**每格刻度、自訂色彩色相滑桿刻度、**通知延後刻度浮層（`UI-50`）**8 段刻度滑動與取消安全閥邊界回饋 |
 
 ---
 

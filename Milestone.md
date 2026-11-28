@@ -1,11 +1,11 @@
 # TotalCheck — 版本里程碑紀錄與待辦路線圖 (`Milestone.md`)
 
-> **當前基準版本**：`v0.28.1`（`versionCode = 20`，M0 ～ M11 核心演進與 19 項技術審查已全數結案）
-> **關聯文件**：[系統規格書 (`SPEC.md`)](SPEC.md) ｜ [專案交接地圖 (`HANDOFF.md`)](HANDOFF.md) ｜ [53 項現役 UI 元件表 (`docs/COMPONENTS.md`)](docs/COMPONENTS.md) ｜ [性能與潛在問題審查歸檔 (`docs/AUDIT_TODO.md`)](docs/AUDIT_TODO.md)
+> **當前基準版本**：`v0.33.0`（`versionCode = 29`，M0 ～ M12 核心演進與 19 項技術審查已全數結案）
+> **關聯文件**：[系統規格書 (`SPEC.md`)](SPEC.md) ｜ [專案交接地圖 (`HANDOFF.md`)](HANDOFF.md) ｜ [54 項現役 UI 元件表 (`docs/COMPONENTS.md`)](docs/COMPONENTS.md) ｜ [操作音效系統指南 (`docs/SOUND_EFFECTS_GUIDE.md`)](docs/SOUND_EFFECTS_GUIDE.md) ｜ [性能與潛在問題審查歸檔 (`docs/AUDIT_TODO.md`)](docs/AUDIT_TODO.md)
 
 ---
 
-## 1. 歷代版本演進總表 (`[MILESTONE-TABLE]` — `v0.0.1` ~ `v0.28.1`)
+## 1. 歷代版本演進總表 (`[MILESTONE-TABLE]` — `v0.0.1` ~ `v0.33.0`)
 
 | 版本標籤 | 里程碑階段 | 核心架構與交付重點 |
 | :--- | :--- | :--- |
@@ -27,12 +27,17 @@
 | `v0.24.0` | **M11 - Theme 1：`ui/main/` 結構全面拆分與邊界整理** | 徹底拆解並移除舊版超大檔案 `CapsuleComponents.kt`，細分為 `CapsuleProgressModule.kt`、`CapsuleCheckItemRow.kt`、`CapsuleCheckItemSubComponents.kt`；自 `TotalCheckScreen.kt` 與 `ScopedModalOverlay.kt` 拆出 `ChecklistPageContent.kt`、`TotalCheckSnackbarHost.kt`、`CreateChecklistModalContent.kt`、`ChecklistActionModals.kt`、`TagModalsContent.kt`、`ReminderModalContent.kt`，確立單一職責模組邊界 |
 | `v0.25.0` | **M11 - Theme 2：離線背景通知與精準鬧鐘可靠度加固** | `AndroidManifest.xml` 新增 `WAKE_LOCK`（維持 0 `INTERNET`）與 `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED` 攔截；`ReminderScheduler` 改為 `KIND_REMINDER`／延後採 `setAlarmClock` 免疫 Doze、`KIND_AUTO_RESTORE` 採 `setExactAndAllowWhileIdle`、無權限降級 `setAndAllowWhileIdle`；雙 Receiver 皆採 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 與 12 小時過期補發；新增 `ReminderReliabilityChecker` 與三處健檢介面（`UI-05` 頂欄警示點、`UI-47c` 健檢卡片含 Xiaomi/HyperOS 提示、`UI-42` 行內警示條） |
 | `v0.26.0` | **M11 - Theme 3：App 色彩自訂彈窗（`UI-47d`，完成 `[HOOK-01]`）** | 長按**資訊卡編輯鈕**（`UI-17`）正式開啟 **`UI-47d` 自訂應用程式色彩彈窗**（`ThemeColorPickerModal.kt`）；新增 `ThemeColorDerivation` 雙角色色彩推導引擎（主強調色＋待備色自動推導 WCAG ≥ 4.2 亮暗色盤）、迷你主畫面即時預覽與亮暗切換、8 組預設色票＋二維飽和明度方塊＋色相滑桿＋Hex 輸入／貼上；儲存時自動關閉動態取色、即時同步桌面小工具（`WidgetThemePalette`）並納入 `AppBackupCodec` 全量備份 |
-| `v0.27.0` | **M11 - Theme 4：標籤原地再編輯、自動復原四定點與週期提醒垂直排版** | `UI-21` 與 `UI-47c` 支援點擊既有標籤晶片帶入上方輸入列與圖示列原地編輯名稱／圖示（含同池重名防呆，同步更新全套用項目與小工具）；`UI-44` 自動復原分頁快捷時間改為 **`00:00`／`06:00`／`12:00`／`18:00`** 四定點（清點提醒維持相對加時間）；`UI-27` 週期提醒改為置中雙行垂直排列，略過一次時上行加「略過 · 」前綴並整體淡化 |
-| `v0.28.1` *(現行版本)* | **M11 - Theme 5：觸覺震動混合引擎重構、三檔強度與全互動覆蓋** | 全面重構 `TactileHaptics.kt` 為三檔預建不可變 `TierEffectBank` 混合引擎：強制 `VibrationAttributes.USAGE_TOUCH`（API 33+）／`AudioAttributes.USAGE_ASSISTANCE_SONIFICATION`（API 26–32）並完全獨立於系統觸控震動開關；於 `UI-47c` 新增「**輕柔／標準／紮實**」三檔強度切換與即時試震並納入 JSON 備份；導入優先權搶佔防抖、全完成雙／三連震、`TabSwitch`（頁籤點擊與橫滑換頁）、拖曳落位與全互動元件完整震動覆蓋 |
+| `v0.27.0` | **M11 - Theme 4：標籤原地再編輯、自動復原四定點與週期提醒垂直排版** | `UI-21` 與 `UI-47c` 支援點擊既有標籤晶片帶入上方輸入列與圖示列原地編輯名稱／圖示（含同池重名防呆，同步更新全套用項目與小工具）；`UI-44` 自動復原分頁快捷時間改為 **`00:00`／`06:00`／`12:00`／`18:00`** 四定點（清點提醒維持相對加時間）；`UI-27` 週期提醒改為置中雙行垂直排列 |
+| `v0.28.1` | **M11 - Theme 5：觸覺震動混合引擎初版與全互動覆蓋** | 重構 `TactileHaptics.kt` 獨立觸覺通道、優先權搶佔防抖、全完成連震、`TabSwitch`、拖曳落位與全互動元件震動覆蓋 |
+| `v0.29.0` | **M12 - Part 1：短促段落感觸覺重構與提醒顯示細部優化** | `TactileHaptics.kt` 與 `MainActivity.kt` 改採 `WeakReference<View>` 系統手勢直通通道（`FLAG_IGNORE_VIEW_SETTING`）、優先 API 29+ 主動煞車預定義波形、`48–65ms` 靜音煞停間隔與 `60ms` 搶佔防重疊；`UI-27` 項目提醒時間移除獨立點擊防誤觸、略過文案簡化為緊接「略過」（無空白與相隔符號），並為提醒出現／消失與換行高度加入彈簧展開與 `animateContentSize` 平滑過渡 |
+| `v0.30.0` | **M12 - Part 2：底部純離線語音輸入與 Android 13+ 模型診斷** | 新增 `OfflineSpeechController.kt`、`OfflineSpeechDiagnostics.kt`、`OfflineSpeechSettingsCard.kt` 與 `RECORD_AUDIO` 權限（零 `INTERNET`）；`QuickInputBar` 整合點擊自動停頓／長按放開即停雙互動、RMS 零重組光環與系統語音彈窗模式；支援 `queryIntentServices` 引擎顯式綁定、Android 13+ `checkRecognitionSupport` 離線語系對齊、`triggerModelDownload` 系統委派下載與錯誤碼診斷 |
+| `v0.31.0` | **M12 - Part 3：全面操作音效系統與統一單一觸覺波形組** | 新增 `SoundEffectCatalog.kt`、`TactileSounds.kt` 與 `docs/SOUND_EFFECTS_GUIDE.md`（`[HOOK-06]`），純 Kotlin 44.1 kHz PCM 合成 16 種溫潤清脆音效（零外部檔案），於 `UI-47c` 提供「操作音效」總開關與 3 分組開關、完全跟隨系統音量且於靜音／震動模式自動靜音、納入全量 JSON 備份；同步移除觸覺「輕柔／標準／紮實」三檔強度 UI 與 `HapticIntensity`，統一單一最佳波形組並向下相容舊版備份 |
+| `v0.32.0` | **M12 - Part 4：編輯項目名稱單次鎖定置中與連續性修復** | 重構 `ChecklistPageContent.kt`、`StackedCardScrollLayout.kt`、`CapsuleCheckItemRow.kt` 與 `TotalCheckScreen.kt` 之行內編輯置中管線：優先以 Android 11+ `WindowInsets.imeAnimationTarget` 單次鎖定目標位置（徹底消除「上、下、上」多次移動與 IME 收縮干擾）、首尾項目位移補齊、背景非編輯項縮放淡化（`0.92f` / `0.25f`）、鎖定捲動與點擊空白自動儲存平滑復歸 |
+| `v0.33.0` *(現行版本)* | **M12 - Part 5：通知欄三鍵升級與透明浮層單手刻度延後視窗 (`UI-50`)** | 升級 `NotificationHelper.kt` 與 `ReminderBroadcastReceiver.kt` 通知列為滿編 3 鍵（`+5 分` 背景延後、`調時間` 以 `PendingIntent.getActivity` 直啟浮層、`✓ 已備／全備`）；新增 `SnoozeOverlayActivity.kt`（透明主題 `Theme.TotalCheck.TranslucentOverlay`、隔離任務棧不拉起主程式、不留存多工紀錄），提供底部 8 段非線性等距刻度（`5/10/15/20/30/40/50/60` 分）零重組滑桿、放手即生效與垂直滑出 `>64.dp` 安全取消（不清除未確認原通知） |
 
 ---
 
-## 2. 已結案里程碑關鍵設計決策摘要 (`M8` ～ `M11`)
+## 2. 已結案里程碑關鍵設計決策摘要 (`M8` ～ `M12`)
 
 ### 🔹 M8（`v0.13.0` ~ `v0.16.0`）：原生 Direct RemoteViews 雙桌面小工具
 - **拒絕 Glance 與反射**：全面採用原生 `RemoteViews` + `<ListView>`（API 31+ `RemoteCollectionItems`，API 26–30 `TotalCheckWidgetViewsService`）與多軌靜態／動態色票映射（`WidgetThemePalette`）。
@@ -44,13 +49,17 @@
 
 ### 🔹 M10（`v0.22.0` ~ `v0.23.3`）：雙設定面板架構、高階動效與全面技術審查結案
 - **全域 vs 單清單設定分流**：跨清單設定收斂至**全域設定面板**（`UI-47c`，`top = 62.dp` 露出設定鈕）；單清單設定收斂至**清單資訊卡**長按 8 階漸進蓄力展開之 4 卡片 Center-focus 輪播（`UI-19`）。
-- **19 項審查全數清零**：Stage 1～3 依序完成 `BUG-01..06`（Transaction、`DocumentUriReader`、略過狀態保留、在地化通知、Widget 異動紀錄、單元測試）、`PERF-01..05`（零小工具跳過與防抖、消除 `combine` 副作用、R8 瘦身、消除 N+1、`LazyColumn`）與 `DUP/CLEAN-01..04`（共用標籤編輯器、移除 `UI-47` 死碼與零編譯警告）。
+- **19 項審查全數清零**：Stage 1～3 依序完成 `BUG-01..06`、`PERF-01..05` 與 `DUP/CLEAN-01..04`，歸檔於 `docs/AUDIT_TODO.md`。
 
-### 🔹 M11（`v0.24.0` ~ `v0.28.1`）：模組拆分、通知可靠度加固、色彩自訂與混合觸覺重構
-- **模組拆分與零 God File**：徹底移除 `CapsuleComponents.kt`，並將 `TotalCheckScreen` 與 `ScopedModalOverlay` 按職責拆分為 30 支清晰之 `ui/main/` 模組。
+### 🔹 M11（`v0.24.0` ~ `v0.28.1`）：模組拆分、通知可靠度加固與色彩自訂
+- **模組拆分與零 God File**：徹底移除 `CapsuleComponents.kt`，並將 `TotalCheckScreen` 與 `ScopedModalOverlay` 按單一職責拆分。
 - **純離線背景準時觸達**：以 `setAlarmClock` 保障重要清點提醒免疫 Doze、以 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 防止 Receiver 休眠中斷，並由 `ReminderReliabilityChecker` 與三處介面即時引導授權與省電白名單。
-- **雙角色色彩推導與全端同步**：以 `UI-47d` 落地 `[HOOK-01]`，僅需選定主強調色與待備色即自動推導符合 WCAG ≥ 4.2 的亮暗雙模式色盤，自動關閉動態取色並同步桌面小工具與 JSON 備份。
-- **精準互動與三檔混合觸覺**：補齊標籤原地再編輯、自動復原四定點與週期垂直雙行排版；觸覺引擎強制使用 `USAGE_TOUCH` 通道且不受系統觸控開關阻擋，並以三檔預建波形與優先權搶佔機制提供清脆紮實的全互動回饋。
+- **雙角色色彩推導與全端同步**：以 `UI-47d` 落地 `[HOOK-01]`，選定主強調色與待備色即自動推導符合 WCAG ≥ 4.2 的亮暗雙模式色盤，同步桌面小工具與 JSON 備份。
+
+### 🔹 M12（`v0.29.0` ~ `v0.33.0`）：感官回饋定型、離線語音、編輯置中修復與單手延後浮層
+- **觸覺與操作音效雙引擎解耦**：觸覺引擎改採 View 系統手勢直通＋主動煞車單一最佳波形組（移除無實質差異之三檔強度）；操作音效採純 Kotlin 合成溫潤清脆 16 語意（`[HOOK-06]` 預留 `res/raw` 零侵入替換），兩者獨立開關且同納入全量備份。
+- **純離線語音與跨 OEM 相容**：在嚴守零 `INTERNET` 權限前提下，結合 `RECORD_AUDIO`、顯式 `RecognitionService` 綁定、Android 13+ `checkRecognitionSupport` 語系對齊與 `triggerModelDownload` 系統委派下載，兼顧 HyperOS 與原生 Android 體驗。
+- **零跳動焦點編輯與免開主程式單手延後**：以 `WindowInsets.imeAnimationTarget` 單次鎖定置中徹底消除編輯跳動；通知欄滿編 3 鍵並以透明隔離任務棧 `SnoozeOverlayActivity`（`UI-50`）完成零打斷單手刻度延後閉環。
 
 ---
 
@@ -58,9 +67,10 @@
 
 > **審查清單狀態**：原 M10 全面審查之 19 項待辦（`BUG-01..06`、`PERF-01..05`、`DUP-01..04`、`CLEAN-01..04`）均已結案歸檔於 [docs/AUDIT_TODO.md](docs/AUDIT_TODO.md)。
 
-### 3.1 預留擴充接口狀態（對應 [HANDOFF.md](HANDOFF.md) `[HOOK-01..05]`）
+### 3.1 預留擴充接口狀態（對應 [HANDOFF.md](HANDOFF.md) `[HOOK-01..06]`）
 - [x] **`[HOOK-01]` 自訂應用程式色彩（已實作）**：已對接**資訊卡編輯鈕**（`UI-17`）長按接口 `onLongClickRenameChecklist`，實作為 **`UI-47d` 自訂應用程式色彩彈窗**（雙角色色盤推導、即時迷你預覽、桌面小工具與備份同步）。
 - [ ] **`[HOOK-02]` 項目左滑置底專屬物理過渡動畫**：實作 `ItemMoveToBottomTransition.kt` 之 `DragSwipeBottomTransitionSpec` 專屬滑出與落底物理過渡。
 - [ ] **`[HOOK-03]` 進階分類與優先級篩選**：啟用 `CheckItemEntity` 之 `category`、`priority`、`quantity`、`note` 欄位與 `ChecklistFilterState` 複合篩選列。
 - [ ] **`[HOOK-04]` 清點歷程統計檢視**：基於 `item_status_logs` 呈現清點頻率、耗時趨勢與歷史異動分析報表。
 - [ ] **`[HOOK-05]` 專屬物理動效膠囊日曆**：替換 `CapsuleDatePickerOverlay.kt` 內嵌之 Material 3 `DatePicker` 為自訂物理滾動日曆元件。
+- [ ] **`[HOOK-06]` 操作音效自訂音訊資源替換**：依 [docs/SOUND_EFFECTS_GUIDE.md](docs/SOUND_EFFECTS_GUIDE.md) 填入 `res/raw` 資源 ID 即可覆蓋任一內建合成音色。
