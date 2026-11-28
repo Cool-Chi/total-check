@@ -1,0 +1,23 @@
+{
+  "projectName": "TotalCheck",
+  "appUrl": "https://aistudio.google.com/apps/1611a800-a96c-48d5-9953-cb5d51be8dfb?showAssistant=true&showPreview=true",
+  "cdpUrl": "http://127.0.0.1:9222",
+  "userDataDir": "C:\\edge-aistudio",
+  "aistudioRemote": "aistudio",
+  "aistudioBranch": "main",
+  "defaultCommitMessage": "chore: sync implementation from AI Studio",
+  "syncWhitelist": [
+    "app/src/",
+    "HANDOFF.md",
+    "SPEC.md",
+    "Milestone.md",
+    "docs/"
+  ],
+  "verifyCommand": ".\\gradlew :app:testDebugUnitTest :app:assembleRelease",
+  "artifact": {
+    "sourcePath": "app/build/outputs/apk/release/app-release.apk",
+    "nameTemplate": "TotalCheck-v{version}-{timestamp}.apk",
+    "driveUpload": true,
+    "driveKeepLatest": 3
+  }
+}
