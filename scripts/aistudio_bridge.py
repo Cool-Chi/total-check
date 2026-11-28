@@ -14,10 +14,13 @@ TotalCheck — Microsoft Edge CDP 橋接與 Google AI Studio 極簡代操腳本 
 """
 
 import argparse
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 from playwright.sync_api import Browser, Page, sync_playwright
 
@@ -32,6 +35,15 @@ if hasattr(sys.stderr, "reconfigure"):
 # ============================================================================
 CDP_DEFAULT_ENDPOINT = "http://127.0.0.1:9222"
 TARGET_URL_SUBSTRING = "aistudio.google.com"
+EDGE_EXECUTABLE_CANDIDATES = [
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+]
+EDGE_DEFAULT_USER_DATA_DIR = os.environ.get("AISTUDIO_EDGE_USER_DATA_DIR", r"C:\edge-aistudio")
+DEFAULT_AISTUDIO_APP_URL = os.environ.get(
+    "AISTUDIO_APP_URL",
+    "https://aistudio.google.com/apps/1611a800-a96c-48d5-9953-cb5d51be8dfb?showAssistant=true&showPreview=true",
+)
 
 # 1. 對話輸入框候選 Selectors（排除 Monaco Editor `.inputarea`）
 PROMPT_INPUT_SELECTORS = [
@@ -153,12 +165,168 @@ MAX_WAIT_GENERATION_SEC = 600.0
 EXIT_CODE_MANUAL_PUSH_REQUIRED = 10
 
 
+def _resolve_cdp_port(cdp_url: str) -> int:
+    parsed = urlparse(cdp_url)
+    return parsed.port or 9222
+
+
+def _find_edge_executable() -> Optional[str]:
+    for candidate in EDGE_EXECUTABLE_CANDIDATES:
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def launch_edge_for_cdp(cdp_url: str, user_data_dir: str, app_url: str) -> None:
+    """當 Edge CDP 尚未開啟時，於背景啟動獨立調試設定檔之 Microsoft Edge 並開啟目標 App URL。"""
+    edge_exe = _find_edge_executable()
+    if edge_exe is None:
+        raise FileNotFoundError(
+            "找不到 Microsoft Edge 執行檔，請確認已安裝於預設路徑。"
+        )
+    port = _resolve_cdp_port(cdp_url)
+    Path(user_data_dir).mkdir(parents=True, exist_ok=True)
+    cmd = [
+        edge_exe,
+        f"--remote-debugging-port={port}",
+        f"--user-data-dir={user_data_dir}",
+        app_url,
+    ]
+    print(f"[Bridge] 未偵測到 Edge CDP (port {port})，正在啟動 Microsoft Edge 並開啟 AI Studio...")
+    creationflags = 0
+    if sys.platform == "win32":
+        creationflags = (
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "DETACHED_PROCESS", 0)
+        )
+    subprocess.Popen(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+        creationflags=creationflags,
+    )
+
+
+def connect_or_launch_edge(
+    playwright,
+    cdp_url: str,
+    user_data_dir: str,
+    app_url: str,
+) -> Browser:
+    """優先連線現有 Edge CDP；若未開啟則自動啟動並輪詢等待最多 20 秒。"""
+    try:
+        return playwright.chromium.connect_over_cdp(cdp_url)
+    except Exception:
+        launch_edge_for_cdp(cdp_url, user_data_dir, app_url)
+
+    deadline = time.time() + 20.0
+    last_exc: Optional[Exception] = None
+    while time.time() < deadline:
+        time.sleep(0.8)
+        try:
+            browser = playwright.chromium.connect_over_cdp(cdp_url)
+            print("[Bridge] 已成功連線至新啟動的 Edge CDP 實例。")
+            return browser
+        except Exception as exc:
+            last_exc = exc
+    raise RuntimeError(f"啟動 Edge 後等待 CDP ({cdp_url}) 逾時: {last_exc}")
+
+
 def find_aistudio_page(browser: Browser) -> Optional[Page]:
     """於已連線之 CDP Browser 中尋找 URL 包含 `aistudio.google.com` 的分頁。"""
     for context in browser.contexts:
         for page in context.pages:
             if TARGET_URL_SUBSTRING in (page.url or ""):
                 return page
+    return None
+
+
+def _extract_app_path_key(app_url: str) -> str:
+    path = (urlparse(app_url).path or "").rstrip("/")
+    return path if path else TARGET_URL_SUBSTRING
+
+
+def _is_aistudio_ui_ready(page: Page) -> bool:
+    input_loc, _ = locate_first_visible(page, PROMPT_INPUT_SELECTORS)
+    if input_loc is not None:
+        return True
+    approve_loc, _ = locate_first_visible(page, PLAN_APPROVE_BUTTON_SELECTORS)
+    if approve_loc is not None:
+        return True
+    try:
+        curtain = page.locator("ms-ask-question-curtain, ms-input-curtain")
+        if curtain.count() > 0 and curtain.first.is_visible():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def find_or_open_aistudio_page(browser: Browser, app_url: str) -> Optional[Page]:
+    """
+    優先切換至符合目標 App ID 的現有分頁；若未開啟則於新分頁（或空白分頁）導航至 `app_url`，
+    並等待對話 UI 就緒（最長 30 秒）。若重導至 Google 登入頁則回傳 None 提示登入。
+    """
+    target_key = _extract_app_path_key(app_url)
+    target_page: Optional[Page] = None
+
+    for context in browser.contexts:
+        for page in context.pages:
+            url = page.url or ""
+            if target_key in url:
+                target_page = page
+                break
+        if target_page is not None:
+            break
+
+    if target_page is not None:
+        print(f"[Bridge] 已選中目標 AI Studio App 視窗: {target_page.url}")
+        try:
+            target_page.bring_to_front()
+        except Exception:
+            pass
+    else:
+        blank_page: Optional[Page] = None
+        for context in browser.contexts:
+            for page in context.pages:
+                url = (page.url or "").strip()
+                if url in ("about:blank", "edge://newtab/", ""):
+                    blank_page = page
+                    break
+            if blank_page is not None:
+                break
+
+        if blank_page is not None:
+            target_page = blank_page
+        elif browser.contexts:
+            target_page = browser.contexts[0].new_page()
+        else:
+            target_page = browser.new_context().new_page()
+
+        print(f"[Bridge] 未找到目標 App 分頁，正在開啟: {app_url}")
+        target_page.goto(app_url, wait_until="domcontentloaded", timeout=30000)
+        try:
+            target_page.bring_to_front()
+        except Exception:
+            pass
+
+    deadline = time.time() + 30.0
+    while time.time() < deadline:
+        current_url = target_page.url or ""
+        if "accounts.google.com" in current_url:
+            print(
+                "[錯誤] 目前頁面導向 Google 登入頁，請於開啟的 Microsoft Edge 視窗完成登入後再重試。",
+                file=sys.stderr,
+            )
+            return None
+        if _is_aistudio_ui_ready(target_page):
+            return target_page
+        time.sleep(0.8)
+
+    if TARGET_URL_SUBSTRING in (target_page.url or ""):
+        print("[Bridge] 警告：頁面載入時間較長，將嘗試繼續操作當前分頁。")
+        return target_page
     return None
 
 
@@ -886,6 +1054,18 @@ def main() -> int:
         action="store_true",
         help="點擊同步按鈕後不呼叫 input() 阻塞等待，直接提示並回傳 Exit Code 10（非互動終端機亦自動啟用）",
     )
+    parser.add_argument(
+        "--app-url",
+        type=str,
+        default=DEFAULT_AISTUDIO_APP_URL,
+        help=f"指定目標 AI Studio App URL (預設: {DEFAULT_AISTUDIO_APP_URL})",
+    )
+    parser.add_argument(
+        "--user-data-dir",
+        type=str,
+        default=EDGE_DEFAULT_USER_DATA_DIR,
+        help=f"自動啟動 Edge 時使用的 --user-data-dir (預設: {EDGE_DEFAULT_USER_DATA_DIR})",
+    )
     args = parser.parse_args()
 
     if not args.inspect and not args.prompt_file and not args.sync_only and not args.mode:
@@ -894,19 +1074,23 @@ def main() -> int:
 
     with sync_playwright() as p:
         try:
-            browser = p.chromium.connect_over_cdp(args.cdp_url)
+            browser = connect_or_launch_edge(
+                p,
+                cdp_url=args.cdp_url,
+                user_data_dir=args.user_data_dir,
+                app_url=args.app_url,
+            )
         except Exception as exc:
             print(
-                f"[錯誤] 無法連線至 Edge CDP ({args.cdp_url}): {exc}\n"
-                "請確認已使用 `--remote-debugging-port=9222` 啟動 Microsoft Edge。",
+                f"[錯誤] 無法連線或啟動 Edge CDP ({args.cdp_url}): {exc}",
                 file=sys.stderr,
             )
             return 2
 
-        page = find_aistudio_page(browser)
+        page = find_or_open_aistudio_page(browser, args.app_url)
         if page is None:
             print(
-                f"[錯誤] 於已連線之 Edge 實例中找不到 URL 包含 '{TARGET_URL_SUBSTRING}' 的分頁。",
+                f"[錯誤] 無法定位或載入目標 AI Studio App 視窗 ({args.app_url})。",
                 file=sys.stderr,
             )
             return 3
