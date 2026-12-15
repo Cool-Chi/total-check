@@ -3,6 +3,8 @@ package com.example.totalcheck.data.io
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.IOException
+import java.io.InputStream
 import java.io.InputStreamReader
 
 data class LoadedUriDocument(
@@ -21,6 +23,9 @@ object DocumentUriReader {
         uri: Uri,
         maxBytes: Long = MAX_IMPORT_BYTES
     ): LoadedUriDocument? {
+        val safeMaxBytes = maxBytes.coerceAtLeast(1L)
+        val safeMaxChars = safeMaxBytes.coerceAtMost(MAX_IMPORT_CHARS.toLong()).toInt()
+
         var displayName: String? = null
         var declaredSize: Long = -1L
 
@@ -45,13 +50,14 @@ object DocumentUriReader {
             }
         }
 
-        if (declaredSize > maxBytes) {
+        if (declaredSize > safeMaxBytes) {
             return null
         }
 
         val content = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val reader = InputStreamReader(stream, Charsets.UTF_8)
+            context.contentResolver.openInputStream(uri)?.use { rawStream ->
+                val boundedStream = BoundedCountingInputStream(rawStream, safeMaxBytes)
+                val reader = InputStreamReader(boundedStream, Charsets.UTF_8)
                 val sb = StringBuilder()
                 val buffer = CharArray(8192)
                 var totalChars = 0
@@ -59,7 +65,7 @@ object DocumentUriReader {
                     val read = reader.read(buffer)
                     if (read < 0) break
                     totalChars += read
-                    if (totalChars > MAX_IMPORT_CHARS) {
+                    if (totalChars > safeMaxChars) {
                         return@use null
                     }
                     sb.append(buffer, 0, read)
@@ -79,5 +85,40 @@ object DocumentUriReader {
             titleFallback = baseTitle,
             content = content
         )
+    }
+
+    private class MaxBytesExceededException : IOException("Document exceeds maximum allowed bytes")
+
+    private class BoundedCountingInputStream(
+        private val delegate: InputStream,
+        private val maxBytes: Long,
+    ) : InputStream() {
+        private var bytesRead: Long = 0L
+
+        override fun read(): Int {
+            val value = delegate.read()
+            if (value >= 0) {
+                bytesRead += 1L
+                if (bytesRead > maxBytes) {
+                    throw MaxBytesExceededException()
+                }
+            }
+            return value
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val count = delegate.read(b, off, len)
+            if (count > 0) {
+                bytesRead += count.toLong()
+                if (bytesRead > maxBytes) {
+                    throw MaxBytesExceededException()
+                }
+            }
+            return count
+        }
+
+        override fun close() {
+            delegate.close()
+        }
     }
 }

@@ -48,4 +48,8 @@ object CorePaletteArgb {
     const val LIGHT_ON_SURFACE_VARIANT: Int = 0xFF475569.toInt()
     const val LIGHT_OUTLINE: Int = 0xFF94A3B8.toInt()
     const val LIGHT_OUTLINE_VARIANT: Int = 0xFFE2E8F0.toInt()
+
+    // Error Container Contrast Tokens (Material 3 error90 / error10)
+    const val DARK_ON_ERROR_CONTAINER: Int = 0xFFFFDAD6.toInt()
+    const val LIGHT_ON_ERROR_CONTAINER: Int = 0xFF410E0B.toInt()
 }

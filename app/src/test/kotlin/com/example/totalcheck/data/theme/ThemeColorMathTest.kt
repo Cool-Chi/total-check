@@ -55,7 +55,19 @@ class ThemeColorMathTest {
             assertTrue(abs((color and 0xFF) - (restored and 0xFF)) <= 1)
         }
 
-        // Hue wraparound equivalence
+        // Hue wraparound equivalence and 360f / non-finite boundaries
+        assertEquals(
+            ThemeColorMath.hsvToArgb(0f, 1f, 1f),
+            ThemeColorMath.hsvToArgb(360f, 1f, 1f)
+        )
+        assertEquals(
+            ThemeColorMath.hsvToArgb(0f, 1f, 1f),
+            ThemeColorMath.hsvToArgb(Float.NaN, 1f, 1f)
+        )
+        assertEquals(
+            ThemeColorMath.hsvToArgb(0f, 1f, 1f),
+            ThemeColorMath.hsvToArgb(Float.POSITIVE_INFINITY, 1f, 1f)
+        )
         assertEquals(
             ThemeColorMath.hsvToArgb(330f, 1f, 1f),
             ThemeColorMath.hsvToArgb(-30f, 1f, 1f)
@@ -64,17 +76,32 @@ class ThemeColorMathTest {
             ThemeColorMath.hsvToArgb(60f, 0.8f, 0.9f),
             ThemeColorMath.hsvToArgb(420f, 0.8f, 0.9f)
         )
+
+        // Semi-transparent input alpha is normalized to opaque 0xFF
+        val translucentHsv = ThemeColorMath.argbToHsv(0x3310B981)
+        val opaqueHsv = ThemeColorMath.argbToHsv(0xFF10B981.toInt())
+        assertEquals(opaqueHsv[0], translucentHsv[0], 1e-4f)
+        assertEquals(opaqueHsv[1], translucentHsv[1], 1e-4f)
+        assertEquals(opaqueHsv[2], translucentHsv[2], 1e-4f)
     }
 
     @Test
-    fun deriveAccentPalette_enforcesWcagContrastInDarkAndLightModes() {
-        val extremeAndPresetSeeds = listOf(
-            0xFFFFFF00.toInt(), // Pure yellow (brightest chromatic hue)
-            0xFFCCFFFF.toInt(), // Very pale cyan
-            0xFFFFFFFF.toInt(), // Pure white
+    fun deriveAccentPalette_enforcesStrictWcagContrastAndAchromaticNeutrality() {
+        val achromaticSeeds = listOf(
             0xFF000000.toInt(), // Pure black
+            0xFFFFFFFF.toInt(), // Pure white
+            0xFF808080.toInt(), // Mid gray
+            0xFF767676.toInt(), // Boundary luminance gray
+        )
+        val extremeAndPresetSeeds = achromaticSeeds + listOf(
+            0xFFFFFF00.toInt(), // Pure yellow (brightest chromatic hue)
+            0xFF00FF00.toInt(), // High-saturation pure green
+            0xFFADFF2F.toInt(), // High-saturation yellow-green
+            0xFF00FFFF.toInt(), // Pure cyan
+            0xFFCCFFFF.toInt(), // Very pale cyan
             0xFF0A1040.toInt(), // Deep navy
             0xFF0000FF.toInt(), // Pure blue (lowest luminance chromatic hue)
+            0x33FF5500,         // Translucent orange (tests alpha normalization)
         ) + ThemeColorMath.PRIMARY_PRESETS + ThemeColorMath.TERTIARY_PRESETS
 
         for (seed in extremeAndPresetSeeds) {
@@ -92,7 +119,7 @@ class ThemeColorMathTest {
                 assertEquals(0xFF, (derived.container ushr 24) and 0xFF)
                 assertEquals(0xFF, (derived.onContainer ushr 24) and 0xFF)
 
-                // Accent must satisfy WCAG >= 4.2 against surface reference
+                // Accent must strictly satisfy WCAG >= 4.2 against surface reference
                 val accentContrast = ThemeColorMath.contrastRatio(derived.accent, surfaceRef)
                 assertTrue(
                     "Expected accent contrast >= ${ThemeColorMath.MIN_ACCENT_CONTRAST} " +
@@ -100,13 +127,32 @@ class ThemeColorMathTest {
                     accentContrast >= ThemeColorMath.MIN_ACCENT_CONTRAST
                 )
 
-                // onAccent must provide strong readability on derived accent
+                // onAccent must strictly satisfy WCAG >= 4.2 against derived accent
                 val onAccentContrast = ThemeColorMath.contrastRatio(derived.onAccent, derived.accent)
                 assertTrue(
-                    "Expected onAccent contrast >= 4.0 " +
+                    "Expected onAccent contrast >= ${ThemeColorMath.MIN_ACCENT_CONTRAST} " +
                         "(seed=${ThemeColorMath.formatHex(seed)}, dark=$darkTheme), got $onAccentContrast",
-                    onAccentContrast >= 4.0
+                    onAccentContrast >= ThemeColorMath.MIN_ACCENT_CONTRAST
                 )
+
+                // onContainer must strictly satisfy WCAG >= 4.2 against container
+                val onContainerContrast = ThemeColorMath.contrastRatio(derived.onContainer, derived.container)
+                assertTrue(
+                    "Expected onContainer contrast >= ${ThemeColorMath.MIN_ACCENT_CONTRAST} " +
+                        "(seed=${ThemeColorMath.formatHex(seed)}, dark=$darkTheme), got $onContainerContrast",
+                    onContainerContrast >= ThemeColorMath.MIN_ACCENT_CONTRAST
+                )
+
+                // Achromatic seeds must remain strictly neutral (R == G == B) without artificial red tint
+                if (seed in achromaticSeeds) {
+                    for (token in listOf(derived.accent, derived.onAccent, derived.container, derived.onContainer)) {
+                        val r = (token shr 16) and 0xFF
+                        val g = (token shr 8) and 0xFF
+                        val b = token and 0xFF
+                        assertEquals("Achromatic token drifted from gray (R vs G): ${ThemeColorMath.formatHex(token)}", r, g)
+                        assertEquals("Achromatic token drifted from gray (G vs B): ${ThemeColorMath.formatHex(token)}", g, b)
+                    }
+                }
             }
         }
     }

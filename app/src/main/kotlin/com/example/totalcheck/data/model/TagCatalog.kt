@@ -32,10 +32,13 @@ object TagCatalog {
     )
 
     fun sanitizeTagName(raw: String): String {
-        return raw.replace(",", " ")
+        var cleaned = raw.replace(",", " ")
             .replace("\n", " ")
-            .removePrefix(CHECKLIST_TAG_PREFIX)
             .trim()
+        while (cleaned.startsWith(CHECKLIST_TAG_PREFIX)) {
+            cleaned = cleaned.removePrefix(CHECKLIST_TAG_PREFIX).trim()
+        }
+        return cleaned
     }
 
     fun isChecklistTagToken(token: String): Boolean {

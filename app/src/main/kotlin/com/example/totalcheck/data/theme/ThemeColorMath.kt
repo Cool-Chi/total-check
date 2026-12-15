@@ -28,6 +28,8 @@ object ThemeColorMath {
 
     const val MIN_ACCENT_CONTRAST: Double = 4.2
     private const val OPAQUE_WHITE_ARGB: Int = 0xFFFFFFFF.toInt()
+    private const val OPAQUE_BLACK_ARGB: Int = 0xFF000000.toInt()
+    private const val ACHROMATIC_SATURATION_EPSILON: Float = 0.01f
 
     /** 主強調色精選預設色票（首位為 TotalCheck 原生電光青） */
     val PRIMARY_PRESETS: List<Int> = listOf(
@@ -260,12 +262,13 @@ object ThemeColorMath {
         surfaceRefArgb: Int,
         minTargetContrast: Double = MIN_ACCENT_CONTRAST,
     ): Int {
+        val safeSat = if (saturation < ACHROMATIC_SATURATION_EPSILON) 0f else saturation.coerceIn(0f, 1f)
         val targetLightness = if (darkTheme) {
             seedLightness.coerceIn(0.56f, 0.78f)
         } else {
             seedLightness.coerceIn(0.30f, 0.48f)
         }
-        var candidate = hslToArgb(hue, saturation, targetLightness)
+        var candidate = hslToArgb(hue, safeSat, targetLightness)
         if (contrastRatio(candidate, surfaceRefArgb) >= minTargetContrast) {
             return candidate
         }
@@ -273,32 +276,57 @@ object ThemeColorMath {
         // 若黃色／青色等高感知亮度色相在淺色底仍偏亮，或在深色底偏暗，逐步微調明度至達成安全對比
         var adjustedL = targetLightness
         val step = if (darkTheme) 0.04f else -0.04f
-        repeat(10) {
-            adjustedL = (adjustedL + step).coerceIn(0.18f, 0.88f)
-            candidate = hslToArgb(hue, saturation, adjustedL)
+        repeat(18) {
+            adjustedL = (adjustedL + step).coerceIn(0.06f, 0.94f)
+            candidate = hslToArgb(hue, safeSat, adjustedL)
             if (contrastRatio(candidate, surfaceRefArgb) >= minTargetContrast) {
                 return candidate
             }
         }
-        return candidate
+        val fallback = if (darkTheme) OPAQUE_WHITE_ARGB else OPAQUE_BLACK_ARGB
+        return if (contrastRatio(fallback, surfaceRefArgb) > contrastRatio(candidate, surfaceRefArgb)) {
+            fallback
+        } else {
+            candidate
+        }
     }
 
     fun deriveOnAccent(
         hue: Float,
         saturation: Float,
         accentArgb: Int,
+        minTargetContrast: Double = MIN_ACCENT_CONTRAST,
     ): Int {
-        val onAccentDarkCandidate = hslToArgb(
+        val isAchromatic = saturation < ACHROMATIC_SATURATION_EPSILON
+        val darkSat = if (isAchromatic) 0f else (saturation * 0.75f).coerceIn(0f, 0.78f)
+        val contrastWithWhite = contrastRatio(OPAQUE_WHITE_ARGB, accentArgb)
+        var darkCandidate = hslToArgb(
             hue = hue,
-            saturation = (saturation * 0.75f).coerceIn(0f, 0.78f),
+            saturation = darkSat,
             lightness = 0.11f,
         )
-        val contrastWithDark = contrastRatio(onAccentDarkCandidate, accentArgb)
-        val contrastWithWhite = contrastRatio(OPAQUE_WHITE_ARGB, accentArgb)
+        var contrastWithDark = contrastRatio(darkCandidate, accentArgb)
+
+        if (contrastWithWhite < minTargetContrast && contrastWithDark < minTargetContrast) {
+            val deeperDark = hslToArgb(
+                hue = hue,
+                saturation = darkSat * 0.5f,
+                lightness = 0.04f,
+            )
+            val contrastWithDeeper = contrastRatio(deeperDark, accentArgb)
+            if (contrastWithDeeper >= minTargetContrast) {
+                darkCandidate = deeperDark
+                contrastWithDark = contrastWithDeeper
+            } else {
+                darkCandidate = OPAQUE_BLACK_ARGB
+                contrastWithDark = contrastRatio(OPAQUE_BLACK_ARGB, accentArgb)
+            }
+        }
+
         return if (contrastWithWhite >= contrastWithDark) {
             OPAQUE_WHITE_ARGB
         } else {
-            onAccentDarkCandidate
+            darkCandidate
         }
     }
 
@@ -309,7 +337,9 @@ object ThemeColorMath {
         val opaqueSeed = normalizeOpaqueArgb(seedArgb)
         val hsl = argbToHsl(opaqueSeed)
         val hue = hsl[0]
-        val sat = hsl[1].coerceIn(0f, 1f)
+        val rawSat = hsl[1].coerceIn(0f, 1f)
+        val isAchromatic = rawSat < ACHROMATIC_SATURATION_EPSILON
+        val sat = if (isAchromatic) 0f else rawSat
         val seedLightness = hsl[2].coerceIn(0f, 1f)
 
         val surfaceRef = if (darkTheme) {
@@ -333,25 +363,45 @@ object ThemeColorMath {
         val containerArgb: Int
         val onContainerArgb: Int
         if (darkTheme) {
+            val containerSat = if (isAchromatic) {
+                0f
+            } else {
+                (sat * 0.72f).coerceIn(0.14f, 0.72f).coerceAtMost(sat + 0.08f)
+            }
+            val onContainerSat = if (isAchromatic) {
+                0f
+            } else {
+                (sat * 0.78f).coerceIn(0.12f, 0.86f).coerceAtMost(sat + 0.10f)
+            }
             containerArgb = hslToArgb(
                 hue = hue,
-                saturation = (sat * 0.72f).coerceIn(0.14f, 0.72f).coerceAtMost(sat + 0.08f),
+                saturation = containerSat,
                 lightness = 0.21f,
             )
             onContainerArgb = hslToArgb(
                 hue = hue,
-                saturation = (sat * 0.78f).coerceIn(0.12f, 0.86f).coerceAtMost(sat + 0.10f),
+                saturation = onContainerSat,
                 lightness = 0.91f,
             )
         } else {
+            val containerSat = if (isAchromatic) {
+                0f
+            } else {
+                (sat * 0.85f).coerceIn(0.14f, 0.88f).coerceAtMost(sat + 0.10f)
+            }
+            val onContainerSat = if (isAchromatic) {
+                0f
+            } else {
+                (sat * 0.82f).coerceIn(0.14f, 0.84f).coerceAtMost(sat + 0.10f)
+            }
             containerArgb = hslToArgb(
                 hue = hue,
-                saturation = (sat * 0.85f).coerceIn(0.14f, 0.88f).coerceAtMost(sat + 0.10f),
+                saturation = containerSat,
                 lightness = 0.91f,
             )
             onContainerArgb = hslToArgb(
                 hue = hue,
-                saturation = (sat * 0.82f).coerceIn(0.14f, 0.84f).coerceAtMost(sat + 0.10f),
+                saturation = onContainerSat,
                 lightness = 0.22f,
             )
         }
@@ -365,13 +415,14 @@ object ThemeColorMath {
     }
 
     private fun normalizeHue(hue: Float): Float {
+        if (!hue.isFinite()) return 0f
         val mod = ((hue % 360f) + 360f) % 360f
         return if (mod >= 360f) 0f else mod
     }
 
     private fun linearizeSrgbChannel(channel8Bit: Int): Double {
         val c = channel8Bit / 255.0
-        return if (c < 0.04045) {
+        return if (c <= 0.04045) {
             c / 12.92
         } else {
             ((c + 0.055) / 1.055).pow(2.4)
