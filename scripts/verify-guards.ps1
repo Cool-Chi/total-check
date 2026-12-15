@@ -179,16 +179,7 @@ try {
     # Guard 6: Package 分層隔離守門（基線防新增回歸）
     # ------------------------------------------------------------
     $dataDir = Join-Path $kotlinRoot "com/example/totalcheck/data"
-    $dataUiDebtWhitelist = @(
-        "AppBackupCodec.kt",
-        "ChecklistTransferCodec.kt",
-        "ChecklistDisplayConfig.kt",
-        "UserPreferencesRepository.kt",
-        "NotificationHelper.kt",
-        "ChecklistRepository.kt",
-        "DirectWidgetRenderer.kt",
-        "WidgetThemePalette.kt"
-    )
+    $dataUiDebtWhitelist = @()
     $dataFiles = Get-ChildItem -Path $dataDir -Filter "*.kt" -Recurse -File
     $dataUiNewViolations = New-Object System.Collections.Generic.List[string]
     $dataUiDebtFound = New-Object System.Collections.Generic.HashSet[string]
@@ -205,7 +196,7 @@ try {
     }
 
     $parserDir = Join-Path $dataDir "parser"
-    $parserAndroidWhitelist = @("DocumentUriReader.kt")
+    $parserAndroidWhitelist = @()
     $parserFiles = Get-ChildItem -Path $parserDir -Filter "*.kt" -Recurse -File
     $parserNewViolations = New-Object System.Collections.Generic.List[string]
     $parserDebtFound = New-Object System.Collections.Generic.HashSet[string]
