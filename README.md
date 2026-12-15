@@ -1,7 +1,7 @@
 <a id="top"></a>
 
 <div align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" width="128" alt="TotalCheck Logo" />
+  <img src="docs/images/app-icon-transparent.png" width="128" alt="TotalCheck Logo" />
 
   <h1>TotalCheck（隨身清點板）</h1>
 
