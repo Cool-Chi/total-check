@@ -7,7 +7,7 @@
 | **目前版本** | `v0.33.0`（`versionCode = 29`，Git Tag：`v0.33.0`） |
 | **當前階段** | `refactor/governance-docs`（專案治理與基準文檔體系重構，邁向 `v1.0.0`） |
 | **工具鏈與建置** | AGP `9.0.1`・Kotlin Compose `2.3.20`・KSP `2.3.6`・Compose BOM `2026.03.01`・Room `2.8.5`・DataStore `1.3.0`・JVM 17・`minSdk 26` / `targetSdk 36` / `compileSdk 36`・Release R8 + ShrinkResources 啟用 |
-| **程式碼與驗證快照** | 共 **72 支 `.kt`**（`main` 70、`test` 1、`androidTest` 1）・`testDebugUnitTest` **12 tests, 0 failures**・三語系各 **422 鍵** 100% 對齊・**54 項**現役正式 UI 元件・**7 項**純離線權限（0 `INTERNET`） |
+| **程式碼與驗證快照** | 共 **72 支 `.kt`**（`main` 70、`test` 1、`androidTest` 1）・`testDebugUnitTest` **12 tests, 0 failures**・三語系各 **425 鍵**（`422 <string> + 3 <string-array>`）100% 對齊・**54 項**現役正式 UI 元件・**7 項**純離線權限（0 `INTERNET`） |
 | **最後更新日期** | `2026-12-15` |
 
 ---
@@ -46,7 +46,7 @@
 
 - [x] **治理重構 Phase 1**：本地核實 `v0.33.0` 全部原始碼事實、72 支檔盤點與單元測試實測通過
 - [x] **治理重構 Phase 2**：建立／重構 8 份 SSOT 核心治理文檔（`AGENTS.md`、`PROJECT_STATE.md`、`docs/` 6 份專冊）
-- [ ] **治理重構 Phase 3**：本地 `git mv` 歸檔舊文檔至 `docs/archive/`、建立 `scripts/verify-guards.ps1` 並更新 `scripts/sync_from_aistudio.ps1` 白名單
+- [x] **治理重構 Phase 3**：完成舊文檔歸檔至 `docs/archive/`、建立 8 項靜態守門 `scripts/verify-guards.ps1`、對齊全域 `aistudio-plan-relay`（`.aistudio-relay.json`）與 `.github/workflows/ci.yml`
 - [ ] **架構債清理（`v0.34.0` 候選）**：解除 `data/` 對 `ui/` 的 8 支檔耦合與 `DocumentUriReader` 分層歸位，將靜態豁免降為零或最小集合
 - [ ] **`v1.0.0` 封板準備**：補齊儀器測試（更新 `MainScreenTest.kt` 範本）、評估 `[HOOK-02..06]` 取捨、完成 Release R8 混淆與全流程實機回歸驗證
 
@@ -186,16 +186,16 @@
 | `app/src/test/kotlin/com/example/totalcheck/ui/main/MainScreenViewModelTest.kt` | JVM 單元測試 | 12 項單元測試（0 failures），驗證 `ChecklistTextParser`、`ChecklistTransferCodec`、`AppBackupCodec`、`TagCatalog`、`ChecklistFilterState` 與 `ReminderScheduler` |
 | `app/src/androidTest/kotlin/com/example/totalcheck/ui/main/MainScreenTest.kt` | 儀器測試範本 | 初始 Compose 儀器測試骨架（待 `v1.0.0` 前改寫對齊現行 `TotalCheckScreen`） |
 
-### 3.4 治理文檔與自動化腳本（`docs/` & `scripts/`）
+### 3.4 治理文檔、自動化腳本與 CI（`docs/`、`scripts/` & `.github/`）
 
 - **根目錄與 `docs/` 核心治理體系（8 份）**：`AGENTS.md`、`PROJECT_STATE.md`、`docs/ARCHITECTURE.md`、`docs/DATA_CONTRACTS.md`、`docs/DECISIONS.md`、`docs/DESIGN_SYSTEM.md`、`docs/COMPONENTS.md`、`docs/PLAYBOOKS.md`。
 - **`docs/` 按需參考葉節點（只讀擴充庫）**：`docs/skills/`（18 份 Compose 物理動效 `SKILL.md` + `README.md`）、`docs/advanced-interaction-design/`、`docs/SOUND_EFFECTS_GUIDE.md`。
-- **`scripts/` 工具腳本**：`scripts/aistudio_bridge.py`（Edge CDP 9222 AI Studio 協作橋接）、`scripts/sync_from_aistudio.ps1`（雙遠端無關歷史白名單安全回流）、`scripts/verify-guards.ps1`（Phase 3 建置之靜態守門總檢腳本）。
+- **自動化守門與 CI**：`scripts/verify-guards.ps1`（8 項跨平台靜態守門總檢腳本）、`.github/workflows/ci.yml`（GitHub Actions `ubuntu-latest` CI，自動執行 `verify-guards.ps1` 與 `testDebugUnitTest`）。
 
 ---
 
 ## 4. 下一步行動（Next Actions）
 
-1. **[Phase 3 — 本地治理落盤]** 本地 Antigravity 執行舊治理文檔 `git mv` 歸檔至 `docs/archive/`、建立 `scripts/verify-guards.ps1` 並跑通 `verify-guards.ps1` + `.\gradlew testDebugUnitTest`；同步更新 `scripts/sync_from_aistudio.ps1` 白名單為 `app/src/`、`docs/`、`AGENTS.md`、`PROJECT_STATE.md`。
-2. **[架構債解耦]** 清理 `docs/ARCHITECTURE.md` §2 所列之 `data/` 反向依賴：將純資料模型 `TagCatalog` / `TagDefinition` / `TagScope` 與純色盤演算法 `ThemeColorDerivation`（抽離 Compose `Color` 依賴）下移至 `data/` 或共用領域層；將 `DocumentUriReader` 移出純 Kotlin `data/parser/`（歸入 `data/io/` 或 `ui/main/`）；解耦 `NotificationHelper` 對 `SnoozeOverlayActivity` 之直接型別引用。
-3. **[測試強化與 `v1.0.0` 封板]** 翻新 `MainScreenTest.kt` 儀器測試、補齊 `AppBackupCodec` 舊版相容與 `SnoozeOverlayActivity` 邊界單元測試，並依需求評估 `[HOOK-02]`～`[HOOK-05]` 納入 `v1.0.0` 之範圍。
+1. **[README 實機截圖與 `v1.0.0` 封板]** 補齊 `README.md` 實機畫面截圖（主畫面深／淺色、桌面小工具、通知單手延後浮層 `UI-50`，待使用者擷取放入 `docs/images/` 後嵌入），完成四處版號同步並正式封板 `v1.0.0`（本機簽名建置 APK、GitHub Release 與 Google Drive 分發）。
+2. **[架構債解耦（`v1.1.0`）]** 清理 `docs/ARCHITECTURE.md` §2 所列之 `data/` 反向依賴：將純資料模型 `TagCatalog` / `TagDefinition` / `TagScope` 與純色盤演算法 `ThemeColorDerivation`（抽離 Compose `Color` 依賴）下移至 `data/` 或共用領域層；將 `DocumentUriReader` 移出純 Kotlin `data/parser/`（歸入 `data/io/` 或 `ui/main/`）；解耦 `NotificationHelper` 對 `SnoozeOverlayActivity` 之直接型別引用。
+3. **[測試強化與掛鉤評估（`v1.1.0`）]** 翻新 `MainScreenTest.kt` 儀器測試、補齊 Room 遷移／`AppBackupCodec` 舊版相容／`SnoozeOverlayActivity` 邊界單元測試，並依需求評估 `[HOOK-02]`～`[HOOK-05]` 取捨。
