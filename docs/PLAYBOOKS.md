@@ -64,54 +64,56 @@
 
 ## SOP 4：AI Studio 雙遠端中繼協作 SOP（Opt-in Only）
 
-> 僅在使用者明確啟動 AI Studio 跨平台委派時使用；日常本地開發不自動觸發。開工前先確認 `aistudio/main` 基底已與本地對齊。
+> 僅在使用者明確啟動 AI Studio 跨平台委派時使用；日常本地開發不自動觸發。全面採用全域 `aistudio-plan-relay` Skill（`C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\SKILL.md`）搭配根目錄 `.aistudio-relay.json` 執行，`aistudio` 遠端僅供唯讀拉取，**嚴禁 `git push` 至 `aistudio` 或直接 `git merge`**。
 
-- [ ] **Stage 0 — 啟動 Edge CDP 與校準 Selector（首次或頁面改版時）**：
-  - 以 `--remote-debugging-port=9222` 開啟專屬 Microsoft Edge 並停留在目標 AI Studio App 分頁（`AISTUDIO_EDGE_USER_DATA_DIR` 可依環境設定，不硬編碼個人路徑）。
-  - 執行 Selector 校準確認輸入框、送出鈕、模式選單與 GitHub 同步鈕命中：
+- [ ] **前置準備 — 檢查配置與建立系統暫存目錄**：
+  - 確認根目錄 `.aistudio-relay.json` 已保留 TotalCheck 專屬 `appUrl` 與 `syncWhitelist`（`app/src/`、`docs/`、`AGENTS.md`、`PROJECT_STATE.md`、`README.md`、`CHANGELOG.md`）。
+  - 所有 Prompt 與回覆暫存檔統一放置於 `$env:TEMP\totalcheck-relay\`（不汙染專案工作區）。
+- [ ] **Stage 0 — Edge CDP 9222 連線與健檢（腳本內建自動拉起）**：
+  - 橋接腳本會透過跨行程鎖自動啟動 Edge（`--remote-debugging-port=9222 --user-data-dir="C:\edge-aistudio"`）並定位 `appUrl` 分頁；介面改版時可先執行健檢：
     ```powershell
-    python scripts/aistudio_bridge.py --inspect
+    python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --health-check
     ```
 - [ ] **Stage 1 & 2 — Plan 模式委派與澄清問答（`--mode plan --no-sync`）**：
-  - 將任務需求（引用 `docs/COMPONENTS.md` 正式名稱與 `AGENTS.md` 約束）寫入 `.bridge_tmp/prompt.md`（已列入 `.gitignore`），送出規劃並將完整回覆落地至 `.bridge_tmp/last_reply.md`：
+  - 將需求寫入 `$env:TEMP\totalcheck-relay\prompt.md`（嚴禁 AI Studio 在 Plan 階段改碼），以 Plan 模式送出並擷取回覆至 `$env:TEMP\totalcheck-relay\reply.md`：
     ```powershell
-    python scripts/aistudio_bridge.py --mode plan --no-sync --prompt-file .bridge_tmp/prompt.md --output-file .bridge_tmp/last_reply.md
+    python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --mode plan --no-sync --prompt-file $env:TEMP\totalcheck-relay\prompt.md --output-file $env:TEMP\totalcheck-relay\reply.md
     ```
-  - 彙整 AI Studio 的計畫與問題向使用者確認，必要時將答覆寫入 `.bridge_tmp/reply.md` 再次以 `--mode plan --no-sync` 往返，直到使用者明確核准實作。
-- [ ] **Stage 3 — Default 模式實作與觸發 GitHub Sync（`--mode default --no-wait-push`）**：
-  - 切回 `default` 模式送出核准執行檔，完成後自動點擊 GitHub 同步鈕（回傳 Exit Code `10` 不阻塞終端機）：
+  - 以 `<= 150` 字精簡摘要向使用者確認計畫與問題；多輪答覆同樣以 `--mode plan --no-sync` 往返，直到使用者明確核准實作。
+- [ ] **Stage 3 — Max / Default 模式實作與自動 GitHub Sync**：
+  - 切回目標執行模式送出核准指令檔（嚴禁直接點擊 Plan 卡片 `Proceed`）：
     ```powershell
-    python scripts/aistudio_bridge.py --mode default --no-wait-push --prompt-file .bridge_tmp/exec.md --output-file .bridge_tmp/last_reply.md
+    python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --mode max --no-wait-push --prompt-file $env:TEMP\totalcheck-relay\exec.md --output-file $env:TEMP\totalcheck-relay\reply.md
     ```
-  - 如需單獨重觸發同步按鈕而不重送 Prompt，執行 `python scripts/aistudio_bridge.py --sync-only --no-wait-push`。
-- [ ] **Stage 4 — `aistudio/main` 無關歷史白名單安全回流與本地驗收**：
-  - 確認使用者已於 Edge 完成 Push 且本地工作區乾淨後，執行白名單回流（**嚴禁直接 `git merge`**；目標白名單為 `app/src/`、`docs/`、`AGENTS.md`、`PROJECT_STATE.md`，並硬性封鎖 `keystore.properties`、`local.properties`、`.git/` 與金鑰檔）：
+  - 若回傳 Exit Code `10`（Diff 尚在計算），補跑一次 `--sync-only --no-wait-push` 確認 `currently in sync`。
+- [ ] **Stage 4 — `aistudio/main` 白名單唯讀拉取與本地總驗證**：
+  - 確認工作區乾淨後，呼叫全域 `sync_from_aistudio.ps1` 依 `.aistudio-relay.json` 白名單增量回流：
     ```powershell
-    powershell -ExecutionPolicy Bypass -File scripts/sync_from_aistudio.ps1
+    powershell -ExecutionPolicy Bypass -File C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\sync_from_aistudio.ps1 -Config .aistudio-relay.json -Force
     ```
-  - 僅在該次任務明確核准 Gradle 變更時才加 `-IncludeGradle`；需覆寫本地未提交內容才加 `-Force`。
-  - 檢視 `git status -s` 與 `git diff --stat`，確認無 Web 污染檔或非預期刪除，接著執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`）與實機 `installDebug` 驗收。
+  - 檢視 `git status -s` 與 `git diff --stat`，確認無 `keystore.properties`、`app/build.gradle.kts` 越界改動或 Web 污染檔後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`）與本地驗收。
 
 ---
 
 ## SOP 5：里程碑收尾、打標與 Release APK 分發 SOP
 
-- [ ] **版號與基準文檔同步**：
+- [ ] **四處版號與基準文檔同步**：
   - 更新 `app/build.gradle.kts` 之 `versionCode`（嚴格遞增）與 `versionName`（語意化版號 `X.Y.Z`）。
   - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、72+ 檔案索引異動與 Next Actions）以及該次異動觸及之 `docs/*.md`（`COMPONENTS.md`、`DATA_CONTRACTS.md`、`ARCHITECTURE.md`、`DECISIONS.md`）。
+  - 更新根目錄 `CHANGELOG.md`，將 `[Unreleased]` 條目定版為 `## [X.Y.Z] - YYYY-MM-DD` 繁體中文條列。
 - [ ] **執行收尾總驗證**：
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew testDebugUnitTest
   ```
 - [ ] **分支合併與打標（依 `git-workflow-and-versioning` Skill）**：
-  - 檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔。
+  - 檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，提交時顯式指定路徑（禁止 `git add .`）。
   - 若為 Minor/Major（`feat/vX.Y-<topic>`）或大規模修補重構（`fix/<topic>`、`refactor/<topic>`，`>= 3` commits），以 `git merge --no-ff` 合併回 `main`；小修（1–2 commits）採原子 Conventional Commit 直提 `main`。
-  - 建立 Annotated Tag：`git tag -a vX.Y.Z -m "Release vX.Y.Z: <摘要>"`。
-  - **預設不主動 `git push`**，待使用者明確指示後再推送分支與標籤至 `origin`。
+  - 建立 Annotated Tag：`git tag -a vX.Y.Z -m "Release vX.Y.Z: <concise English summary>"`。
+  - **預設不主動 `git push`**；待使用者明確指示後，依「先推分支、再單獨推 Tag」兩段式推送至 `origin`（嚴禁推送至 `aistudio`）。
 - [ ] **編譯簽章 Release APK（僅本地適用）**：
-  - 確認根目錄未追蹤之 `keystore.properties` 已依 `keystore.properties.example` 設定（如 `storeFile=C:/Users/<USER>/<your-release-key>.jks`，嚴禁提交金鑰或明文密碼）。
+  - 確認根目錄未追蹤之 `keystore.properties` 已依 `keystore.properties.example` 設定（嚴禁提交金鑰或明文密碼）。
   - 執行 `.\gradlew :app:assembleRelease` 產出啟用 R8 與資源壓縮之 `app/build/outputs/apk/release/app-release.apk`。
-- [ ] **Google Drive APK 分發與數量控管（僅本地 Antigravity 適用）**：
-  - 將產出檔更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至 Google Drive 根目錄。
-  - 檢視根目錄所有符合 `TotalCheck-*.apk` 之檔案，**僅保留最新 3 份**，較舊版本移至垃圾桶（Trash）。
+- [ ] **GitHub Release 與 Google Drive APK 分發（僅本地 Antigravity 適用）**：
+  - **GitHub Release（`v1.0.0` 起 Minor / Major 強制）**：凡 `vX.Y.0` 發版時，將簽名 APK 另存為 `TotalCheck-vX.Y.0.apk`，於 `origin` 建立對應 GitHub Release（附帶 `CHANGELOG.md` 該版本繁中摘要並附加 `TotalCheck-vX.Y.0.apk`）。
+  - **Google Drive 分發**：將產出檔更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至 **`Google Drive 根目錄/文件/`**；該目錄中所有符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，較舊版本移至垃圾桶（Trash）。

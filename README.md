@@ -1,30 +1,242 @@
-# TotalCheck（隨身清點板）
+<a id="top"></a>
 
-100% 純離線、單頁極速清點且具備高觸感物理動效的原生 Android 隨身檢查板（`com.example.totalcheck`）。
+<div align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" width="128" alt="TotalCheck Logo" />
 
-## 1. 專案快照
-- **當前版本**：`v0.33.0`（`versionCode = 29`）
-- **純離線權限**：僅宣告 7 項純離線權限（`0 INTERNET`、`0` 雲端帳號或遙測）
-- **核心體驗**：單頁觸感膠囊卡片、原地勾選不沉底、雙層標籤、離線語音快速新增、精準鬧鐘與免開主程式單手刻度延後浮層（`SnoozeOverlayActivity`）、短促段落感觸覺與純離線 16 語意操作音效
-- **技術棧**：Kotlin + Jetpack Compose（Material 3 三軌色彩系統、自訂零重組 `Layout` 與物理彈簧動效）
-- **資料持久化**：Room Database（`version = 5`，無損遷移 `MIGRATION_1_2`～`4_5`）+ Preferences DataStore + 全量 JSON 備份還原
-- **桌面小工具**：原生 `DirectWidgetRenderer`（`RemoteViews`）雙形態桌面小工具（**網格桌面小工具** `2x2+` 與 **計數條桌面小工具** `2x1~4x1`，依 `appWidgetId` 隔離狀態並即時雙向同步）
-- **目標平台**：Android 8.0 ～ Android 17（`minSdk = 26` / `targetSdk = 36` / `compileSdk = 36`，JVM 17）
+  <h1>TotalCheck（隨身清點板）</h1>
 
-## 2. 簽名金鑰設定
-Release 金鑰（`*.jks`）與 `keystore.properties` **不納入版本控制**。本地建置 Release APK 前，請複製 `keystore.properties.example` 為 `keystore.properties` 並填入本機金鑰路徑與密碼。
+  <p>
+    <strong>100% 純離線、單頁極速清點與觸感導向之原生 Android 隨身檢查板</strong><br />
+    <em>100% Offline, Single-Page Native Android Checklist with Tactile Physics &amp; Native Widgets</em>
+  </p>
 
-## 3. 專案文件索引
+  <p>
+    <a href="#zh-tw">繁體中文</a> &nbsp;|&nbsp; <a href="#en">English</a>
+  </p>
 
-| 文件路徑 | 角色定位 | 適用查詢場景 |
-| :--- | :--- | :--- |
-| [AGENTS.md](AGENTS.md) | **專案治理憲法與路由表** | 查閱按需讀取路由、架構鐵律、防回歸紅線與開發工作流 |
-| [PROJECT_STATE.md](PROJECT_STATE.md) | **專案現況、里程碑與檔案索引** | 查閱 `v0.33.0` 現況、M0～M12 里程碑、72 支 `.kt` 索引與預留掛鉤 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | **系統架構與分層邊界** | 查閱單模組 Package 依賴矩陣、UDF 資料流與背景安全邊界 |
-| [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | **資料契約與系統邊界** | 查閱 Room `v5` 綱要、DataStore 鍵值、Broadcast / Intent 與 7 項權限清單 |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | **架構決策紀錄（ADR）** | 查閱核心技術選型背景與已定案決策（`ADR-01`～`ADR-12`） |
-| [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | **設計系統、感官回饋與靜態守門** | 查閱三軌色彩、雙層感官引擎、三語系規範與 `verify-guards.ps1` 規則 |
-| [docs/COMPONENTS.md](docs/COMPONENTS.md) | **54 項現役 UI 元件正式命名表** | 對照 `UI-01`～`UI-50`（扣除已退役 `UI-47`）正式名稱、原始檔與 `testTag` |
-| [docs/PLAYBOOKS.md](docs/PLAYBOOKS.md) | **標準作業程序（SOP）** | 查閱多語系同步、資料庫遷移、Widget 變更、AI Studio 中繼與發版收尾 |
-| [docs/skills/README.md](docs/skills/README.md) | **Compose 物理動效技能庫** | 查閱可跨專案複用之零重組物理動效 `SKILL.md` |
-| [docs/SOUND_EFFECTS_GUIDE.md](docs/SOUND_EFFECTS_GUIDE.md) | **操作音效客製指南** | 查閱 `[HOOK-06]` 16 語意合成音效與 `res/raw` 覆蓋方式 |
+  <p>
+    <img src="https://img.shields.io/badge/Version-v0.33.0-0284C7?style=flat-square" alt="Version v0.33.0" />
+    <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26–36)" />
+    <img src="https://img.shields.io/badge/Kotlin-2.3.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
+    <img src="https://img.shields.io/badge/Jetpack%20Compose-M3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose M3" />
+    <img src="https://img.shields.io/badge/Room-v5-0F766E?style=flat-square" alt="Room v5" />
+    <img src="https://img.shields.io/badge/Network-100%25%20Offline-16A34A?style=flat-square" alt="100% Offline" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square" alt="MIT License" /></a>
+  </p>
+</div>
+
+> [!TIP]
+> **設計亮點**：出門前的物件清點講求一眼看清與單手完成。TotalCheck 採用原地勾選不沉底的 `24.dp` 觸感膠囊卡片、長按外框刪除環與磁吸拖曳排序，並以純離線精準鬧鐘、免開主程式單手刻度延後浮層（`UI-50`）及雙形態原生桌面小工具串起完整清點節奏；全系統僅宣告 7 項離線權限，沒有任何網路連線或帳號綁定。
+
+### 快速目錄 / Quick Navigation
+
+- [繁體中文說明](#zh-tw)
+  - [核心功能（v0.33.0）](#zh-features)
+  - [技術規格與架構細節](#zh-specs)
+  - [系統與裝置相容性](#zh-compat)
+  - [快速開始與開發指令](#zh-quickstart)
+  - [架構與文件索引](#zh-docs)
+  - [不在範圍內的功能](#zh-out-of-scope)
+- [English Documentation](#en)
+  - [Core Features (v0.33.0)](#en-features)
+  - [Technical Specs & Architecture](#en-specs)
+  - [System & Device Compatibility](#en-compat)
+  - [Quick Start & Development Commands](#en-quickstart)
+  - [Architecture & Documentation Index](#en-docs)
+  - [Out of Scope](#en-out-of-scope)
+
+---
+
+<a id="zh-tw"></a>
+## 繁體中文
+
+<a id="zh-features"></a>
+### 核心功能（`v0.33.0`）
+
+- **單頁多清單與原地清點**：頂部頁籤列支援橫向切換、拖曳排序與雙擊改名；項目卡片勾選後留在原位不沉底，方便依固定動線逐一核對，「只看未帶」與標籤篩選可隨時切換視角。
+- **高觸感手勢與防誤觸操作**：長按項目邊框填滿刪除環即可刪除，4 秒內連續刪除會加速；按住右側拖曳手把可上下換位排序，雙清單與全量編輯皆附帶底部提示條復原鍵，避免誤刪。
+- **離線精準鬧鐘與單手延後浮層（`UI-50`）**：支援清單級與單品級「清點提醒」及「定時自動復原」，涵蓋單次、指定日期、週期與略過一次；通知欄直接提供「延後／已帶／關閉」三鍵，點擊延後會開啟透明單手刻度浮層，滑動選定 5～60 分鐘放手即完成排程，不必拉起主畫面。
+- **純離線語音快速新增**：底部輸入列右側按鈕可在「送出」與「語音輸入」間切換，支援短按自動停頓與長按放開即停兩種手勢，搭配即時草稿串流與聲波光環，無須連網即可口述新增項目。
+- **智慧文本與檔案匯入**：新建清單時可直接貼上純文字、Markdown 核取清單、表格、CSV/TSV 或 JSON，或選取本機檔案自動解析為清點項目並即時預覽微調。
+- **雙層標籤與雙設定面板**：區分全域實心標籤與清單專屬空心標籤（每項最多 2 個），可於項目狀態窗翻轉快切或原地再編輯；長按清單資訊卡可展開 4 卡輪播設定區（標籤管理、封存區、匯入匯出、自訂顯示文字），頂部齒輪按鈕則提供語言切換、觸覺與操作音效開關、權限健檢、離線語音管理與全量 JSON 備份還原。
+- **雙形態原生桌面小工具**：提供自適應 1/2/3 欄「網格桌面小工具（`UI-48`）」與單列「計數條桌面小工具（`UI-49`）」，每個小工具實例各自記憶所選清單與篩選狀態，支援桌面直接勾選、兩段式重置與三軌色彩同步。
+- **三軌色彩與雙感官回饋**：可選用系統動態取色、精選亮暗色盤（OLED 深色／高可視暖白）或雙角色自訂配色；短促段落感觸覺與 16 語意純離線操作音效分開控制，音量跟隨系統並於靜音／震動模式自動靜音。
+
+<a id="zh-specs"></a>
+<details>
+<summary><strong>展開檢視技術規格與架構細節（v0.33.0）</strong></summary>
+
+| 領域模組 | 關鍵設計與規格細節 |
+| :--- | :--- |
+| **單頁觸感膠囊與原地勾選** | `24.dp` 高對比膠囊列（`CapsuleCheckItemRow`）、`ORDER BY sortOrder ASC, id DESC` 原位排序不沉底；支援行內編輯 `imeAnimationTarget` 單次鎖定置中與底部快速輸入列（`UI-35`）記憶鍵盤高度零跳動定錨（`UI-37`） |
+| **智慧文本／檔案雙模式解析** | 純 Kotlin `ChecklistTextParser` 支援單行分隔、Markdown、表格、CSV/TSV 與 `totalcheck.checklist.v1` JSON；經 `DocumentUriReader` 強制 `2 MB` 讀取上限防止 OOM |
+| **雙層標籤與自訂堆疊列表** | `StackedCardScrollLayout`（`UI-23`）於自訂 `Layout` Placement 階段完成頂底 3 層立體堆疊壓縮、鄰項波紋與手風琴過捲動；`TagCatalog` 編解碼實心全域／空心清單標籤並支援原地再編輯與跨清單遷移 |
+| **離線鬧鐘、自動復原與延後浮層** | `KIND_REMINDER` 與延後採 `setAlarmClock` 免疫 Doze，`KIND_AUTO_RESTORE` 採 `setExactAndAllowWhileIdle` 靜默重置；背景接收器全程受 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 保護，開機／改時自動補發 12 小時內過期排程；`SnoozeOverlayActivity`（`UI-50`）以隔離任務棧提供 8 段非線性等距刻度滑桿 |
+| **純離線語音快速輸入** | `OfflineSpeechController` 與 `OfflineSpeechDiagnostics` 支援掃描顯式 `RecognitionService` 綁定與多引擎級聯重試、Android 13+ 離線語系模型檢測與 `triggerModelDownload` 系統委派下載、`drawBehind` 零重組 RMS 聲波光環 |
+| **雙形態原生桌面小工具** | 嚴格使用原生 `RemoteViews` XML 直出引擎（`DirectWidgetRenderer`），拒絕 Jetpack Glance；`UI-48` 網格（`2x2+`）與 `UI-49` 計數條（`2x1~4x1`）依 `appWidgetId` 隔離狀態，採零小工具快速跳過、`45ms` 防抖合併與 `260ms` 水波紋延遲 |
+| **三軌色彩與雙感官引擎** | `Theme.kt` 依「Material 3 Dynamic Color > `UI-47d` 自訂雙角色推導（WCAG ≥ 4.2）> Curated 預設」套用並同步小工具與浮層；`TactileHaptics` 採 View 系統手勢直通與單一標準波形組，`TactileSounds` 以純 Kotlin 44.1 kHz PCM WAV 合成 16 語意音效並預載於 `SoundPool`（支援 `[HOOK-06]` `res/raw` 覆蓋） |
+| **持久化與三語系資源** | Room `v5`（4 表、4 支無損遷移，禁用破壞性遷移）+ DataStore（18 靜態鍵＋2 組動態鍵）+ `totalcheck.app_backup.v1` 全量 JSON 備份；`values` / `values-zh` / `values-b+zh+Hant` 各 **422 鍵** 100% 對齊 |
+
+</details>
+
+<a id="zh-compat"></a>
+### 系統與裝置相容性
+
+| 系統版本 / OEM 環境 | 精準鬧鐘與背景排程 | 動態取色（Dynamic Color） | 桌面小工具圓角與著色 | 純離線語音輸入 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Android 13–17 (API 33–37)** | `setAlarmClock` 精準觸發；支援通知權限即時申請與健檢 | 完整支援系統 Monet 取色與三軌切換 | API 31+ 官方 `setColorStateList` 與動態圓角 | 支援 `RecognitionSupport` 離線語系檢測與委派下載模型 |
+| **Android 12 / 12L (API 31–32)** | 支援精準鬧鐘與 `SCHEDULE_EXACT_ALARM` 授權跳轉 | 完整支援系統 Monet 取色與三軌切換 | API 31+ 官方 `setColorStateList` 與動態圓角 | 採 `RecognitionService` 顯式綁定與兩段式降級檢測 |
+| **Android 8.0–11 (API 26–30)** | 支援精準鬧鐘排程與 12 小時過期補發 | 自動切換至自訂雙角色或 Curated 精選色盤 | 自動回退靜態 Drawable 與 `<ListView>` Service Adapter | 支援系統離線引擎或切換系統語音彈窗模式 |
+| **Xiaomi HyperOS / 第三方 OEM 系統** | 權限健檢卡片自動辨識並引導開啟自啟動／無限制省電 | 依底層 Android API 版本自動對應 | 完整保留小工具雙向同步與兩段式重置防誤觸 | 內建多引擎顯式綁定級聯重試，相容系統自帶語音服務 |
+
+<a id="zh-quickstart"></a>
+### 快速開始與開發指令
+
+1. **取得專案原始碼**
+   ```powershell
+   git clone https://github.com/Cool-Chi/total-check.git
+   cd total-check
+   ```
+2. **設定 Release 簽名金鑰（僅建置 Release APK 時需要）**
+   ```powershell
+   Copy-Item keystore.properties.example keystore.properties
+   # 編輯 keystore.properties，填入本機 *.jks 路徑、密碼與 keyAlias（此檔已列入 .gitignore，嚴禁提交）
+   ```
+3. **執行靜態守門與單元測試（每次修改必跑）**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+   .\gradlew testDebugUnitTest
+   ```
+4. **安裝 Debug 版本至連接裝置**
+   ```powershell
+   .\gradlew :app:installDebug
+   ```
+5. **建置啟用 R8 與資源壓縮之 Release APK**
+   ```powershell
+   .\gradlew :app:assembleRelease
+   # 產出路徑：app/build/outputs/apk/release/app-release.apk
+   ```
+
+<a id="zh-docs"></a>
+### 架構與文件索引
+
+| 文件 | 說明 |
+| :--- | :--- |
+| [AGENTS.md](AGENTS.md) | 專案治理憲法、按需讀取路由表、架構鐵律與雙遠端發版規範 |
+| [PROJECT_STATE.md](PROJECT_STATE.md) | `v0.33.0` 現況快照、M0～M12 里程碑、72 支 `.kt` 索引與 `[HOOK-01..06]` 掛鉤狀態 |
+| [CHANGELOG.md](CHANGELOG.md) | 繁體中文版本更新歷史與 Keep a Changelog 發版紀錄 |
+| [LICENSE](LICENSE) | 本專案採用之 MIT 開放原始碼授權條款 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 單模組 Package 分層隔離矩陣、UDF 資料流與背景執行安全邊界 |
+| [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | Room `v5` 綱要、DataStore 鍵表、備份 JSON 格式與權限／IPC 註冊表 |
+| [docs/COMPONENTS.md](docs/COMPONENTS.md) | 54 項現役 UI 元件正式命名、`testTag` 與程式碼定位總表 |
+| [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | 三軌色彩系統、零重組物理動效、感官回饋與靜態守門規則 |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | 核心架構決策紀錄（ADR）與防回歸不變量 |
+| [docs/PLAYBOOKS.md](docs/PLAYBOOKS.md) | UI、資料庫、桌面小工具、AI Studio 中繼與發版收尾標準作業劇本 |
+| [docs/SOUND_EFFECTS_GUIDE.md](docs/SOUND_EFFECTS_GUIDE.md) | 16 語意純離線操作音效設計與 `[HOOK-06]` `res/raw` 客製替換指南 |
+
+<a id="zh-out-of-scope"></a>
+### 不在範圍內的功能（Out of Scope）
+
+- **雲端帳號與網路同步**：全機純離線運作，不宣告 `INTERNET` 權限，不提供帳號登入或雲端同步服務。
+- **使用行為遙測**：不嵌入任何分析、追蹤或錯誤回報 SDK。
+- **Jetpack Glance 桌面小工具**：桌面小工具堅持採用原生 `RemoteViews` XML 直出引擎，確保跨版本視覺、動畫與狀態同步可控性。
+
+<p align="right"><a href="#top">↑ 回到頂部</a></p>
+
+---
+
+<a id="en"></a>
+## English
+
+<a id="en-features"></a>
+### Core Features (`v0.33.0`)
+
+- **Single-Page Multi-Checklist & In-Place Checking**: Switch checklists via the scrollable top tab bar with drag-to-reorder and double-tap inline renaming. Checked items stay in place instead of sinking to the bottom, preserving spatial memory, while "Unchecked Only" and tag filters let you focus in one tap.
+- **Tactile Gestures & Mistake-Proof Controls**: Long-press any item card to fill the clockwise perimeter delete ring (consecutive deletes within 4 seconds accelerate); drag the right handle to reorder with magnetic feedback, and recover accidental deletes, resets, archives, or migrations via the snackbar undo action.
+- **Offline Exact Alarms & One-Handed Snooze Overlay (`UI-50`)**: Configure list-level or item-level reminders and scheduled auto-restore (once, specific date, recurring weekdays, or skip-next). Notifications offer three direct actions ("Snooze / Adjust", "Done", "Dismiss"), and tapping snooze launches a transparent, isolated-task scale overlay (5–60 minutes) without opening the main app.
+- **100% Offline Voice Input**: The quick input bar button morphs between Send and Voice Input, supporting tap-to-auto-pause or press-and-hold-to-stop with real-time streaming drafts and a zero-recomposition RMS audio halo.
+- **Smart Text & File Import**: Paste plain lists, Markdown checklists/tables, CSV/TSV, or JSON—or pick a local text file—to preview and edit parsed items before creating a checklist.
+- **Two-Tier Tags & Dual Settings Panels**: Organize items with solid global tags and hollow per-list tags (up to 2 per item), flip the item status pill in 3D for quick toggling, long-press the checklist info card for a 4-card carousel settings panel (tags, archive, import/export, custom display wording), or open global settings for language switching, decoupled haptics & sound effects, reliability diagnostics, offline speech management, and full JSON backup/restore.
+- **Dual Native Home Screen Widgets**: Choose between an adaptive 1/2/3-column Checklist Grid Widget (`UI-48`) and a compact Counter Bar Widget (`UI-49`). Each widget instance isolates its own checklist selection and filter state, supporting direct check-off, two-step reset, and custom theme synchronization.
+- **Three-Track Color Engine & Decoupled Sensory Feedback**: Switch between Android 12+ Dynamic Color, curated OLED Dark / Warm Daylight palettes, or dual-role custom theme colors (`UI-47d`). Short, crisp tactile haptics and 16 offline synthesized sound effects are independently configurable and automatically respect system silent/vibrate modes.
+
+<a id="en-specs"></a>
+<details>
+<summary><strong>Expand Technical Specifications & Architecture Details (v0.33.0)</strong></summary>
+
+| Subsystem | Design & Specification Highlights |
+| :--- | :--- |
+| **In-Place Capsule List & IME Anchoring** | `24.dp` tactile capsules (`CapsuleCheckItemRow`) ordered strictly by `ORDER BY sortOrder ASC, id DESC`; inline editing locks centering once via `imeAnimationTarget`, and `ScopedModalHost` (`UI-37`) remembers keyboard height to eliminate first-frame jump |
+| **Dual-Mode Parser & Safe File I/O** | Pure Kotlin `ChecklistTextParser` handles single-line, Markdown, tables, CSV/TSV, and `totalcheck.checklist.v1` JSON; `DocumentUriReader` enforces a strict `2 MB` SAF read cap against OOM |
+| **Two-Tier Tags & Stacked List Layout** | `StackedCardScrollLayout` (`UI-23`) performs 3-layer top/bottom perspective stacking, neighbor ripple waves, and accordion overscroll inside custom `Layout` placement; `TagCatalog` encodes solid global and hollow checklist-scoped tags |
+| **Offline Scheduling & `UI-50` Overlay** | `KIND_REMINDER` and snoozes use `setAlarmClock` to bypass Doze, while `KIND_AUTO_RESTORE` resets silently via `setExactAndAllowWhileIdle`; background receivers wrap work in `goAsync()` + 10s `PARTIAL_WAKE_LOCK` and recover missed schedules within 12 hours on boot/time changes; `SnoozeOverlayActivity` runs in an isolated task with an 8-step non-linear equidistant slider |
+| **Offline Speech Pipeline** | `OfflineSpeechController` and `OfflineSpeechDiagnostics` perform explicit `RecognitionService` discovery with multi-engine fallback, Android 13+ `RecognitionSupport` checks, `triggerModelDownload` delegation, and `drawBehind` RMS halo rendering |
+| **Native `RemoteViews` Widgets** | Built strictly on native `RemoteViews` XML (`DirectWidgetRenderer`, zero Jetpack Glance); `UI-48` (`2x2+`) and `UI-49` (`2x1~4x1`) isolate preferences by `appWidgetId` with zero-widget fast bypass, `45ms` debounce, and `260ms` ripple delay |
+| **Three-Track Theme & Dual Sensory Engine** | `Theme.kt` resolves `Dynamic Color > Custom Dual-Role Derivation (WCAG >= 4.2) > Curated Palette` across app, widgets, and overlay; `TactileHaptics` uses View-system gesture channels with a unified waveform bank, while `TactileSounds` synthesizes 16 44.1 kHz PCM WAV cues in pure Kotlin for `SoundPool` (`[HOOK-06]` `res/raw` override ready) |
+| **Persistence & Tri-Locale Parity** | Room `v5` (4 tables, 4 lossless migrations, destructive migration banned) + Preferences DataStore (18 static keys + 2 dynamic widget key templates) + `totalcheck.app_backup.v1` JSON backup; `values`, `values-zh`, and `values-b+zh+Hant` stay 100% aligned at **422 keys** each |
+
+</details>
+
+<a id="en-compat"></a>
+### System & Device Compatibility
+
+| Platform / OEM Environment | Exact Alarms & Background | Dynamic Color | Widget Corners & Tinting | Offline Voice Input |
+| :--- | :--- | :--- | :--- | :--- |
+| **Android 13–17 (API 33–37)** | `setAlarmClock` exact delivery; runtime notification permission & diagnostics | Full system Monet extraction & three-track switching | API 31+ `setColorStateList` & system rounded corners | `RecognitionSupport` checks & system-delegated offline model download |
+| **Android 12 / 12L (API 31–32)** | Exact alarm scheduling & `SCHEDULE_EXACT_ALARM` settings deep link | Full system Monet extraction & three-track switching | API 31+ `setColorStateList` & system rounded corners | Explicit `RecognitionService` binding with two-stage fallback |
+| **Android 8.0–11 (API 26–30)** | Exact alarm delivery & 12-hour missed-alarm recovery | Falls back to custom dual-role or Curated palettes | Static drawable fallback & `<ListView>` Service Adapter | System offline engine or system speech dialog fallback |
+| **Xiaomi HyperOS / OEM Skins** | Built-in reliability check detects and guides users to autostart & battery settings | Follows underlying Android API level | Full bidirectional sync & two-step reset guard | Multi-engine explicit `ComponentName` cascade for OEM speech services |
+
+<a id="en-quickstart"></a>
+### Quick Start & Development Commands
+
+1. **Clone the repository**
+   ```powershell
+   git clone https://github.com/Cool-Chi/total-check.git
+   cd total-check
+   ```
+2. **Configure Release Signing (only required for Release builds)**
+   ```powershell
+   Copy-Item keystore.properties.example keystore.properties
+   # Fill in your local *.jks path, passwords, and keyAlias (gitignored; never commit secrets)
+   ```
+3. **Run Static Guards & Unit Tests (mandatory verification)**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+   .\gradlew testDebugUnitTest
+   ```
+4. **Install Debug Build to a Connected Device**
+   ```powershell
+   .\gradlew :app:installDebug
+   ```
+5. **Build Minified Release APK (R8 + Resource Shrinking)**
+   ```powershell
+   .\gradlew :app:assembleRelease
+   # Output: app/build/outputs/apk/release/app-release.apk
+   ```
+
+<a id="en-docs"></a>
+### Architecture & Documentation Index
+
+| Document | Purpose |
+| :--- | :--- |
+| [AGENTS.md](AGENTS.md) | Governance constitution, context routing table, architectural invariants, and release workflow |
+| [PROJECT_STATE.md](PROJECT_STATE.md) | `v0.33.0` snapshot, M0–M12 roadmap, 72 Kotlin file index, and `[HOOK-01..06]` status |
+| [CHANGELOG.md](CHANGELOG.md) | Keep a Changelog release history (Traditional Chinese) |
+| [LICENSE](LICENSE) | MIT License text |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Single-module package dependency matrix, UDF data flow, and background boundaries |
+| [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | Room `v5` schema, DataStore keys, JSON codecs, permissions, and IPC registry |
+| [docs/COMPONENTS.md](docs/COMPONENTS.md) | Registry of 54 active UI components (`UI-01`–`UI-50`), `testTag`s, and source locations |
+| [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | Three-track color tokens, zero-recomposition motion rules, sensory engines, and static guards |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture Decision Records (ADRs) and anti-regression invariants |
+| [docs/PLAYBOOKS.md](docs/PLAYBOOKS.md) | Standard Operating Procedures for UI, Room migrations, widgets, AI Studio relay, and releases |
+| [docs/SOUND_EFFECTS_GUIDE.md](docs/SOUND_EFFECTS_GUIDE.md) | 16-cue offline sound synthesis guide and `[HOOK-06]` `res/raw` override instructions |
+
+<a id="en-out-of-scope"></a>
+### Out of Scope
+
+- **Cloud Accounts & Network Sync**: 100% offline by design with zero `INTERNET` permission and no account or cloud sync backend.
+- **Usage Telemetry**: No analytics, tracking, or crash reporting SDKs.
+- **Jetpack Glance Widgets**: Home screen widgets exclusively use native `RemoteViews` XML rendering for deterministic cross-API styling, animations, and state isolation.
+
+<p align="right"><a href="#top">↑ Back to Top</a></p>

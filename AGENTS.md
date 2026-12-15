@@ -10,15 +10,15 @@
 
 - **`docs/archive/*` 預設禁止讀取**（除非使用者明確指定考古）。
 - **同對話防重讀**：同一對話已讀取且未異動之基準文檔嚴禁重複讀取。
-- **按需葉節點**：`docs/skills/*`、`docs/advanced-interaction-design/*` 與 `docs/SOUND_EFFECTS_GUIDE.md` 僅在觸及對應動效或音效實作時讀取。
+- **技能與葉節點區分**：`.agents/skills/*` 為本地 IDE 通用參考技能（不入 Git 追蹤）；`docs/skills/*`、`docs/advanced-interaction-design/*` 與 `docs/SOUND_EFFECTS_GUIDE.md` 為專案專屬按需葉節點，僅在觸及對應動效或音效實作時讀取。
 
 | 任務類型 | 必讀權威文檔 | 按需延伸葉節點 |
 | :--- | :--- | :--- |
 | **資料層 / 排程 / 備份 / Widget IPC** | `docs/ARCHITECTURE.md` → `docs/DATA_CONTRACTS.md` | `docs/DECISIONS.md`、`docs/PLAYBOOKS.md`（SOP 2/3） |
 | **UI 元件 / 視覺色彩 / 多語系** | `docs/COMPONENTS.md` → `docs/DESIGN_SYSTEM.md` | `docs/PLAYBOOKS.md`（SOP 1） |
 | **物理動效 / 觸覺 / 操作音效** | `docs/DESIGN_SYSTEM.md` → `docs/DECISIONS.md` | `docs/skills/README.md`、`docs/SOUND_EFFECTS_GUIDE.md` |
-| **跨平台 AI Studio 中繼 / 發版收尾** | `docs/PLAYBOOKS.md`（SOP 4/5） → `PROJECT_STATE.md` | — |
-| **新對話全盤接手 / 規劃排程** | `PROJECT_STATE.md` → `docs/DECISIONS.md` | 依子任務再查對應分冊 |
+| **跨平台 AI Studio 中繼 / 發版收尾** | `docs/PLAYBOOKS.md`（SOP 4/5） → `PROJECT_STATE.md` → `CHANGELOG.md` | `LICENSE`（授權核對） |
+| **新對話全盤接手 / 規劃排程** | `PROJECT_STATE.md` → `docs/DECISIONS.md` | `CHANGELOG.md`、依子任務再查對應分冊 |
 
 ---
 
@@ -71,23 +71,31 @@
    - 未經使用者明確核准，**嚴禁新增任何第三方依賴**至 `gradle/libs.versions.toml` 或 `app/build.gradle.kts`。
    - Release 簽名僅由未追蹤之 `keystore.properties` 讀取；嚴禁修改 `debug.keystore` 或提交任何金鑰／明文密碼。
 4. **Release APK 雲端分發（僅本地 Antigravity 適用）**：
-   - 產出 `app-release.apk` 更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 上傳至 Google Drive 根目錄；符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，其餘移至垃圾桶。
-5. **Milestone 收尾與雲端環境豁免**：
-   - 每個里程碑或版本收尾須同步更新 `PROJECT_STATE.md` 與受影響之 `docs/*.md`（詳見 `docs/PLAYBOOKS.md` SOP 5）。
+   - 產出 `app-release.apk` 更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 上傳至 **`Google Drive 根目錄/文件/`**；該目錄中符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，其餘移至垃圾桶（Trash）。
+5. **雙端檔案寫入邊界與 Milestone 收尾**：
+   - **本地 Agent**：負責根目錄組態、Gradle、`.gitignore`、`scripts/`、`CHANGELOG.md`、`PROJECT_STATE.md`、驗證與 Git 操作。
+   - **AI Studio**：聚焦 `app/src/` 與 `docs/`（排除 `docs/archive/`），**嚴禁觸碰** `keystore.properties`、`app/build.gradle.kts` 或建立任何 Web 檔案。
+   - 每個里程碑或版本收尾須同步更新 `PROJECT_STATE.md`、`CHANGELOG.md` 與受影響之 `docs/*.md`（詳見 `docs/PLAYBOOKS.md` SOP 5）。
    - 於無本機 ADB／Gradle 工具鏈之雲端 AI Studio 環境執行時，實機安裝、Gradle 實跑與 Google Drive 上傳自然豁免，統一由本地回流後執行總驗證。
 
 ---
 
 ## 6. Git、分支治理與發版規則
 
-- **雙遠端架構**：
+- **雙遠端嚴格邊界**：
   - `origin`（`https://github.com/Cool-Chi/total-check.git`）：主開發儲存庫，保有完整語意化版本與 Tag 歷史。
-  - `aistudio`（`https://github.com/cool-chi/total-check-aistudio.git`）：AI Studio 同步儲存庫（無關歷史），僅透過 `scripts/aistudio_bridge.py` 與 `scripts/sync_from_aistudio.ps1` 白名單回流，**嚴禁直接 `git merge`**。
+  - `aistudio`（`https://github.com/cool-chi/total-check-aistudio.git`）：AI Studio **唯讀拉取來源（嚴禁 `git push` 至 `aistudio`，嚴禁直接 `git merge`）**；所有中繼操作一律透過全域 `aistudio-plan-relay` Skill（`C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\SKILL.md`）與根目錄 `.aistudio-relay.json` 執行白名單拉取。
 - **分支策略（對齊 `git-workflow-and-versioning` Skill）**：
   - **Minor / Major（`vX.Y.0`）**：切 `feat/vX.Y-<topic>` 分支開發，驗收後以 `--no-ff` 合併回 `main`。
   - **小修（1–2 commits）**：可直接提交至 `main`。
   - **大規模修補或重構（`>= 3` commits）**：切 `fix/<topic>` 或 `refactor/<topic>` 分支，驗收後以 `--no-ff` 合併回 `main`。
-- **提交與發版紀律**：
-  - 採 Conventional Commits 原子提交（嚴禁混入 `.kotlin/`、`.bridge_tmp/` 或暫存檔）。
-  - 打版本 Tag `vX.Y.Z` 前，**必須同步更新 `app/build.gradle.kts`（`versionCode` / `versionName`）與 `PROJECT_STATE.md`**。
-  - **預設不主動 `git push`**，待使用者明確指示再推送至遠端。
+- **Minor / Major 發版與 `CHANGELOG.md` 規則**：
+  - 自 `v1.0.0` 起，凡 Minor / Major 版本（`vX.Y.0`）發版時，除上傳 APK 至 `Google Drive 根目錄/文件/` 外，**必須同時建置簽名 Release APK 並建立對應 GitHub Release（附加 `TotalCheck-vX.Y.0.apk`）**。
+- **四處版號強制同步契約與推送紀律**：
+  - 採 Conventional Commits 原子提交（顯式指定路徑，嚴禁混入 `.kotlin/`、`.bridge_tmp/` 或暫存檔）。
+  - 打任何 Annotated Tag `vX.Y.Z` 前，**必須同步更新以下四處**：
+    1. `app/build.gradle.kts`（`versionName` 與遞增 `versionCode`）
+    2. `PROJECT_STATE.md`（頂部 Metadata 與里程碑表）
+    3. `CHANGELOG.md`（對應 `## [X.Y.Z] - YYYY-MM-DD` 條目）
+    4. Git Annotated Tag（`git tag -a vX.Y.Z`）
+  - **推送紀律**：預設不主動 `git push`，待使用者明確指示再推送至 `origin`；獲得授權推送多個 Tag 時，採「先推分支、再單獨推 Tag」兩段式推送。

@@ -3,7 +3,7 @@
     TotalCheck 靜態守門檢查腳本 (verify-guards.ps1)
 
 .DESCRIPTION
-    零外部依賴的 Windows PowerShell 靜態防回歸守門腳本，檢查以下 7 項規則：
+    零外部依賴的 Windows PowerShell 靜態防回歸守門腳本，檢查以下 8 項規則：
       Guard 1: 純離線權限守門（AndroidManifest.xml 不得出現 INTERNET）
       Guard 2: 三語系鍵值 100% 對齊（values / values-zh / values-b+zh+Hant）
       Guard 3: ui/main/ 硬編碼色票守門（僅豁免 ThemeColorPickerModal.kt）
@@ -11,6 +11,7 @@
       Guard 5: Room 無損遷移守門（禁見 fallbackToDestructiveMigration）
       Guard 6: Package 分層隔離守門（基線白名單標記 [DEBT]，任何新增違規立即 [FAIL]）
       Guard 7: 治理文檔防殘留守門（8 份核心文檔不得出現 cell-studio / CellStudio）
+      Guard 8: 版本號與 CHANGELOG 一致性守門（app/build.gradle.kts、PROJECT_STATE.md、CHANGELOG.md 三方對齊）
 #>
 [CmdletBinding()]
 param()
@@ -273,12 +274,61 @@ try {
         Write-GuardResult "PASS" "Guard 7 (Governance Docs Hygiene)" "8 份核心治理文檔無跨專案殘留字眼"
     }
 
+    # ------------------------------------------------------------
+    # Guard 8: 版本號與 CHANGELOG 一致性守門
+    # ------------------------------------------------------------
+    $gradleBuildPath = Join-Path $repoRoot "app/build.gradle.kts"
+    $projectStatePath = Join-Path $repoRoot "PROJECT_STATE.md"
+    $changelogPath = Join-Path $repoRoot "CHANGELOG.md"
+    $versionErrors = New-Object System.Collections.Generic.List[string]
+    $gradleVersionName = $null
+
+    if (-not (Test-Path $gradleBuildPath)) {
+        $versionErrors.Add("找不到 app/build.gradle.kts")
+    } else {
+        $gradleText = Get-Content -Path $gradleBuildPath -Raw -Encoding UTF8
+        if ($gradleText -match 'versionName\s*=\s*"([^"]+)"') {
+            $gradleVersionName = $Matches[1]
+        } else {
+            $versionErrors.Add("app/build.gradle.kts 找不到 versionName 宣告")
+        }
+    }
+
+    if ($gradleVersionName) {
+        if (-not (Test-Path $projectStatePath)) {
+            $versionErrors.Add("找不到 PROJECT_STATE.md")
+        } else {
+            $stateHeader = (Get-Content -Path $projectStatePath -TotalCount 20 -Encoding UTF8) -join "`n"
+            $escapedVer = [regex]::Escape($gradleVersionName)
+            if ($stateHeader -notmatch "目前版本[^\r\n]*v$escapedVer\b") {
+                $versionErrors.Add("PROJECT_STATE.md 標頭版本與 versionName=$gradleVersionName 不一致")
+            }
+        }
+
+        if (-not (Test-Path $changelogPath)) {
+            $versionErrors.Add("找不到 CHANGELOG.md")
+        } else {
+            $changelogText = Get-Content -Path $changelogPath -Raw -Encoding UTF8
+            $escapedVer = [regex]::Escape($gradleVersionName)
+            if ($changelogText -notmatch "(?m)^##\s+\[$escapedVer\](\s|$)") {
+                $versionErrors.Add("CHANGELOG.md 缺少對應區段 ## [$gradleVersionName]")
+            }
+        }
+    }
+
+    if ($versionErrors.Count -gt 0) {
+        Write-GuardResult "FAIL" "Guard 8 (Version & CHANGELOG Parity)" ($versionErrors -join "; ")
+        $hasFail = $true
+    } else {
+        Write-GuardResult "PASS" "Guard 8 (Version & CHANGELOG Parity)" "app/build.gradle.kts、PROJECT_STATE.md 與 CHANGELOG.md 版本一致 (v$gradleVersionName)"
+    }
+
     Write-Host ""
     if ($hasFail) {
         Write-Host "靜態守門檢查失敗，請修正以上 [FAIL] 項目。" -ForegroundColor Red
         exit 1
     } else {
-        Write-Host "全部 7 項靜態守門檢查通過。" -ForegroundColor Green
+        Write-Host "全部 8 項靜態守門檢查通過。" -ForegroundColor Green
         exit 0
     }
 } finally {
