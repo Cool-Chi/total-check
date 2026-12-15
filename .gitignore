@@ -50,6 +50,7 @@ metadata.json
 docs/implementation_plan.md
 scripts/__pycache__/
 .bridge_tmp/
+.aistudio-relay.json
 
 # Local IDE agent skills & lockfile
 .agents/
