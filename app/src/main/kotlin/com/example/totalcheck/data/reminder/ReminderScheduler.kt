@@ -17,14 +17,30 @@ data class ResolvedSchedule(
     val targetDateEpochDay: Long?,
     val triggerEpochMillis: Long,
     val wasRolledOverToTomorrow: Boolean,
+    val isExpired: Boolean = false,
 )
 
 object ReminderScheduler {
 
-    private const val REQ_FIRE_BASE = 200_000
-    private const val REQ_SHOW_ALARM_BASE = 250_000
-    private const val REQ_SNOOZE_BASE = 300_000
+    internal const val REQ_KIND_FIRE = 0x10
+    internal const val REQ_KIND_SHOW_ALARM = 0x11
+    internal const val REQ_KIND_SNOOZE = 0x12
     private const val MILLIS_PER_DAY = 86_400_000L
+
+    internal fun encodeRequestCode(kind: Int, id: Long): Int =
+        ((kind and 0xFF) shl 24) or (id.toInt() and 0x00FFFFFF)
+
+    internal fun resolveSnoozeStableKey(
+        reminderId: Long,
+        checklistId: Long = 0L,
+        itemId: Long? = null,
+    ): Long {
+        return if (reminderId != 0L) {
+            reminderId
+        } else {
+            -((checklistId * 31L + (itemId ?: 0L)).coerceAtLeast(1L))
+        }
+    }
 
     /**
      * Converts a local civil [LocalDate] to UTC midnight epoch millis as required by Material 3 DatePicker.
@@ -54,6 +70,15 @@ object ReminderScheduler {
             if (targetDateEpochDay != null) {
                 val today = nowZdt.toLocalDate()
                 val requestedDate = LocalDate.ofEpochDay(targetDateEpochDay)
+                if (requestedDate.isBefore(today)) {
+                    val pastCandidate = requestedDate.atTime(targetTime).atZone(zone)
+                    return ResolvedSchedule(
+                        targetDateEpochDay = requestedDate.toEpochDay(),
+                        triggerEpochMillis = pastCandidate.toInstant().toEpochMilli(),
+                        wasRolledOverToTomorrow = false,
+                        isExpired = true,
+                    )
+                }
                 var effectiveDate = requestedDate
                 var rolledOverToTomorrow = false
                 var candidate = effectiveDate.atTime(targetTime).atZone(zone)
@@ -66,6 +91,7 @@ object ReminderScheduler {
                     targetDateEpochDay = effectiveDate.toEpochDay(),
                     triggerEpochMillis = candidate.toInstant().toEpochMilli(),
                     wasRolledOverToTomorrow = rolledOverToTomorrow,
+                    isExpired = false,
                 )
             }
             var candidate = nowZdt.toLocalDate().atTime(targetTime).atZone(zone)
@@ -76,6 +102,7 @@ object ReminderScheduler {
                 targetDateEpochDay = null,
                 triggerEpochMillis = candidate.toInstant().toEpochMilli(),
                 wasRolledOverToTomorrow = false,
+                isExpired = false,
             )
         }
 
@@ -90,6 +117,7 @@ object ReminderScheduler {
                         targetDateEpochDay = null,
                         triggerEpochMillis = candidateMillis,
                         wasRolledOverToTomorrow = false,
+                        isExpired = false,
                     )
                 }
             }
@@ -98,6 +126,7 @@ object ReminderScheduler {
             targetDateEpochDay = null,
             triggerEpochMillis = nowMillis + MILLIS_PER_DAY,
             wasRolledOverToTomorrow = false,
+            isExpired = false,
         )
     }
 
@@ -107,6 +136,7 @@ object ReminderScheduler {
         repeatDaysBitmask: Int,
         nowMillis: Long = System.currentTimeMillis(),
         targetDateEpochDay: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
     ): Long {
         return resolveScheduledDateAndTrigger(
             hour = hour,
@@ -114,6 +144,7 @@ object ReminderScheduler {
             repeatDaysBitmask = repeatDaysBitmask,
             targetDateEpochDay = targetDateEpochDay,
             nowMillis = nowMillis,
+            zone = zone,
         ).triggerEpochMillis
     }
 
@@ -137,6 +168,7 @@ object ReminderScheduler {
         repeatDaysBitmask: Int,
         currentTriggerEpochMillis: Long,
         nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
     ): Long {
         val masked = repeatDaysBitmask and ReminderFormatter.DAILY_MASK
         val standardNext = computeNextTriggerEpochMillis(
@@ -144,6 +176,7 @@ object ReminderScheduler {
             minute = minute,
             repeatDaysBitmask = masked,
             nowMillis = nowMillis,
+            zone = zone,
         )
         if (masked == 0) return standardNext
         val skipAnchor = maxOf(currentTriggerEpochMillis, standardNext) + 60_000L
@@ -152,12 +185,14 @@ object ReminderScheduler {
             minute = minute,
             repeatDaysBitmask = masked,
             nowMillis = skipAnchor,
+            zone = zone,
         )
     }
 
     fun isPeriodicReminderSkipped(
         reminder: ReminderEntity,
         nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
     ): Boolean {
         if (!reminder.isEnabled) return false
         val masked = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
@@ -168,6 +203,7 @@ object ReminderScheduler {
             minute = reminder.minute,
             repeatDaysBitmask = masked,
             nowMillis = nowMillis,
+            zone = zone,
         )
         return reminder.triggerEpochMillis > standardNext + 60_000L
     }
@@ -179,15 +215,22 @@ object ReminderScheduler {
             cancelReminder(appContext, reminder.id)
             return
         }
-        val triggerAtMillis = if (reminder.triggerEpochMillis > System.currentTimeMillis()) {
+        val nowMillis = System.currentTimeMillis()
+        val triggerAtMillis = if (reminder.triggerEpochMillis > nowMillis) {
             reminder.triggerEpochMillis
         } else {
-            computeNextTriggerEpochMillis(
+            val resolved = resolveScheduledDateAndTrigger(
                 hour = reminder.hour,
                 minute = reminder.minute,
                 repeatDaysBitmask = reminder.repeatDaysBitmask,
                 targetDateEpochDay = reminder.targetDateEpochDay,
+                nowMillis = nowMillis,
             )
+            if (resolved.isExpired || resolved.triggerEpochMillis <= nowMillis) {
+                cancelReminder(appContext, reminder.id)
+                return
+            }
+            resolved.triggerEpochMillis
         }
         val pi = buildFirePendingIntent(appContext, reminder.id)
         val useAlarmClock = reminder.scheduleKind != ReminderEntity.KIND_AUTO_RESTORE
@@ -234,18 +277,28 @@ object ReminderScheduler {
         cancelSnooze(appContext, reminderId)
     }
 
-    fun cancelSnooze(context: Context, reminderId: Long) {
-        if (reminderId <= 0L) return
+    fun cancelSnooze(
+        context: Context,
+        reminderId: Long,
+        checklistId: Long = 0L,
+        itemId: Long? = null,
+    ) {
+        if (reminderId == 0L && checklistId <= 0L) return
         val appContext = context.applicationContext
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val stableKey = resolveSnoozeStableKey(
+            reminderId = reminderId,
+            checklistId = checklistId,
+            itemId = itemId,
+        )
         val snoozeIntent = Intent(appContext, ReminderBroadcastReceiver::class.java).apply {
             action = ReminderBroadcastReceiver.ACTION_FIRE_SNOOZE
             putExtra(ReminderBroadcastReceiver.EXTRA_REMINDER_ID, reminderId)
-            data = Uri.parse("totalcheck://reminder/snooze/$reminderId")
+            data = Uri.parse("totalcheck://reminder/snooze/$stableKey")
         }
         val pi = PendingIntent.getBroadcast(
             appContext,
-            REQ_SNOOZE_BASE + (reminderId.toInt() and 0xFFFF),
+            encodeRequestCode(REQ_KIND_SNOOZE, stableKey),
             snoozeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -264,7 +317,7 @@ object ReminderScheduler {
         }
         return PendingIntent.getBroadcast(
             context,
-            REQ_FIRE_BASE + (reminderId.toInt() and 0xFFFF),
+            encodeRequestCode(REQ_KIND_FIRE, reminderId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -277,7 +330,11 @@ object ReminderScheduler {
         itemId: Long?,
         onlyIfUnchecked: Boolean,
     ): PendingIntent {
-        val stableKey = if (reminderId > 0L) reminderId else (checklistId * 31L + (itemId ?: 0L)).coerceAtLeast(1L)
+        val stableKey = resolveSnoozeStableKey(
+            reminderId = reminderId,
+            checklistId = checklistId,
+            itemId = itemId,
+        )
         val intent = Intent(context, ReminderBroadcastReceiver::class.java).apply {
             action = ReminderBroadcastReceiver.ACTION_FIRE_SNOOZE
             putExtra(ReminderBroadcastReceiver.EXTRA_REMINDER_ID, reminderId)
@@ -290,7 +347,7 @@ object ReminderScheduler {
         }
         return PendingIntent.getBroadcast(
             context,
-            REQ_SNOOZE_BASE + (stableKey.toInt() and 0xFFFF),
+            encodeRequestCode(REQ_KIND_SNOOZE, stableKey),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -309,7 +366,7 @@ object ReminderScheduler {
             }
             data = Uri.parse("totalcheck://alarm/open/$checklistId")
         }
-        val reqCode = REQ_SHOW_ALARM_BASE + (checklistId.toInt() and 0xFFFF)
+        val reqCode = encodeRequestCode(REQ_KIND_SHOW_ALARM, checklistId)
         return PendingIntent.getActivity(
             context,
             reqCode,

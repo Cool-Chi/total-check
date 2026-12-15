@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +138,8 @@ private data class SnoozeOverlayPayload(
 class SnoozeOverlayActivity : ComponentActivity() {
 
     private var payloadState by mutableStateOf<SnoozeOverlayPayload?>(null)
+    private var sessionId by mutableIntStateOf(0)
+    private var sessionStartEpochMillis by mutableLongStateOf(System.currentTimeMillis())
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
@@ -156,6 +159,7 @@ class SnoozeOverlayActivity : ComponentActivity() {
             return
         }
         payloadState = initialPayload
+        sessionStartEpochMillis = System.currentTimeMillis()
 
         val prefsRepository = UserPreferencesRepository(applicationContext)
 
@@ -204,15 +208,18 @@ class SnoozeOverlayActivity : ComponentActivity() {
                             customPrimaryArgb = currentTheme.customPrimaryArgb,
                             customTertiaryArgb = currentTheme.customTertiaryArgb,
                         ) {
-                            SnoozeOverlayContent(
-                                title = payload.title,
-                                onCommitSnooze = { delayMinutes ->
-                                    commitSnoozeAndCancelNotification(payload, delayMinutes)
-                                },
-                                onFinished = {
-                                    finishWithoutTransition()
-                                }
-                            )
+                            key(sessionId) {
+                                SnoozeOverlayContent(
+                                    title = payload.title,
+                                    initialNowEpochMillis = sessionStartEpochMillis,
+                                    onCommitSnooze = { delayMinutes ->
+                                        commitSnoozeAndCancelNotification(payload, delayMinutes)
+                                    },
+                                    onFinished = {
+                                        finishWithoutTransition()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -229,6 +236,8 @@ class SnoozeOverlayActivity : ComponentActivity() {
             return
         }
         payloadState = updated
+        sessionStartEpochMillis = System.currentTimeMillis()
+        sessionId += 1
     }
 
     private suspend fun commitSnoozeAndCancelNotification(
@@ -309,6 +318,7 @@ class SnoozeOverlayActivity : ComponentActivity() {
 @Composable
 private fun SnoozeOverlayContent(
     title: String,
+    initialNowEpochMillis: Long,
     onCommitSnooze: suspend (delayMinutes: Int) -> Boolean,
     onFinished: () -> Unit,
 ) {
@@ -330,7 +340,7 @@ private fun SnoozeOverlayContent(
     var isCancelArmed by remember { mutableStateOf(false) }
     var isConfirmed by remember { mutableStateOf(false) }
     var isClosing by remember { mutableStateOf(false) }
-    var nowEpochMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowEpochMillis by remember { mutableLongStateOf(initialNowEpochMillis) }
 
     // 入場動效（遮罩 180ms 淡入，卡片自底部 +24.dp 彈性上浮）
     LaunchedEffect(Unit) {

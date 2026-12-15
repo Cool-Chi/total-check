@@ -8,10 +8,123 @@ import android.os.PowerManager
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.repository.ChecklistRepository
+import java.time.ZoneId
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+internal sealed interface BootReminderAction {
+    data class DisableAndMaybeCatchUp(val overdueMillis: Long) : BootReminderAction
+    data class Schedule(val triggerEpochMillis: Long, val persistUpdate: Boolean) : BootReminderAction
+}
+
+internal fun resolveBootOrClockReminderAction(
+    reminder: ReminderEntity,
+    isClockOrTimezoneChanged: Boolean,
+    nowMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): BootReminderAction {
+    val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+    if (maskedDays == 0) {
+        if (reminder.targetDateEpochDay != null) {
+            val effectiveTriggerMillis = if (isClockOrTimezoneChanged) {
+                ReminderScheduler.computeExactTargetDateTriggerMillis(
+                    hour = reminder.hour,
+                    minute = reminder.minute,
+                    targetDateEpochDay = reminder.targetDateEpochDay,
+                    zone = zone,
+                )
+            } else {
+                reminder.triggerEpochMillis
+            }
+            return if (effectiveTriggerMillis <= nowMillis) {
+                BootReminderAction.DisableAndMaybeCatchUp(overdueMillis = nowMillis - effectiveTriggerMillis)
+            } else {
+                BootReminderAction.Schedule(
+                    triggerEpochMillis = effectiveTriggerMillis,
+                    persistUpdate = effectiveTriggerMillis != reminder.triggerEpochMillis,
+                )
+            }
+        }
+
+        if (isClockOrTimezoneChanged) {
+            val recalculated = ReminderScheduler.computeNextTriggerEpochMillis(
+                hour = reminder.hour,
+                minute = reminder.minute,
+                repeatDaysBitmask = 0,
+                nowMillis = nowMillis,
+                targetDateEpochDay = null,
+                zone = zone,
+            )
+            return BootReminderAction.Schedule(
+                triggerEpochMillis = recalculated,
+                persistUpdate = recalculated != reminder.triggerEpochMillis,
+            )
+        }
+
+        return if (reminder.triggerEpochMillis <= nowMillis) {
+            BootReminderAction.DisableAndMaybeCatchUp(overdueMillis = nowMillis - reminder.triggerEpochMillis)
+        } else {
+            BootReminderAction.Schedule(
+                triggerEpochMillis = reminder.triggerEpochMillis,
+                persistUpdate = false,
+            )
+        }
+    }
+
+    if (!isClockOrTimezoneChanged && reminder.triggerEpochMillis > nowMillis) {
+        return BootReminderAction.Schedule(
+            triggerEpochMillis = reminder.triggerEpochMillis,
+            persistUpdate = false,
+        )
+    }
+
+    val standardNext = ReminderScheduler.computeNextTriggerEpochMillis(
+        hour = reminder.hour,
+        minute = reminder.minute,
+        repeatDaysBitmask = maskedDays,
+        nowMillis = nowMillis,
+        zone = zone,
+    )
+
+    val resolvedTrigger = if (isClockOrTimezoneChanged && reminder.triggerEpochMillis > standardNext) {
+        // Preserve active skip-once (or multi-skip) occurrence while re-anchoring to the new
+        // timezone's local wall-clock hour:minute by snapping to the nearest future valid occurrence.
+        var bestCandidate = standardNext
+        var bestDistance = abs(standardNext - reminder.triggerEpochMillis)
+        var cursor = standardNext
+        repeat(14) {
+            val nextOccurrence = ReminderScheduler.computeNextOccurrenceAfterSkip(
+                hour = reminder.hour,
+                minute = reminder.minute,
+                repeatDaysBitmask = maskedDays,
+                currentTriggerEpochMillis = cursor,
+                nowMillis = nowMillis,
+                zone = zone,
+            )
+            if (nextOccurrence <= cursor) return@repeat
+            val dist = abs(nextOccurrence - reminder.triggerEpochMillis)
+            if (dist < bestDistance) {
+                bestDistance = dist
+                bestCandidate = nextOccurrence
+                cursor = nextOccurrence
+            } else {
+                return@repeat
+            }
+        }
+        bestCandidate
+    } else {
+        standardNext
+    }
+
+    return BootReminderAction.Schedule(
+        triggerEpochMillis = resolvedTrigger,
+        persistUpdate = resolvedTrigger != reminder.triggerEpochMillis,
+    )
+}
 
 class ReminderBootReceiver : BroadcastReceiver() {
 
@@ -49,24 +162,22 @@ class ReminderBootReceiver : BroadcastReceiver() {
 
                 val enabledReminders = reminderDao.getEnabledReminders()
                 val nowMillis = System.currentTimeMillis()
+                val isClockChanged =
+                    action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
+                val zone = ZoneId.systemDefault()
+
                 for (reminder in enabledReminders) {
-                    val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-                    val isClockChanged =
-                        action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
-                    if (maskedDays == 0) {
-                        val effectiveTriggerMillis = if (isClockChanged && reminder.targetDateEpochDay != null) {
-                            ReminderScheduler.computeExactTargetDateTriggerMillis(
-                                hour = reminder.hour,
-                                minute = reminder.minute,
-                                targetDateEpochDay = reminder.targetDateEpochDay
-                            )
-                        } else {
-                            reminder.triggerEpochMillis
-                        }
-                        if (effectiveTriggerMillis <= nowMillis) {
+                    when (
+                        val decision = resolveBootOrClockReminderAction(
+                            reminder = reminder,
+                            isClockOrTimezoneChanged = isClockChanged,
+                            nowMillis = nowMillis,
+                            zone = zone,
+                        )
+                    ) {
+                        is BootReminderAction.DisableAndMaybeCatchUp -> {
                             reminderDao.disableAndClearTargetDate(reminder.id)
-                            val overdueMillis = nowMillis - effectiveTriggerMillis
-                            if (overdueMillis in 0L..OVERDUE_CATCHUP_WINDOW_MS) {
+                            if (decision.overdueMillis in 0L..OVERDUE_CATCHUP_WINDOW_MS) {
                                 if (reminder.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
                                     reminder.itemId?.let { itemId ->
                                         repository.applyAutoRestoreForItem(itemId)
@@ -79,42 +190,24 @@ class ReminderBootReceiver : BroadcastReceiver() {
                                     )
                                 }
                             }
-                        } else {
-                            val updated = if (effectiveTriggerMillis != reminder.triggerEpochMillis) {
+                        }
+
+                        is BootReminderAction.Schedule -> {
+                            val updated = if (decision.persistUpdate) {
                                 reminderDao.setReminderEnabled(
                                     id = reminder.id,
                                     isEnabled = true,
-                                    triggerEpochMillis = effectiveTriggerMillis
+                                    triggerEpochMillis = decision.triggerEpochMillis,
                                 )
-                                reminder.copy(triggerEpochMillis = effectiveTriggerMillis)
+                                reminder.copy(
+                                    isEnabled = true,
+                                    triggerEpochMillis = decision.triggerEpochMillis,
+                                )
                             } else {
                                 reminder
                             }
                             ReminderScheduler.scheduleReminder(appContext, updated)
                         }
-                    } else {
-                        val nextTrigger = if (!isClockChanged && reminder.triggerEpochMillis > nowMillis) {
-                            reminder.triggerEpochMillis
-                        } else {
-                            ReminderScheduler.computeNextTriggerEpochMillis(
-                                hour = reminder.hour,
-                                minute = reminder.minute,
-                                repeatDaysBitmask = maskedDays,
-                                nowMillis = nowMillis
-                            )
-                        }
-                        val updated = reminder.copy(
-                            isEnabled = true,
-                            triggerEpochMillis = nextTrigger
-                        )
-                        if (nextTrigger != reminder.triggerEpochMillis) {
-                            reminderDao.setReminderEnabled(
-                                id = updated.id,
-                                isEnabled = true,
-                                triggerEpochMillis = nextTrigger
-                            )
-                        }
-                        ReminderScheduler.scheduleReminder(appContext, updated)
                     }
                 }
                 repository.syncWidgetsNow()
@@ -134,6 +227,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
         private const val OVERDUE_CATCHUP_WINDOW_MS = 12L * 60L * 60L * 1000L
         private const val WAKE_LOCK_TAG = "totalcheck:reminder_wake"
         private const val WAKE_LOCK_TIMEOUT_MS = 10_000L
-        private val bootScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val bootExceptionHandler = CoroutineExceptionHandler { _, _ -> }
+        private val bootScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + bootExceptionHandler)
     }
 }

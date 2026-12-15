@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
+import androidx.room.withTransaction
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
@@ -13,21 +14,23 @@ import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
-import com.example.totalcheck.data.preferences.WidgetPreferences
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.repository.ChecklistRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class WidgetInstanceState(
@@ -79,6 +82,131 @@ internal fun buildWidgetReminderSummaries(
         }
 }
 
+/**
+ * Pure-Kotlin FIFO serialization pipeline for widget persistence and storage refreshes.
+ * Guarantees that any refresh enqueued after an optimistic mutation waits until the
+ * mutation has persisted (or rolled back from storage on failure), preventing stale DB
+ * reads from overwriting optimistic widget snapshots.
+ */
+internal class WidgetMutationPipeline<T>(
+    scope: CoroutineScope,
+    private val applySnapshot: (T) -> Unit,
+    private val onRollbackRendered: (T) -> Unit = {},
+    private val onRefreshRendered: (T) -> Unit = {},
+) {
+    private sealed interface Command<T> {
+        data class Persist<T>(
+            val action: suspend () -> Unit,
+            val loadRollbackSnapshot: suspend () -> T?,
+            val completion: CompletableDeferred<Result<Unit>>,
+        ) : Command<T>
+
+        data class Refresh<T>(
+            val loadSnapshot: suspend () -> T?,
+            val completion: CompletableDeferred<Unit>,
+        ) : Command<T>
+    }
+
+    private val channel = Channel<Command<T>>(Channel.UNLIMITED)
+
+    init {
+        scope.launch {
+            for (cmd in channel) {
+                when (cmd) {
+                    is Command.Persist -> handlePersist(cmd)
+                    is Command.Refresh -> handleRefreshWithCoalescing(cmd)
+                }
+            }
+        }
+    }
+
+    private suspend fun handlePersist(cmd: Command.Persist<T>) {
+        val result = runCatching { cmd.action() }
+        if (result.isFailure) {
+            val error = result.exceptionOrNull()
+            if (error is CancellationException) {
+                cmd.completion.cancel(error)
+                throw error
+            }
+            val rollbackResult = runCatching {
+                cmd.loadRollbackSnapshot()?.let { recovered ->
+                    applySnapshot(recovered)
+                    onRollbackRendered(recovered)
+                }
+            }
+            val rollbackErr = rollbackResult.exceptionOrNull()
+            if (rollbackErr is CancellationException) {
+                cmd.completion.cancel(rollbackErr)
+                throw rollbackErr
+            }
+        }
+        cmd.completion.complete(result)
+    }
+
+    private suspend fun handleRefreshWithCoalescing(first: Command.Refresh<T>) {
+        var latestRefresh = first
+        val coalescedCompletions = mutableListOf(first.completion)
+        var nextPersist: Command.Persist<T>? = null
+
+        while (true) {
+            val next = channel.tryReceive().getOrNull() ?: break
+            when (next) {
+                is Command.Refresh -> {
+                    latestRefresh = next
+                    coalescedCompletions.add(next.completion)
+                }
+                is Command.Persist -> {
+                    nextPersist = next
+                    break
+                }
+            }
+        }
+
+        val refreshResult = runCatching {
+            latestRefresh.loadSnapshot()?.let { refreshed ->
+                applySnapshot(refreshed)
+                onRefreshRendered(refreshed)
+            }
+        }
+        val refreshErr = refreshResult.exceptionOrNull()
+        if (refreshErr is CancellationException) {
+            coalescedCompletions.forEach { it.cancel(refreshErr) }
+            throw refreshErr
+        }
+        coalescedCompletions.forEach { it.complete(Unit) }
+
+        if (nextPersist != null) {
+            handlePersist(nextPersist)
+        }
+    }
+
+    fun submitPersist(
+        action: suspend () -> Unit,
+        loadRollbackSnapshot: suspend () -> T?,
+    ): Deferred<Result<Unit>> {
+        val completion = CompletableDeferred<Result<Unit>>()
+        channel.trySend(
+            Command.Persist(
+                action = action,
+                loadRollbackSnapshot = loadRollbackSnapshot,
+                completion = completion,
+            )
+        )
+        return completion
+    }
+
+    suspend fun enqueueRefresh(loadSnapshot: suspend () -> T?) {
+        val completion = CompletableDeferred<Unit>()
+        channel.trySend(
+            Command.Refresh(
+                loadSnapshot = loadSnapshot,
+                completion = completion,
+            )
+        )
+        completion.await()
+    }
+}
+
 data class WidgetUiSnapshot(
     val checklists: List<ChecklistEntity>,
     val itemsByChecklist: Map<Long, List<CheckItemEntity>>,
@@ -112,9 +240,9 @@ object WidgetSyncManager {
     private const val TOGGLE_RIPPLE_DELAY_MS = 260L
     private const val NOTIFY_DEBOUNCE_MS = 45L
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val coroutineExceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + coroutineExceptionHandler)
     private val snapshotLock = Any()
-    private val dbWriteMutex = Mutex()
     private var notifyDebounceJob: Job? = null
 
     private val _snapshotFlow = MutableStateFlow<WidgetUiSnapshot?>(null)
@@ -123,14 +251,74 @@ object WidgetSyncManager {
     @Volatile
     private var overrideThemeConfig: ThemeConfig? = null
 
+    @Volatile
+    private var cachedAppContext: Context? = null
+
     private val resetConfirmChecklistByWidget = mutableMapOf<Int, Long>()
     private val resetConfirmDeadlineByWidget = mutableMapOf<Int, Long>()
     private val resetGenerationByWidget = mutableMapOf<Int, Long>()
     private val resetRevertJobByWidget = mutableMapOf<Int, Job>()
     private val toggleGenerationByWidget = mutableMapOf<Int, Long>()
 
+    private val pipeline = WidgetMutationPipeline<WidgetUiSnapshot>(
+        scope = scope,
+        applySnapshot = { refreshed ->
+            mergeAndStoreRefreshedSnapshot(refreshed)
+        },
+        onRollbackRendered = { recovered ->
+            val ctx = cachedAppContext ?: return@WidgetMutationPipeline
+            val snapshotToRender = synchronized(snapshotLock) { _snapshotFlow.value } ?: recovered
+            runCatching {
+                DirectWidgetRenderer.renderAll(
+                    context = ctx,
+                    snapshot = snapshotToRender,
+                    isContentFlip = false,
+                    isFilterFlip = false,
+                )
+            }
+        },
+        onRefreshRendered = { refreshed ->
+            val ctx = cachedAppContext ?: return@WidgetMutationPipeline
+            val snapshotToRender = synchronized(snapshotLock) { _snapshotFlow.value } ?: refreshed
+            runCatching {
+                DirectWidgetRenderer.renderAll(
+                    context = ctx,
+                    snapshot = snapshotToRender,
+                    isContentFlip = false,
+                    isFilterFlip = false,
+                )
+            }
+        },
+    )
+
+    private fun mergeAndStoreRefreshedSnapshot(refreshed: WidgetUiSnapshot): WidgetUiSnapshot {
+        return synchronized(snapshotLock) {
+            val previous = _snapshotFlow.value
+            val now = SystemClock.elapsedRealtime()
+            val mergedStates = refreshed.widgetStates.mapValues { (widgetId, state) ->
+                val prevState = previous?.stateForWidget(widgetId)
+                val activeId = refreshed.resolveActiveChecklist(widgetId)?.id
+                val stillConfirming = activeId != null &&
+                    resetConfirmChecklistByWidget[widgetId] == activeId &&
+                    now < (resetConfirmDeadlineByWidget[widgetId] ?: 0L) &&
+                    (prevState?.isResetConfirmActive == true)
+                if (!stillConfirming) {
+                    clearResetConfirmLocked(widgetId)
+                }
+                state.copy(
+                    isResetConfirmActive = stillConfirming,
+                    checklistFlipSlot = prevState?.checklistFlipSlot ?: 0,
+                )
+            }
+            refreshed.copy(widgetStates = mergedStates).also {
+                _snapshotFlow.value = it
+            }
+        }
+    }
+
     fun getAllActiveWidgetIds(context: Context): IntArray {
         val appContext = context.applicationContext
+        cachedAppContext = appContext
         val manager = AppWidgetManager.getInstance(appContext)
         val gridIds = manager.getAppWidgetIds(
             ComponentName(appContext, TotalCheckWidgetReceiver::class.java)
@@ -142,20 +330,42 @@ object WidgetSyncManager {
     }
 
     suspend fun ensureInitialized(context: Context): WidgetUiSnapshot {
-        _snapshotFlow.value?.let { return it }
         val appContext = context.applicationContext
-        val loaded = loadSnapshotFromStorage(
+        cachedAppContext = appContext
+        _snapshotFlow.value?.let { return it }
+        // Seed initial data outside the pipeline so any notifyDataChanged cannot re-enter.
+        runCatching {
+            val db = AppDatabase.getInstance(appContext)
+            val dao = db.checklistDao()
+            if (dao.getChecklistCount() == 0) {
+                ChecklistRepository(appContext, dao, db.reminderDao()).seedInitialDataIfNeeded()
+            }
+        }
+        pipeline.enqueueRefresh {
+            if (_snapshotFlow.value != null) {
+                null
+            } else {
+                loadSnapshotFromStorage(
+                    appContext = appContext,
+                    preserveResetState = false,
+                )
+            }
+        }
+        return _snapshotFlow.value ?: loadSnapshotFromStorage(
             appContext = appContext,
-            seedIfEmpty = true,
             preserveResetState = false,
-        )
-        synchronized(snapshotLock) {
-            return _snapshotFlow.value ?: loaded.also { _snapshotFlow.value = it }
+        ).also { loaded ->
+            synchronized(snapshotLock) {
+                if (_snapshotFlow.value == null) {
+                    _snapshotFlow.value = loaded
+                }
+            }
         }
     }
 
     fun onThemeChanged(context: Context, newThemeConfig: ThemeConfig) {
         val appContext = context.applicationContext
+        cachedAppContext = appContext
         overrideThemeConfig = newThemeConfig
         if (getAllActiveWidgetIds(appContext).isEmpty()) {
             synchronized(snapshotLock) {
@@ -172,12 +382,14 @@ object WidgetSyncManager {
         }
         if (updatedSnapshot != null) {
             scope.launch {
-                DirectWidgetRenderer.renderAll(
-                    context = appContext,
-                    snapshot = updatedSnapshot,
-                    isContentFlip = false,
-                    isFilterFlip = false,
-                )
+                runCatching {
+                    DirectWidgetRenderer.renderAll(
+                        context = appContext,
+                        snapshot = updatedSnapshot,
+                        isContentFlip = false,
+                        isFilterFlip = false,
+                    )
+                }
             }
         } else {
             notifyDataChanged(appContext)
@@ -186,6 +398,7 @@ object WidgetSyncManager {
 
     fun notifyDataChanged(context: Context) {
         val appContext = context.applicationContext
+        cachedAppContext = appContext
         synchronized(snapshotLock) {
             notifyDebounceJob?.cancel()
             notifyDebounceJob = scope.launch {
@@ -197,51 +410,28 @@ object WidgetSyncManager {
 
     suspend fun notifyDataChangedNow(context: Context) {
         val appContext = context.applicationContext
+        cachedAppContext = appContext
         synchronized(snapshotLock) {
             notifyDebounceJob?.cancel()
             notifyDebounceJob = null
         }
-        val activeWidgetIds = getAllActiveWidgetIds(appContext)
-        if (activeWidgetIds.isEmpty()) {
-            synchronized(snapshotLock) {
-                _snapshotFlow.value = null
+        pipeline.enqueueRefresh {
+            val activeIdsResult = runCatching { getAllActiveWidgetIds(appContext) }
+            val activeWidgetIds = activeIdsResult.getOrNull() ?: return@enqueueRefresh null
+            runCatching {
+                UserPreferencesRepository(appContext)
+                    .pruneOrphanWidgetPreferences(activeWidgetIds.toSet())
             }
-            return
-        }
-        runCatching {
-            val refreshed = loadSnapshotFromStorage(
+            if (activeWidgetIds.isEmpty()) {
+                synchronized(snapshotLock) {
+                    _snapshotFlow.value = null
+                }
+                return@enqueueRefresh null
+            }
+            loadSnapshotFromStorage(
                 appContext = appContext,
-                seedIfEmpty = false,
                 preserveResetState = true,
                 activeWidgetIds = activeWidgetIds,
-            )
-            val finalSnapshot = synchronized(snapshotLock) {
-                val previous = _snapshotFlow.value
-                val now = SystemClock.elapsedRealtime()
-                val mergedStates = refreshed.widgetStates.mapValues { (widgetId, state) ->
-                    val prevState = previous?.stateForWidget(widgetId)
-                    val activeId = refreshed.resolveActiveChecklist(widgetId)?.id
-                    val stillConfirming = activeId != null &&
-                        resetConfirmChecklistByWidget[widgetId] == activeId &&
-                        now < (resetConfirmDeadlineByWidget[widgetId] ?: 0L) &&
-                        (prevState?.isResetConfirmActive == true)
-                    if (!stillConfirming) {
-                        clearResetConfirmLocked(widgetId)
-                    }
-                    state.copy(
-                        isResetConfirmActive = stillConfirming,
-                        checklistFlipSlot = prevState?.checklistFlipSlot ?: 0,
-                    )
-                }
-                refreshed.copy(widgetStates = mergedStates).also {
-                    _snapshotFlow.value = it
-                }
-            }
-            DirectWidgetRenderer.renderAll(
-                context = appContext,
-                snapshot = finalSnapshot,
-                isContentFlip = false,
-                isFilterFlip = false,
             )
         }
     }
@@ -249,6 +439,26 @@ object WidgetSyncManager {
     fun onWidgetsDeleted(context: Context, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         val appContext = context.applicationContext
+        cachedAppContext = appContext
+        clearInMemoryWidgetStates(appWidgetIds)
+        scope.launch {
+            runCatching {
+                UserPreferencesRepository(appContext).clearWidgetPreferences(appWidgetIds)
+            }
+        }
+    }
+
+    suspend fun onWidgetsDeletedNow(context: Context, appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
+        val appContext = context.applicationContext
+        cachedAppContext = appContext
+        clearInMemoryWidgetStates(appWidgetIds)
+        runCatching {
+            UserPreferencesRepository(appContext).clearWidgetPreferences(appWidgetIds)
+        }
+    }
+
+    private fun clearInMemoryWidgetStates(appWidgetIds: IntArray) {
         synchronized(snapshotLock) {
             for (id in appWidgetIds) {
                 clearResetConfirmLocked(id)
@@ -260,11 +470,6 @@ object WidgetSyncManager {
                     for (id in appWidgetIds) remove(id)
                 }
                 _snapshotFlow.value = current.copy(widgetStates = nextMap)
-            }
-        }
-        scope.launch {
-            runCatching {
-                UserPreferencesRepository(appContext).clearWidgetPreferences(appWidgetIds)
             }
         }
     }
@@ -284,30 +489,45 @@ object WidgetSyncManager {
     ): Boolean {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return true
         val appContext = context.applicationContext
-        val step = synchronized(snapshotLock) {
+        cachedAppContext = appContext
+        val stepAndPersist: Pair<FastCommandStep, Deferred<Result<Unit>>?> = synchronized(snapshotLock) {
             val current = _snapshotFlow.value ?: return false
-            computeCommandStepLocked(
+            val computed = computeCommandStepLocked(
                 current = current,
                 appWidgetId = appWidgetId,
                 command = command,
                 itemId = itemId,
                 checklistId = checklistId,
                 direction = direction,
-            )
-        } ?: return true // Command is a valid no-op on warm snapshot.
+            ) ?: return true // Command is a valid no-op on warm snapshot.
+            // Enqueue persistence synchronously inside snapshotLock so any subsequent
+            // notifyDataChangedNow() is strictly ordered AFTER this persist in the FIFO channel.
+            val deferred = computed.persistAction?.let { persist ->
+                pipeline.submitPersist(
+                    action = { persist(appContext) },
+                    loadRollbackSnapshot = {
+                        val activeIds = runCatching { getAllActiveWidgetIds(appContext) }
+                            .getOrDefault(IntArray(0))
+                        if (activeIds.isEmpty()) {
+                            null
+                        } else {
+                            loadSnapshotFromStorage(
+                                appContext = appContext,
+                                preserveResetState = true,
+                                activeWidgetIds = activeIds,
+                            )
+                        }
+                    },
+                )
+            }
+            computed to deferred
+        }
+        val (step, persistDeferred) = stepAndPersist
 
         if (step.delayForRippleMs > 0L) {
             // Allow Launcher's local <ripple> feedback to bloom before replacing RemoteViews.
             val expectedToggleGen = step.toggleGeneration
-            val persistAction = step.persistAction
             onScheduleAsync { ctx ->
-                val persistJob = persistAction?.let { persist ->
-                    scope.launch {
-                        dbWriteMutex.withLock {
-                            persist(ctx)
-                        }
-                    }
-                }
                 delay(step.delayForRippleMs)
                 val latestSnapshot = synchronized(snapshotLock) {
                     if (toggleGenerationByWidget[appWidgetId] == expectedToggleGen) {
@@ -317,14 +537,16 @@ object WidgetSyncManager {
                     }
                 }
                 if (latestSnapshot != null) {
-                    DirectWidgetRenderer.renderAll(
-                        context = ctx,
-                        snapshot = latestSnapshot,
-                        isContentFlip = false,
-                        isFilterFlip = false,
-                    )
+                    runCatching {
+                        DirectWidgetRenderer.renderAll(
+                            context = ctx,
+                            snapshot = latestSnapshot,
+                            isContentFlip = false,
+                            isFilterFlip = false,
+                        )
+                    }
                 }
-                persistJob?.join()
+                persistDeferred?.await()
             }
         } else {
             val targetId = step.targetAppWidgetId
@@ -346,11 +568,9 @@ object WidgetSyncManager {
                     isFilterFlip = false,
                 )
             }
-            step.persistAction?.let { persist ->
-                onScheduleAsync { ctx ->
-                    dbWriteMutex.withLock {
-                        persist(ctx)
-                    }
+            if (persistDeferred != null) {
+                onScheduleAsync {
+                    persistDeferred.await()
                 }
             }
         }
@@ -384,6 +604,7 @@ object WidgetSyncManager {
         direction: Int,
     ) {
         val appContext = context.applicationContext
+        cachedAppContext = appContext
         ensureInitialized(appContext)
         var pendingAsync: (suspend (Context) -> Unit)? = null
         val didRunFast = tryHandleFastCommand(
@@ -406,9 +627,10 @@ object WidgetSyncManager {
         work: suspend (Context) -> Unit,
     ) {
         val appContext = context.applicationContext
+        cachedAppContext = appContext
         scope.launch {
             try {
-                work(appContext)
+                runCatching { work(appContext) }
             } finally {
                 pendingResult.finish()
             }
@@ -468,12 +690,12 @@ object WidgetSyncManager {
                     persistAction = { ctx ->
                         val now = System.currentTimeMillis()
                         val db = AppDatabase.getInstance(ctx)
-                        db.checklistDao().updateItemChecked(
-                            itemId = itemId,
-                            isChecked = finalChecked,
-                            updatedAt = now
-                        )
-                        runCatching {
+                        db.withTransaction {
+                            db.checklistDao().updateItemChecked(
+                                itemId = itemId,
+                                isChecked = finalChecked,
+                                updatedAt = now
+                            )
                             db.itemStatusLogDao().insertLog(
                                 ItemStatusLogEntity(
                                     itemId = itemId,
@@ -608,21 +830,23 @@ object WidgetSyncManager {
                         persistAction = { ctx ->
                             val now = System.currentTimeMillis()
                             val db = AppDatabase.getInstance(ctx)
-                            val dao = db.checklistDao()
-                            val checkedIds = dao.getCheckedItemIds(targetId)
-                            dao.resetChecklistItems(targetId, updatedAt = now)
-                            if (checkedIds.isNotEmpty()) {
-                                val logs = checkedIds.map { id ->
-                                    ItemStatusLogEntity(
-                                        itemId = id,
-                                        checklistId = targetId,
-                                        actionType = ItemStatusLogEntity.ActionType.RESET,
-                                        previousValue = "true",
-                                        newValue = "false",
-                                        occurredAt = now
-                                    )
+                            db.withTransaction {
+                                val dao = db.checklistDao()
+                                val checkedIds = dao.getCheckedItemIds(targetId)
+                                dao.resetChecklistItems(targetId, updatedAt = now)
+                                if (checkedIds.isNotEmpty()) {
+                                    val logs = checkedIds.map { id ->
+                                        ItemStatusLogEntity(
+                                            itemId = id,
+                                            checklistId = targetId,
+                                            actionType = ItemStatusLogEntity.ActionType.RESET,
+                                            previousValue = "true",
+                                            newValue = "false",
+                                            occurredAt = now
+                                        )
+                                    }
+                                    db.itemStatusLogDao().insertLogs(logs)
                                 }
-                                runCatching { db.itemStatusLogDao().insertLogs(logs) }
                             }
                         },
                     )
@@ -655,21 +879,23 @@ object WidgetSyncManager {
                     persistAction = { ctx ->
                         val now = System.currentTimeMillis()
                         val db = AppDatabase.getInstance(ctx)
-                        val dao = db.checklistDao()
-                        val checkedIds = dao.getCheckedItemIds(targetId)
-                        dao.resetChecklistItems(targetId, updatedAt = now)
-                        if (checkedIds.isNotEmpty()) {
-                            val logs = checkedIds.map { id ->
-                                ItemStatusLogEntity(
-                                    itemId = id,
-                                    checklistId = targetId,
-                                    actionType = ItemStatusLogEntity.ActionType.RESET,
-                                    previousValue = "true",
-                                    newValue = "false",
-                                    occurredAt = now
-                                )
+                        db.withTransaction {
+                            val dao = db.checklistDao()
+                            val checkedIds = dao.getCheckedItemIds(targetId)
+                            dao.resetChecklistItems(targetId, updatedAt = now)
+                            if (checkedIds.isNotEmpty()) {
+                                val logs = checkedIds.map { id ->
+                                    ItemStatusLogEntity(
+                                        itemId = id,
+                                        checklistId = targetId,
+                                        actionType = ItemStatusLogEntity.ActionType.RESET,
+                                        previousValue = "true",
+                                        newValue = "false",
+                                        occurredAt = now
+                                    )
+                                }
+                                db.itemStatusLogDao().insertLogs(logs)
                             }
-                            runCatching { db.itemStatusLogDao().insertLogs(logs) }
                         }
                     },
                 )
@@ -722,13 +948,15 @@ object WidgetSyncManager {
                 _snapshotFlow.value = it
             }
         }
-        DirectWidgetRenderer.renderSingleWidgetById(
-            context = appContext,
-            appWidgetId = appWidgetId,
-            snapshot = nextSnapshot,
-            isContentFlip = false,
-            isFilterFlip = false,
-        )
+        runCatching {
+            DirectWidgetRenderer.renderSingleWidgetById(
+                context = appContext,
+                appWidgetId = appWidgetId,
+                snapshot = nextSnapshot,
+                isContentFlip = false,
+                isFilterFlip = false,
+            )
+        }
     }
 
     private fun clearResetConfirmLocked(appWidgetId: Int) {
@@ -740,7 +968,6 @@ object WidgetSyncManager {
 
     private suspend fun loadSnapshotFromStorage(
         appContext: Context,
-        seedIfEmpty: Boolean,
         preserveResetState: Boolean,
         activeWidgetIds: IntArray = getAllActiveWidgetIds(appContext),
     ): WidgetUiSnapshot = withContext(Dispatchers.IO) {
@@ -748,40 +975,28 @@ object WidgetSyncManager {
         val dao = db.checklistDao()
         val reminderDao = db.reminderDao()
         val prefsRepo = UserPreferencesRepository(appContext)
-        if (seedIfEmpty && dao.getChecklistCount() == 0) {
-            ChecklistRepository(appContext, dao, reminderDao).seedInitialDataIfNeeded()
-        }
-        val (checklists, prefsByWidget, allItems, loadedThemeConfig, enabledReminders, loadedDisplayConfigs) = dbWriteMutex.withLock {
-            val loadedChecklists = dao.getAllChecklists()
-            val loadedPrefs = prefsRepo.readAllWidgetStates(activeWidgetIds)
-            val loadedItems = dao.getAllItems().filter { !it.isArchived }
-            val diskThemeConfig = prefsRepo.themeConfig.first()
-            val loadedReminders = reminderDao.getEnabledReminders()
-            val diskDisplayConfigs = prefsRepo.readAllChecklistDisplayConfigs()
-            SnapshotLoadTuple(
-                checklists = loadedChecklists,
-                prefsByWidget = loadedPrefs,
-                allItems = loadedItems,
-                themeConfig = diskThemeConfig,
-                enabledReminders = loadedReminders,
-                displayConfigsByChecklist = diskDisplayConfigs,
-            )
-        }
+        val loadedChecklists = dao.getAllChecklists()
+        val loadedPrefs = prefsRepo.readAllWidgetStates(activeWidgetIds)
+        val loadedItems = dao.getAllItems().filter { !it.isArchived }
+        val diskThemeConfig = prefsRepo.themeConfig.first()
+        val loadedReminders = reminderDao.getEnabledReminders()
+        val diskDisplayConfigs = prefsRepo.readAllChecklistDisplayConfigs()
+
         val pendingOverride = overrideThemeConfig
         val effectiveThemeConfig = if (pendingOverride != null) {
-            if (loadedThemeConfig == pendingOverride) {
+            if (diskThemeConfig == pendingOverride) {
                 overrideThemeConfig = null
             }
             pendingOverride
         } else {
-            loadedThemeConfig
+            diskThemeConfig
         }
-        val itemsByChecklist = allItems.groupBy { it.checklistId }
-        val remindersByChecklist = buildWidgetReminderSummaries(enabledReminders)
+        val itemsByChecklist = loadedItems.groupBy { it.checklistId }
+        val remindersByChecklist = buildWidgetReminderSummaries(loadedReminders)
         val now = SystemClock.elapsedRealtime()
-        val states = prefsByWidget.mapValues { (widgetId, prefs) ->
-            val resolvedChecklist = checklists.firstOrNull { it.id == prefs.selectedChecklistId }
-                ?: checklists.firstOrNull()
+        val states = loadedPrefs.mapValues { (widgetId, prefs) ->
+            val resolvedChecklist = loadedChecklists.firstOrNull { it.id == prefs.selectedChecklistId }
+                ?: loadedChecklists.firstOrNull()
             val keepConfirm = preserveResetState &&
                 resolvedChecklist != null &&
                 resetConfirmChecklistByWidget[widgetId] == resolvedChecklist.id &&
@@ -793,12 +1008,12 @@ object WidgetSyncManager {
             )
         }
         WidgetUiSnapshot(
-            checklists = checklists,
+            checklists = loadedChecklists,
             itemsByChecklist = itemsByChecklist,
             widgetStates = states,
             themeConfig = effectiveThemeConfig,
             remindersByChecklist = remindersByChecklist,
-            displayConfigsByChecklist = loadedDisplayConfigs,
+            displayConfigsByChecklist = diskDisplayConfigs,
         )
     }
 
@@ -812,14 +1027,5 @@ object WidgetSyncManager {
         val persistAction: (suspend (Context) -> Unit)? = null,
         val stage1Generation: Long = 0L,
         val stage1ChecklistId: Long = 0L,
-    )
-
-    private data class SnapshotLoadTuple(
-        val checklists: List<ChecklistEntity>,
-        val prefsByWidget: Map<Int, WidgetPreferences>,
-        val allItems: List<CheckItemEntity>,
-        val themeConfig: ThemeConfig,
-        val enabledReminders: List<ReminderEntity>,
-        val displayConfigsByChecklist: Map<Long, ChecklistDisplayConfig>,
     )
 }

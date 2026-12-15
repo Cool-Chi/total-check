@@ -23,10 +23,14 @@ object NotificationHelper {
 
     const val CHANNEL_ID = "totalcheck_reminders_channel"
 
-    private const val REQ_CONTENT_BASE = 400_000
-    private const val REQ_SNOOZE_ACTION_BASE = 410_000
-    private const val REQ_CHECK_ACTION_BASE = 420_000
-    private const val REQ_SNOOZE_OVERLAY_ACTION_BASE = 430_000
+    internal const val REQ_KIND_CONTENT = 0x20
+    internal const val REQ_KIND_SNOOZE_ACTION = 0x21
+    internal const val REQ_KIND_MARK_ALL_ACTION = 0x22
+    internal const val REQ_KIND_MARK_ITEM_ACTION = 0x23
+    internal const val REQ_KIND_SNOOZE_OVERLAY_ACTION = 0x24
+
+    internal fun encodeRequestCode(kind: Int, id: Int): Int =
+        ((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)
 
     fun ensureChannel(context: Context) {
         val appContext = context.applicationContext
@@ -92,7 +96,7 @@ object NotificationHelper {
         }
         val snoozePendingIntent = PendingIntent.getBroadcast(
             appContext,
-            REQ_SNOOZE_ACTION_BASE + (notificationId and 0xFFFF),
+            encodeRequestCode(REQ_KIND_SNOOZE_ACTION, notificationId),
             snoozeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -165,7 +169,7 @@ object NotificationHelper {
                 }
                 val markAllPendingIntent = PendingIntent.getBroadcast(
                     appContext,
-                    REQ_CHECK_ACTION_BASE + (notificationId and 0xFFFF),
+                    encodeRequestCode(REQ_KIND_MARK_ALL_ACTION, notificationId),
                     markAllIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -211,7 +215,7 @@ object NotificationHelper {
                 }
                 val markItemPendingIntent = PendingIntent.getBroadcast(
                     appContext,
-                    REQ_CHECK_ACTION_BASE + (notificationId and 0xFFFF),
+                    encodeRequestCode(REQ_KIND_MARK_ITEM_ACTION, notificationId),
                     markItemIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -267,7 +271,7 @@ object NotificationHelper {
         }
         return PendingIntent.getActivity(
             context,
-            REQ_CONTENT_BASE + (notificationId and 0xFFFF),
+            encodeRequestCode(REQ_KIND_CONTENT, notificationId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -295,7 +299,7 @@ object NotificationHelper {
         }
         return PendingIntent.getActivity(
             context,
-            REQ_SNOOZE_OVERLAY_ACTION_BASE + (notificationId and 0xFFFF),
+            encodeRequestCode(REQ_KIND_SNOOZE_OVERLAY_ACTION, notificationId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

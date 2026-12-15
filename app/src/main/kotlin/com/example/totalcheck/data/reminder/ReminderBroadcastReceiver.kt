@@ -137,7 +137,12 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
 
                     ACTION_MARK_ALL_CHECKED -> {
                         NotificationHelper.cancelNotificationById(appContext, notificationId)
-                        ReminderScheduler.cancelSnooze(appContext, reminderId)
+                        ReminderScheduler.cancelSnooze(
+                            context = appContext,
+                            reminderId = reminderId,
+                            checklistId = checklistId,
+                            itemId = null,
+                        )
                         if (checklistId > 0L) {
                             repository.checkAllChecklistItems(checklistId)
                             repository.syncWidgetsNow()
@@ -146,7 +151,12 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
 
                     ACTION_MARK_ITEM_CHECKED -> {
                         NotificationHelper.cancelNotificationById(appContext, notificationId)
-                        ReminderScheduler.cancelSnooze(appContext, reminderId)
+                        ReminderScheduler.cancelSnooze(
+                            context = appContext,
+                            reminderId = reminderId,
+                            checklistId = checklistId,
+                            itemId = itemId,
+                        )
                         if (itemId != null && itemId > 0L) {
                             repository.setItemChecked(itemId = itemId, isChecked = true)
                             repository.syncWidgetsNow()

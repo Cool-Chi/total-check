@@ -180,15 +180,18 @@ private data class FlipSlotViewIds(
 
 object DirectWidgetRenderer {
 
-    private const val REQ_LIST_TEMPLATE_BASE = 10_000
-    private const val REQ_TOGGLE_FILTER_BASE = 20_000
-    private const val REQ_RESET_STAGE_BASE = 30_000
-    private const val REQ_PREV_CHECKLIST_BASE = 40_000
-    private const val REQ_NEXT_CHECKLIST_BASE = 50_000
-    private const val REQ_FORCE_RESET_BASE = 60_000
-    private const val REQ_SHOW_ALL_BASE = 70_000
-    private const val REQ_OPEN_APP_BASE = 80_000
-    private const val REQ_OPEN_APP_ADD_BASE = 90_000
+    internal const val REQ_KIND_LIST_TEMPLATE = 0x01
+    internal const val REQ_KIND_TOGGLE_FILTER = 0x02
+    internal const val REQ_KIND_RESET_STAGE = 0x03
+    internal const val REQ_KIND_PREV_CHECKLIST = 0x04
+    internal const val REQ_KIND_NEXT_CHECKLIST = 0x05
+    internal const val REQ_KIND_FORCE_RESET = 0x06
+    internal const val REQ_KIND_SHOW_ALL = 0x07
+    internal const val REQ_KIND_OPEN_APP = 0x08
+    internal const val REQ_KIND_OPEN_APP_ADD = 0x09
+
+    internal fun encodeRequestCode(kind: Int, appWidgetId: Int): Int =
+        ((kind and 0xFF) shl 24) or (appWidgetId and 0x00FFFFFF)
 
     private val FULL_PROGRESS_IDS = ProgressBarGroupIds(
         activeCuratedDarkId = R.id.widget_progress_active_curated_dark,
@@ -834,7 +837,7 @@ object DirectWidgetRenderer {
         )
         val filterIntent = buildBroadcastPendingIntent(
             context = context,
-            requestCodeBase = REQ_TOGGLE_FILTER_BASE,
+            requestKind = REQ_KIND_TOGGLE_FILTER,
             command = TotalCheckWidgetReceiver.CMD_TOGGLE_FILTER,
             appWidgetId = appWidgetId,
         )
@@ -1077,7 +1080,7 @@ object DirectWidgetRenderer {
                     slotIds.btnRecheckId,
                     buildBroadcastPendingIntent(
                         context = context,
-                        requestCodeBase = REQ_FORCE_RESET_BASE,
+                        requestKind = REQ_KIND_FORCE_RESET,
                         command = TotalCheckWidgetReceiver.CMD_FORCE_RESET,
                         appWidgetId = appWidgetId,
                         checklistId = checklist.id,
@@ -1094,7 +1097,7 @@ object DirectWidgetRenderer {
                     slotIds.btnShowAllId,
                     buildBroadcastPendingIntent(
                         context = context,
-                        requestCodeBase = REQ_SHOW_ALL_BASE,
+                        requestKind = REQ_KIND_SHOW_ALL,
                         command = TotalCheckWidgetReceiver.CMD_SHOW_ALL,
                         appWidgetId = appWidgetId,
                     )
@@ -1118,7 +1121,7 @@ object DirectWidgetRenderer {
                 }
                 val templatePendingIntent = PendingIntent.getBroadcast(
                     context,
-                    REQ_LIST_TEMPLATE_BASE + (appWidgetId and 0xFFFF),
+                    encodeRequestCode(REQ_KIND_LIST_TEMPLATE, appWidgetId),
                     templateIntent,
                     templateFlags
                 )
@@ -1422,7 +1425,7 @@ object DirectWidgetRenderer {
         }
         val resetIntent = buildBroadcastPendingIntent(
             context = context,
-            requestCodeBase = REQ_RESET_STAGE_BASE,
+            requestKind = REQ_KIND_RESET_STAGE,
             command = TotalCheckWidgetReceiver.CMD_RESET_STAGE,
             appWidgetId = appWidgetId,
             checklistId = checklistId,
@@ -1462,7 +1465,7 @@ object DirectWidgetRenderer {
             prevButtonId,
             buildBroadcastPendingIntent(
                 context = context,
-                requestCodeBase = REQ_PREV_CHECKLIST_BASE,
+                requestKind = REQ_KIND_PREV_CHECKLIST,
                 command = TotalCheckWidgetReceiver.CMD_SWITCH_CHECKLIST,
                 appWidgetId = appWidgetId,
                 checklistId = checklistId,
@@ -1473,7 +1476,7 @@ object DirectWidgetRenderer {
             nextButtonId,
             buildBroadcastPendingIntent(
                 context = context,
-                requestCodeBase = REQ_NEXT_CHECKLIST_BASE,
+                requestKind = REQ_KIND_NEXT_CHECKLIST,
                 command = TotalCheckWidgetReceiver.CMD_SWITCH_CHECKLIST,
                 appWidgetId = appWidgetId,
                 checklistId = checklistId,
@@ -1484,7 +1487,7 @@ object DirectWidgetRenderer {
 
     private fun buildBroadcastPendingIntent(
         context: Context,
-        requestCodeBase: Int,
+        requestKind: Int,
         command: String,
         appWidgetId: Int,
         checklistId: Long? = null,
@@ -1504,7 +1507,7 @@ object DirectWidgetRenderer {
         }
         return PendingIntent.getBroadcast(
             context,
-            requestCodeBase + (appWidgetId and 0xFFFF),
+            encodeRequestCode(requestKind, appWidgetId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -1530,10 +1533,10 @@ object DirectWidgetRenderer {
                 data = Uri.parse("totalcheck://widget/$appWidgetId/checklist/${checklistId ?: 0L}")
             }
         }
-        val requestCodeBase = if (autoFocusInput) REQ_OPEN_APP_ADD_BASE else REQ_OPEN_APP_BASE
+        val requestKind = if (autoFocusInput) REQ_KIND_OPEN_APP_ADD else REQ_KIND_OPEN_APP
         return PendingIntent.getActivity(
             context,
-            requestCodeBase + (appWidgetId and 0xFFFF),
+            encodeRequestCode(requestKind, appWidgetId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

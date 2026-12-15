@@ -82,7 +82,17 @@ class TotalCheckWidgetReceiver : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        WidgetSyncManager.onWidgetsDeleted(context.applicationContext, appWidgetIds)
+        if (appWidgetIds.isNotEmpty()) {
+            val appContext = context.applicationContext
+            val pendingResult = goAsync()
+            coldScope.launch {
+                try {
+                    WidgetSyncManager.onWidgetsDeletedNow(appContext, appWidgetIds)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
         super.onDeleted(context, appWidgetIds)
     }
 
