@@ -80,8 +80,9 @@ function Test-IsWhitelisted {
     if (Test-IsHardBlocked -Path $norm) { return $false }
 
     if ($norm.StartsWith("app/src/")) { return $true }
+    if ($norm.StartsWith("docs/archive/")) { return $false }
     if ($norm.StartsWith("docs/")) { return $true }
-    if ($norm -in @("SPEC.md", "Milestone.md", "HANDOFF.md")) { return $true }
+    if ($norm -in @("AGENTS.md", "PROJECT_STATE.md")) { return $true }
 
     if ($IncludeGradle -and ($norm -in @("app/build.gradle.kts", "gradle/libs.versions.toml"))) {
         return $true
