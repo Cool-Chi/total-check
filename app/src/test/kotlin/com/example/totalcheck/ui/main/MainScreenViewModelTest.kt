@@ -27,6 +27,13 @@ import com.example.totalcheck.data.parser.TransferReminderSpec
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNull
 
 class MainScreenViewModelTest {
@@ -579,5 +586,76 @@ class MainScreenViewModelTest {
             legacyPrefs.haptics
         )
         assertEquals(SoundSettings(), legacyPrefs.sounds)
+    }
+
+    @Test
+    fun soundEffectCatalog_providesUniqueR8SafeFileKeysForAllEffects() {
+        val safeKeyRegex = Regex("^[a-z0-9_]+$")
+        val seenKeys = HashSet<String>()
+        for (id in SoundEffectId.entries) {
+            val spec = SoundEffectCatalog.specOf(id)
+            assertTrue("Empty or unsafe fileKey for $id: ${id.fileKey}", safeKeyRegex.matches(id.fileKey))
+            assertEquals("Spec fileKey must match SoundEffectId.fileKey for $id", id.fileKey, spec.fileKey)
+            assertTrue("Duplicate fileKey detected: ${id.fileKey}", seenKeys.add(id.fileKey))
+        }
+        assertEquals(SoundEffectId.entries.size, seenKeys.size)
+    }
+
+    @Test
+    fun serialMutationQueue_executesFifoAndIsolatesTaskFailuresWithRollback() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val queue = SerialMutationQueue(scope)
+            val trace = CopyOnWriteArrayList<String>()
+            val firstStarted = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            var optimisticState = "initial"
+
+            queue.enqueue {
+                trace.add("task1_start")
+                firstStarted.complete(Unit)
+                releaseFirst.await()
+                optimisticState = "task1_committed"
+                trace.add("task1_done")
+            }
+
+            // Enqueue task 2 (fails and rolls back) and task 3 (must still run after task 2 fails)
+            queue.enqueue {
+                trace.add("task2_start")
+                val before = optimisticState
+                optimisticState = "task2_optimistic"
+                val result = runCatching { throw IllegalStateException("Simulated persistence failure") }
+                if (result.isFailure) {
+                    optimisticState = before
+                    trace.add("task2_rolled_back")
+                    throw result.exceptionOrNull()!!
+                }
+            }
+
+            queue.enqueue {
+                trace.add("task3_start:$optimisticState")
+                optimisticState = "task3_committed"
+                trace.add("task3_done")
+            }
+
+            firstStarted.await()
+            releaseFirst.complete(Unit)
+            queue.closeAndJoin()
+
+            assertEquals("task3_committed", optimisticState)
+            assertEquals(
+                listOf(
+                    "task1_start",
+                    "task1_done",
+                    "task2_start",
+                    "task2_rolled_back",
+                    "task3_start:task1_committed",
+                    "task3_done"
+                ),
+                trace.toList()
+            )
+        } finally {
+            scope.cancel()
+        }
     }
 }

@@ -130,6 +130,7 @@ import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 import kotlin.math.max
@@ -1780,10 +1781,32 @@ private fun CompactSettingsTextField(
 
     var localText by remember(syncKey) { mutableStateOf(value) }
     var isFocused by remember(syncKey) { mutableStateOf(false) }
+    var hasPendingLocalEdit by remember(syncKey) { mutableStateOf(false) }
+    var lastObservedExternalValue by remember(syncKey) { mutableStateOf(value) }
     val currentOnTextInputFocusChanged by rememberUpdatedState(onTextInputFocusChanged)
+
+    val flushHolder = remember(syncKey) {
+        object {
+            var onValueChange: (String) -> Unit = onValueChange
+            var localText: String = value
+            var externalValue: String = value
+            var hasPendingEdit: Boolean = false
+        }
+    }
+    flushHolder.onValueChange = onValueChange
+    flushHolder.localText = localText
+    flushHolder.externalValue = value
+    flushHolder.hasPendingEdit = hasPendingLocalEdit
 
     DisposableEffect(syncKey) {
         onDispose {
+            if (flushHolder.hasPendingEdit) {
+                flushHolder.hasPendingEdit = false
+                val flushed = flushHolder.localText.trim()
+                if (flushed != flushHolder.externalValue) {
+                    flushHolder.onValueChange(flushed)
+                }
+            }
             if (isFocused) {
                 isFocused = false
                 currentOnTextInputFocusChanged(false)
@@ -1791,11 +1814,29 @@ private fun CompactSettingsTextField(
         }
     }
 
+    LaunchedEffect(syncKey, localText, hasPendingLocalEdit) {
+        if (!hasPendingLocalEdit) return@LaunchedEffect
+        delay(300L)
+        if (hasPendingLocalEdit) {
+            hasPendingLocalEdit = false
+            flushHolder.hasPendingEdit = false
+            if (localText != flushHolder.externalValue) {
+                flushHolder.onValueChange(localText)
+            }
+        }
+    }
+
     LaunchedEffect(value, isFocused) {
-        if (!isFocused && localText != value) {
-            localText = value
-        } else if (isFocused && localText.trim() != value.trim()) {
-            // 當使用者點擊語意範本或恢復預設等外部變更時立即同步
+        val externalChanged = value != lastObservedExternalValue
+        if (externalChanged) {
+            lastObservedExternalValue = value
+            if (localText != value) {
+                // 外部主動變更（例如點擊語意範本或恢復預設）時立即同步並清除待送草稿
+                hasPendingLocalEdit = false
+                flushHolder.hasPendingEdit = false
+                localText = value
+            }
+        } else if (!hasPendingLocalEdit && !isFocused && localText != value) {
             localText = value
         }
     }
@@ -1849,8 +1890,12 @@ private fun CompactSettingsTextField(
                         value = localText,
                         onValueChange = { raw ->
                             val clean = ChecklistDisplayConfig.sanitizeSingleLineInput(raw, maxLength)
-                            localText = clean
-                            onValueChange(clean)
+                            if (clean != localText) {
+                                localText = clean
+                                hasPendingLocalEdit = true
+                                flushHolder.localText = clean
+                                flushHolder.hasPendingEdit = true
+                            }
                         },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(
@@ -1875,8 +1920,14 @@ private fun CompactSettingsTextField(
                                 }
                                 if (!nextFocused) {
                                     val trimmed = localText.trim()
+                                    val hadPending = hasPendingLocalEdit
+                                    hasPendingLocalEdit = false
+                                    flushHolder.hasPendingEdit = false
                                     if (trimmed != localText) {
                                         localText = trimmed
+                                        flushHolder.localText = trimmed
+                                    }
+                                    if (hadPending || trimmed != value) {
                                         onValueChange(trimmed)
                                     }
                                 }
@@ -1893,7 +1944,10 @@ private fun CompactSettingsTextField(
                             .clickable(
                                 role = Role.Button,
                                 onClick = {
+                                    hasPendingLocalEdit = false
+                                    flushHolder.hasPendingEdit = false
                                     localText = ""
+                                    flushHolder.localText = ""
                                     onValueChange("")
                                 }
                             ),

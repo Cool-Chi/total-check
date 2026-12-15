@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.totalcheck.data.preferences.SoundSettings
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,7 +57,11 @@ internal class TactileSounds(context: Context) {
     @Volatile
     private var released: Boolean = false
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val poolLock = Any()
+
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
 
     private val soundPool: SoundPool = SoundPool.Builder()
         .setMaxStreams(6)
@@ -98,18 +103,28 @@ internal class TactileSounds(context: Context) {
                 val loadedId = runCatching {
                     val resId = spec.rawResId
                     if (resId != null) {
-                        soundPool.load(appContext, resId, spec.priority)
+                        synchronized(poolLock) {
+                            if (released) 0 else soundPool.load(appContext, resId, spec.priority)
+                        }
                     } else {
-                        val fileName = "${effectId.name.lowercase()}_${spec.synthRecipe.cacheSignature()}.wav"
+                        val fileName = "${spec.fileKey}_${spec.synthRecipe.cacheSignature()}.wav"
                         val wavFile = File(cacheDir, fileName)
                         if (!wavFile.exists() || wavFile.length() <= 44L) {
-                            wavFile.writeBytes(SoundEffectCatalog.renderWavBytes(spec.synthRecipe))
+                            val wavBytes = SoundEffectCatalog.renderWavBytes(spec.synthRecipe)
+                            val tmpFile = File(cacheDir, "$fileName.tmp")
+                            tmpFile.writeBytes(wavBytes)
+                            if (!tmpFile.renameTo(wavFile)) {
+                                tmpFile.copyTo(wavFile, overwrite = true)
+                                tmpFile.delete()
+                            }
                         }
-                        soundPool.load(wavFile.absolutePath, spec.priority)
+                        synchronized(poolLock) {
+                            if (released) 0 else soundPool.load(wavFile.absolutePath, spec.priority)
+                        }
                     }
                 }.getOrDefault(0)
 
-                if (loadedId > 0) {
+                if (loadedId > 0 && !released) {
                     soundIds[effectId] = loadedId
                 }
             }
@@ -117,10 +132,17 @@ internal class TactileSounds(context: Context) {
     }
 
     fun release() {
-        if (released) return
-        released = true
+        val shouldRelease = synchronized(poolLock) {
+            if (released) {
+                false
+            } else {
+                released = true
+                runCatching { soundPool.release() }
+                true
+            }
+        }
+        if (!shouldRelease) return
         scope.cancel()
-        runCatching { soundPool.release() }
         soundIds.clear()
         loadedSoundIds.clear()
     }
@@ -141,6 +163,7 @@ internal class TactileSounds(context: Context) {
     private fun playInternal(
         effectId: SoundEffectId,
         bypassSettingsCheck: Boolean = false,
+        bypassCooldown: Boolean = false,
         volumeMultiplier: Float = 1.0f,
         rateMultiplier: Float = 1.0f,
     ) {
@@ -152,7 +175,7 @@ internal class TactileSounds(context: Context) {
         val now = SystemClock.uptimeMillis()
         val ordinal = effectId.ordinal
         val lastAt = lastPlayedAtMs[ordinal]
-        if (!bypassSettingsCheck && spec.cooldownMs > 0L && (now - lastAt) < spec.cooldownMs) {
+        if (!bypassCooldown && spec.cooldownMs > 0L && (now - lastAt) < spec.cooldownMs) {
             return
         }
         lastPlayedAtMs[ordinal] = now
@@ -162,8 +185,12 @@ internal class TactileSounds(context: Context) {
 
         val volume = (spec.defaultVolume * volumeMultiplier).coerceIn(0.02f, 1.0f)
         val rate = (spec.defaultRate * rateMultiplier).coerceIn(0.5f, 2.0f)
-        runCatching {
-            soundPool.play(sampleId, volume, volume, spec.priority, 0, rate)
+        synchronized(poolLock) {
+            if (!released) {
+                runCatching {
+                    soundPool.play(sampleId, volume, volume, spec.priority, 0, rate)
+                }
+            }
         }
     }
 
@@ -174,7 +201,6 @@ internal class TactileSounds(context: Context) {
     }
 
     fun playTabSwitch(fromListSwipe: Boolean = false) {
-        val spec = SoundEffectCatalog.specOf(SoundEffectId.TAB_SWITCH)
         val enabled = if (fromListSwipe) {
             settings.effectiveListAndDrag
         } else {
@@ -184,6 +210,7 @@ internal class TactileSounds(context: Context) {
         playInternal(
             effectId = SoundEffectId.TAB_SWITCH,
             bypassSettingsCheck = true,
+            bypassCooldown = false,
             volumeMultiplier = if (fromListSwipe) 0.88f else 1.0f,
             rateMultiplier = if (fromListSwipe) 0.96f else 1.0f,
         )
@@ -256,19 +283,23 @@ internal class TactileSounds(context: Context) {
         when (group) {
             SoundPreviewGroup.Master -> playInternal(
                 effectId = SoundEffectId.UI_TOGGLE,
-                bypassSettingsCheck = true
+                bypassSettingsCheck = true,
+                bypassCooldown = true,
             )
             SoundPreviewGroup.UiClicks -> playInternal(
                 effectId = SoundEffectId.UI_CLICK,
-                bypassSettingsCheck = true
+                bypassSettingsCheck = true,
+                bypassCooldown = true,
             )
             SoundPreviewGroup.ListAndDrag -> playInternal(
                 effectId = SoundEffectId.ITEM_ADD,
-                bypassSettingsCheck = true
+                bypassSettingsCheck = true,
+                bypassCooldown = true,
             )
             SoundPreviewGroup.HoldAndWheel -> playInternal(
                 effectId = SoundEffectId.HOLD_CHARGE_COMPLETE,
-                bypassSettingsCheck = true
+                bypassSettingsCheck = true,
+                bypassCooldown = true,
             )
         }
     }
@@ -280,6 +311,7 @@ internal class TactileSounds(context: Context) {
         playInternal(
             effectId = SoundEffectId.MODAL_CLOSE,
             bypassSettingsCheck = true,
+            bypassCooldown = true,
             volumeMultiplier = 0.72f,
             rateMultiplier = 1.08f,
         )

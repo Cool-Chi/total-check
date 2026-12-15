@@ -179,11 +179,11 @@ private class TagRowBoundsHolder {
     var fractionsBuffer: FloatArray = FloatArray(16)
     var scalesBuffer: FloatArray = FloatArray(16)
     var unscaledLeftsBuffer: FloatArray = FloatArray(16)
-    val visualLefts = FloatArray(64)
-    val visualRights = FloatArray(64)
-    val visualHeights = FloatArray(64)
-    val unscaledHeights = FloatArray(64)
-    val layoutUnscaledLefts = FloatArray(64)
+    var visualLefts: FloatArray = FloatArray(16)
+    var visualRights: FloatArray = FloatArray(16)
+    var visualHeights: FloatArray = FloatArray(16)
+    var unscaledHeights: FloatArray = FloatArray(16)
+    var layoutUnscaledLefts: FloatArray = FloatArray(16)
     var count: Int = 0
     var maxTagHeightPx: Int = 0
 
@@ -202,8 +202,8 @@ private class TagRowBoundsHolder {
     }
 
     fun ensureCapacity(size: Int) {
-        if (placeablesBuffer.size < size) {
-            val nextSize = maxOf(size, placeablesBuffer.size * 2)
+        if (placeablesBuffer.size < size || visualLefts.size < size) {
+            val nextSize = maxOf(size, placeablesBuffer.size * 2, visualLefts.size * 2)
             placeablesBuffer = arrayOfNulls(nextSize)
             idsBuffer = LongArray(nextSize)
             baseWidthsBuffer = FloatArray(nextSize)
@@ -211,6 +211,11 @@ private class TagRowBoundsHolder {
             fractionsBuffer = FloatArray(nextSize)
             scalesBuffer = FloatArray(nextSize)
             unscaledLeftsBuffer = FloatArray(nextSize)
+            visualLefts = FloatArray(nextSize)
+            visualRights = FloatArray(nextSize)
+            visualHeights = FloatArray(nextSize)
+            unscaledHeights = FloatArray(nextSize)
+            layoutUnscaledLefts = FloatArray(nextSize)
         }
     }
 

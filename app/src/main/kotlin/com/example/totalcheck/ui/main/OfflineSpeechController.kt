@@ -571,13 +571,19 @@ internal class OfflineSpeechSession(
                     return
                 }
 
-                // 尚未收得有效文字且遭遇語系不符／離線包拒接／服務綁定錯誤：透明切換下一個候選方案重試
-                if (fallbackDraft.isEmpty() && isRetryableError(error) && attemptIndex + 1 < attemptPlan.size) {
+                // 尚未收得有效文字且遭遇語系不符／離線包拒接／服務綁定錯誤：僅於仍在錄音聆聽階段透明切換下一個候選方案重試
+                val currentPhase = phaseState.value
+                val isListeningPhase = currentPhase == OfflineSpeechPhase.LISTENING_TAP ||
+                    currentPhase == OfflineSpeechPhase.LISTENING_HOLD
+                if (isListeningPhase && fallbackDraft.isEmpty() && isRetryableError(error) && attemptIndex + 1 < attemptPlan.size) {
                     val nextIndex = attemptIndex + 1
                     destroyCurrentRecognizerOnly()
                     clearRetryRunnable()
                     val runnable = Runnable {
-                        if (token == sessionToken && phaseState.value.isActive) {
+                        val phaseNow = phaseState.value
+                        if (token == sessionToken &&
+                            (phaseNow == OfflineSpeechPhase.LISTENING_TAP || phaseNow == OfflineSpeechPhase.LISTENING_HOLD)
+                        ) {
                             launchAttempt(token, nextIndex)
                         }
                     }
@@ -692,11 +698,22 @@ internal class OfflineSpeechSession(
             return
         }
         val activeToken = sessionToken
+        clearRetryRunnable()
+        val activeRecognizer = recognizer
+        if (activeRecognizer == null) {
+            val fallbackDraft = lastPartialText.trim()
+            cleanupSession()
+            if (fallbackDraft.isNotEmpty()) {
+                onDiagnosticSuccess()
+                onFinalText(fallbackDraft)
+            }
+            return
+        }
         phaseState.value = OfflineSpeechPhase.FINISHING
         rmsLevelState.floatValue = 0f
         scheduleFinishSafetyTimeout(activeToken)
         runCatching {
-            recognizer?.stopListening()
+            activeRecognizer.stopListening()
         }.onFailure {
             val fallbackDraft = lastPartialText.trim()
             cleanupSession()

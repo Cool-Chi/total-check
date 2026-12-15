@@ -36,23 +36,23 @@ internal enum class SoundEffectGroup {
  *      變更後無須手動清除 App 快取即會自動重生 WAV。
  * 4. 完整對照表與替換範例請參閱 `docs/SOUND_EFFECTS_GUIDE.md`。
  */
-internal enum class SoundEffectId {
-    UI_CLICK,
-    TAB_SWITCH,
-    UI_TOGGLE,
-    ITEM_ADD,
-    MODAL_OPEN,
-    MODAL_CLOSE,
-    DESTRUCTIVE_CONFIRM,
-    ERROR_ALERT,
-    VOICE_START,
-    VOICE_STOP,
-    ALL_COMPLETED,
-    DRAG_PICKUP,
-    DRAG_SWAP_TICK,
-    DRAG_DROP,
-    HOLD_CHARGE_COMPLETE,
-    WHEEL_TICK,
+internal enum class SoundEffectId(val fileKey: String) {
+    UI_CLICK("ui_click"),
+    TAB_SWITCH("tab_switch"),
+    UI_TOGGLE("ui_toggle"),
+    ITEM_ADD("item_add"),
+    MODAL_OPEN("modal_open"),
+    MODAL_CLOSE("modal_close"),
+    DESTRUCTIVE_CONFIRM("destructive_confirm"),
+    ERROR_ALERT("error_alert"),
+    VOICE_START("voice_start"),
+    VOICE_STOP("voice_stop"),
+    ALL_COMPLETED("all_completed"),
+    DRAG_PICKUP("drag_pickup"),
+    DRAG_SWAP_TICK("drag_swap_tick"),
+    DRAG_DROP("drag_drop"),
+    HOLD_CHARGE_COMPLETE("hold_charge_complete"),
+    WHEEL_TICK("wheel_tick"),
 }
 
 /**
@@ -101,6 +101,7 @@ internal data class SynthRecipe(
  */
 internal data class SoundEffectSpec(
     val id: SoundEffectId,
+    val fileKey: String = id.fileKey,
     val group: SoundEffectGroup,
     @RawRes val rawResId: Int? = null,
     val defaultVolume: Float,
