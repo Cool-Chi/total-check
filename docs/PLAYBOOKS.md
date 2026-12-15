@@ -126,9 +126,9 @@
   - 準備 `2048x2048` 背景透明之 RGBA PNG 原圖。
   - 統一滿版不透明展示底色為 **`#0B0D10`**（Obsidian `--color-canvas`，`RGB(11, 13, 16)`，Alpha `255`）。
 - [ ] **套用 Android 適應性圖示安全區（Safe Zone）並產出全密度資源**：
-  - 將原圖主體等比縮放至畫布 **68%**（約 `1392x1392` 置中於 `2048x2048` 透明畫布），確保 Pixel Launcher 與 HyperOS 各種形狀裁切不截斷主體。
-  - 依各密度輸出覆蓋舊版啟動圖示 `app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/`（`48` / `72` / `96` / `144` / `192` px）之 `ic_launcher.png`（`#0B0D10` 滿版不透明底）與 `ic_launcher_round.png`。
+  - 先裁切原圖緊密非透明邊界以消除偏移；針對適應性前景與單色層（`108dp` 畫布，系統可見裁切區為中央 `72dp` / `66.7%`），將主體等比縮放至 `108dp` 畫布的 **50%**（`1024x1024` 置中於 `2048x2048` 透明畫布，即佔可見視窗 **75%**、四周保留約 `12.5%` 呼吸邊距），確保 Pixel Launcher 與 HyperOS 各種形狀裁切不截斷主體。
   - 依對應適應性前景密度（`108` / `162` / `216` / `324` / `432` px）同步覆蓋 `app/src/main/res/drawable-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_foreground.png`。
+  - 針對舊版啟動圖示（`48dp` 全畫布皆為可見區），將主體縮放至畫布 **75%** 並光學置中於 `#0B0D10` 滿版底色，依各密度輸出覆蓋 `app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/`（`48` / `72` / `96` / `144` / `192` px）之 `ic_launcher.png` 與 `ic_launcher_round.png`。
 - [ ] **同步背景層與 Android 13+ 主題單色層**：
   - 確認 `app/src/main/res/drawable/ic_launcher_background.xml`（或對應背景資源）與 `#0B0D10` 一致，並保留 `mipmap-anydpi-v26/ic_launcher*.xml` 適應性宣告。
   - 提取原圖 Alpha 通道生成純白剪影（`#FFFFFF` + 原 Alpha），覆蓋各密度 `drawable-*/ic_launcher_monochrome.png` 供 Android 13+ 主題圖標使用。
