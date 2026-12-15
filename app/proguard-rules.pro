@@ -7,6 +7,7 @@
 
 # Keep Android Manifest entry points (Activity, Widget Providers, BroadcastReceivers, RemoteViewsService)
 -keep class com.example.totalcheck.MainActivity { *; }
+-keep class com.example.totalcheck.ui.main.SnoozeOverlayActivity { *; }
 -keep class com.example.totalcheck.data.widget.TotalCheckWidgetReceiver { *; }
 -keep class com.example.totalcheck.data.widget.TotalCheckCounterWidgetReceiver { *; }
 -keep class com.example.totalcheck.data.widget.TotalCheckWidgetViewsService { *; }
