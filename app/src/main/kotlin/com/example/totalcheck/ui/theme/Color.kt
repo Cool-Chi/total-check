@@ -1,47 +1,48 @@
 package com.example.totalcheck.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.example.totalcheck.data.theme.CorePaletteArgb
 
 // SPEC.md §4 — Curated Palette: Dark Mode (OLED 層次深色)
-val DarkSurface = Color(0xFF0E1116)
-val DarkSurfaceContainerLow = Color(0xFF12161C)
-val DarkSurfaceContainer = Color(0xFF161B23)
-val DarkSurfaceContainerHigh = Color(0xFF1C222B)
-val DarkSurfaceContainerHighest = Color(0xFF252D38)
+val DarkSurface = Color(CorePaletteArgb.DARK_SURFACE)
+val DarkSurfaceContainerLow = Color(CorePaletteArgb.DARK_SURFACE_CONTAINER_LOW)
+val DarkSurfaceContainer = Color(CorePaletteArgb.DARK_SURFACE_CONTAINER)
+val DarkSurfaceContainerHigh = Color(CorePaletteArgb.DARK_SURFACE_CONTAINER_HIGH)
+val DarkSurfaceContainerHighest = Color(CorePaletteArgb.DARK_SURFACE_CONTAINER_HIGHEST)
 
-val DarkPrimary = Color(0xFF38BDF8)         // 電光青主強調色
-val DarkOnPrimary = Color(0xFF052433)
-val DarkPrimaryContainer = Color(0xFF0C4A6E)
-val DarkOnPrimaryContainer = Color(0xFFE0F2FE)
+val DarkPrimary = Color(CorePaletteArgb.DARK_PRIMARY)         // 電光青主強調色
+val DarkOnPrimary = Color(CorePaletteArgb.DARK_ON_PRIMARY)
+val DarkPrimaryContainer = Color(CorePaletteArgb.DARK_PRIMARY_CONTAINER)
+val DarkOnPrimaryContainer = Color(CorePaletteArgb.DARK_ON_PRIMARY_CONTAINER)
 
-val DarkTertiary = Color(0xFFF59E0B)        // 琥珀橘（待備飽和標籤與數量警示）
-val DarkOnTertiary = Color(0xFF2B1800)
-val DarkTertiaryContainer = Color(0xFF452A00)
-val DarkOnTertiaryContainer = Color(0xFFFEF3C7)
+val DarkTertiary = Color(CorePaletteArgb.DARK_TERTIARY)        // 琥珀橘（待備飽和標籤與數量警示）
+val DarkOnTertiary = Color(CorePaletteArgb.DARK_ON_TERTIARY)
+val DarkTertiaryContainer = Color(CorePaletteArgb.DARK_TERTIARY_CONTAINER)
+val DarkOnTertiaryContainer = Color(CorePaletteArgb.DARK_ON_TERTIARY_CONTAINER)
 
-val DarkOnSurface = Color(0xFFF1F5F9)
-val DarkOnSurfaceVariant = Color(0xFF94A3B8)
-val DarkOutline = Color(0xFF475569)
-val DarkOutlineVariant = Color(0xFF2A323E)
+val DarkOnSurface = Color(CorePaletteArgb.DARK_ON_SURFACE)
+val DarkOnSurfaceVariant = Color(CorePaletteArgb.DARK_ON_SURFACE_VARIANT)
+val DarkOutline = Color(CorePaletteArgb.DARK_OUTLINE)
+val DarkOutlineVariant = Color(CorePaletteArgb.DARK_OUTLINE_VARIANT)
 
 // SPEC.md §4 — Curated Palette: Light Mode (戶外高可視暖白)
-val LightSurface = Color(0xFFF8FAFC)
-val LightSurfaceContainerLow = Color(0xFFF1F5F9)
-val LightSurfaceContainer = Color(0xFFEFF4F9)
-val LightSurfaceContainerHigh = Color(0xFFFFFFFF)
-val LightSurfaceContainerHighest = Color(0xFFE2E8F0)
+val LightSurface = Color(CorePaletteArgb.LIGHT_SURFACE)
+val LightSurfaceContainerLow = Color(CorePaletteArgb.LIGHT_SURFACE_CONTAINER_LOW)
+val LightSurfaceContainer = Color(CorePaletteArgb.LIGHT_SURFACE_CONTAINER)
+val LightSurfaceContainerHigh = Color(CorePaletteArgb.LIGHT_SURFACE_CONTAINER_HIGH)
+val LightSurfaceContainerHighest = Color(CorePaletteArgb.LIGHT_SURFACE_CONTAINER_HIGHEST)
 
-val LightPrimary = Color(0xFF0284C7)        // 戶外高對比電光青
-val LightOnPrimary = Color(0xFFFFFFFF)
-val LightPrimaryContainer = Color(0xFFE0F2FE)
-val LightOnPrimaryContainer = Color(0xFF0C4A6E)
+val LightPrimary = Color(CorePaletteArgb.LIGHT_PRIMARY)        // 戶外高對比電光青
+val LightOnPrimary = Color(CorePaletteArgb.LIGHT_ON_PRIMARY)
+val LightPrimaryContainer = Color(CorePaletteArgb.LIGHT_PRIMARY_CONTAINER)
+val LightOnPrimaryContainer = Color(CorePaletteArgb.LIGHT_ON_PRIMARY_CONTAINER)
 
-val LightTertiary = Color(0xFFD97706)       // 戶外高對比琥珀橘
-val LightOnTertiary = Color(0xFFFFFFFF)
-val LightTertiaryContainer = Color(0xFFFEF3C7)
-val LightOnTertiaryContainer = Color(0xFF78350F)
+val LightTertiary = Color(CorePaletteArgb.LIGHT_TERTIARY)       // 戶外高對比琥珀橘
+val LightOnTertiary = Color(CorePaletteArgb.LIGHT_ON_TERTIARY)
+val LightTertiaryContainer = Color(CorePaletteArgb.LIGHT_TERTIARY_CONTAINER)
+val LightOnTertiaryContainer = Color(CorePaletteArgb.LIGHT_ON_TERTIARY_CONTAINER)
 
-val LightOnSurface = Color(0xFF0F172A)
-val LightOnSurfaceVariant = Color(0xFF475569)
-val LightOutline = Color(0xFF94A3B8)
-val LightOutlineVariant = Color(0xFFE2E8F0)
+val LightOnSurface = Color(CorePaletteArgb.LIGHT_ON_SURFACE)
+val LightOnSurfaceVariant = Color(CorePaletteArgb.LIGHT_ON_SURFACE_VARIANT)
+val LightOutline = Color(CorePaletteArgb.LIGHT_OUTLINE)
+val LightOutlineVariant = Color(CorePaletteArgb.LIGHT_OUTLINE_VARIANT)

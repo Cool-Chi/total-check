@@ -91,6 +91,9 @@ import androidx.compose.ui.util.lerp
 import com.example.totalcheck.R
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.ui.theme.LocalReducedMotion
@@ -666,7 +669,7 @@ fun CapsuleProgressModule(
                         }
                         val isFilterActive = filterState.isActiveForChecklist(checklistId)
                         val filterIcon = if (activeFilterTagDef != null) {
-                            TagCatalog.resolveTagIcon(
+                            TagIconCatalog.resolveTagIcon(
                                 iconKey = activeFilterTagDef.iconKey,
                                 scope = activeFilterTagDef.scope
                             )

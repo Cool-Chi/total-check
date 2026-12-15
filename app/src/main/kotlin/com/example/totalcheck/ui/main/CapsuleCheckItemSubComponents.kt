@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.example.totalcheck.R
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -598,7 +599,7 @@ internal fun CapsuleItemStatusFlipWindow(
                         1 -> {
                             val tag = resolvedTags[0]
                             Icon(
-                                imageVector = TagCatalog.resolveTagIcon(
+                                imageVector = TagIconCatalog.resolveTagIcon(
                                     iconKey = tag.iconKey,
                                     scope = tag.scope
                                 ),
@@ -618,7 +619,7 @@ internal fun CapsuleItemStatusFlipWindow(
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
                                 Icon(
-                                    imageVector = TagCatalog.resolveTagIcon(
+                                    imageVector = TagIconCatalog.resolveTagIcon(
                                         iconKey = firstTag.iconKey,
                                         scope = firstTag.scope
                                     ),
@@ -633,7 +634,7 @@ internal fun CapsuleItemStatusFlipWindow(
                                         .background(backDividerColor)
                                 )
                                 Icon(
-                                    imageVector = TagCatalog.resolveTagIcon(
+                                    imageVector = TagIconCatalog.resolveTagIcon(
                                         iconKey = secondTag.iconKey,
                                         scope = secondTag.scope
                                     ),

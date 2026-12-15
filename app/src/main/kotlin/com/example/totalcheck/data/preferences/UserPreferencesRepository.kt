@@ -11,9 +11,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.totalcheck.data.parser.AppBackupPreferences
 import com.example.totalcheck.data.widget.WidgetSyncManager
-import com.example.totalcheck.ui.main.TagCatalog
-import com.example.totalcheck.ui.main.TagDefinition
-import com.example.totalcheck.ui.main.TagScope
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -37,7 +37,6 @@ data class WidgetPreferences(
     val showUncheckedOnly: Boolean = false
 )
 
-@androidx.compose.runtime.Immutable
 data class HapticSettings(
     val masterEnabled: Boolean = true,
     val uiClicksEnabled: Boolean = true,
@@ -49,7 +48,6 @@ data class HapticSettings(
     val effectiveHoldAndWheel: Boolean get() = masterEnabled && holdAndWheelEnabled
 }
 
-@androidx.compose.runtime.Immutable
 data class SoundSettings(
     val masterEnabled: Boolean = true,
     val uiClicksEnabled: Boolean = true,
@@ -73,7 +71,6 @@ enum class VoiceInputMode(val storageCode: String) {
     }
 }
 
-@androidx.compose.runtime.Immutable
 data class VoiceInputSettings(
     val mode: VoiceInputMode = VoiceInputMode.INLINE,
     val preferredServiceComponent: String? = null

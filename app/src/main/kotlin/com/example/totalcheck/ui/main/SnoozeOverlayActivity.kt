@@ -92,6 +92,7 @@ import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.reminder.ReminderScheduler
+import com.example.totalcheck.data.reminder.SnoozeOverlayContract
 import com.example.totalcheck.ui.theme.TotalCheckTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -270,12 +271,12 @@ class SnoozeOverlayActivity : ComponentActivity() {
         if (intent == null) {
             return SnoozeOverlayPayload(-1, -1L, -1L, null, true, "")
         }
-        val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
-        val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
-        val checklistId = intent.getLongExtra(EXTRA_CHECKLIST_ID, -1L)
-        val itemId = intent.getLongExtra(EXTRA_ITEM_ID, -1L).takeIf { it > 0L }
-        val onlyIfUnchecked = intent.getBooleanExtra(EXTRA_ONLY_IF_UNCHECKED, true)
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().trim()
+        val notificationId = intent.getIntExtra(SnoozeOverlayContract.EXTRA_NOTIFICATION_ID, -1)
+        val reminderId = intent.getLongExtra(SnoozeOverlayContract.EXTRA_REMINDER_ID, -1L)
+        val checklistId = intent.getLongExtra(SnoozeOverlayContract.EXTRA_CHECKLIST_ID, -1L)
+        val itemId = intent.getLongExtra(SnoozeOverlayContract.EXTRA_ITEM_ID, -1L).takeIf { it > 0L }
+        val onlyIfUnchecked = intent.getBooleanExtra(SnoozeOverlayContract.EXTRA_ONLY_IF_UNCHECKED, true)
+        val title = intent.getStringExtra(SnoozeOverlayContract.EXTRA_TITLE).orEmpty().trim()
         return SnoozeOverlayPayload(
             notificationId = notificationId,
             reminderId = reminderId,
@@ -302,15 +303,6 @@ class SnoozeOverlayActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
         }
-    }
-
-    companion object {
-        const val EXTRA_NOTIFICATION_ID = "extra_snooze_notification_id"
-        const val EXTRA_REMINDER_ID = "extra_snooze_reminder_id"
-        const val EXTRA_CHECKLIST_ID = "extra_snooze_checklist_id"
-        const val EXTRA_ITEM_ID = "extra_snooze_item_id"
-        const val EXTRA_ONLY_IF_UNCHECKED = "extra_snooze_only_if_unchecked"
-        const val EXTRA_TITLE = "extra_snooze_title"
     }
 }
 

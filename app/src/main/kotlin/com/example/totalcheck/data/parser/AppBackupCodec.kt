@@ -8,9 +8,9 @@ import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.reminder.ReminderFormatter
-import com.example.totalcheck.ui.main.TagCatalog
-import com.example.totalcheck.ui.main.TagDefinition
-import com.example.totalcheck.ui.theme.ThemeColorDerivation
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.theme.ThemeColorMath
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -216,10 +216,10 @@ object AppBackupCodec {
                     put("isDarkMode", preferences.isDarkMode)
                     put("useDynamicColor", preferences.useDynamicColor)
                     preferences.customPrimaryArgb?.let {
-                        put("customPrimaryHex", ThemeColorDerivation.formatHex(it))
+                        put("customPrimaryHex", ThemeColorMath.formatHex(it))
                     }
                     preferences.customTertiaryArgb?.let {
-                        put("customTertiaryHex", ThemeColorDerivation.formatHex(it))
+                        put("customTertiaryHex", ThemeColorMath.formatHex(it))
                     }
                     put("appLanguage", preferences.appLanguage.storageCode)
                     put(
@@ -299,8 +299,8 @@ object AppBackupCodec {
                 appLanguage = AppLanguage.fromStorageCode(obj.optString("appLanguage", AppLanguage.SYSTEM.storageCode)),
                 haptics = parsedHaptics,
                 sounds = parsedSounds,
-                customPrimaryArgb = ThemeColorDerivation.parseHexOrNull(obj.optString("customPrimaryHex", "")),
-                customTertiaryArgb = ThemeColorDerivation.parseHexOrNull(obj.optString("customTertiaryHex", "")),
+                customPrimaryArgb = ThemeColorMath.parseHexOrNull(obj.optString("customPrimaryHex", "")),
+                customTertiaryArgb = ThemeColorMath.parseHexOrNull(obj.optString("customTertiaryHex", "")),
             )
         }
 

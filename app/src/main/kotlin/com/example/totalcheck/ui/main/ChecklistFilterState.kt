@@ -2,6 +2,7 @@ package com.example.totalcheck.ui.main
 
 import androidx.compose.runtime.Immutable
 import com.example.totalcheck.data.local.CheckItemEntity
+import com.example.totalcheck.data.model.TagCatalog
 
 /**
  * 清單篩選狀態架構模型。

@@ -48,6 +48,8 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job

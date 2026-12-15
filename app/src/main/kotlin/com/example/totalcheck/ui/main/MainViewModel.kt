@@ -8,6 +8,9 @@ import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.parser.AppBackupCodec
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.parser.AppBackupPreferences

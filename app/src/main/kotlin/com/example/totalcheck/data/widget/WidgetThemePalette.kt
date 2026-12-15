@@ -4,28 +4,11 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.ThemeConfig
-import com.example.totalcheck.ui.theme.DarkOnPrimaryContainer
-import com.example.totalcheck.ui.theme.DarkOnSurface
-import com.example.totalcheck.ui.theme.DarkOnSurfaceVariant
-import com.example.totalcheck.ui.theme.DarkOnTertiary
-import com.example.totalcheck.ui.theme.DarkPrimary
-import com.example.totalcheck.ui.theme.DarkPrimaryContainer
-import com.example.totalcheck.ui.theme.DarkTertiary
-import com.example.totalcheck.ui.theme.DarkTertiaryContainer
-import com.example.totalcheck.ui.theme.LightOnPrimaryContainer
-import com.example.totalcheck.ui.theme.LightOnSurface
-import com.example.totalcheck.ui.theme.LightOnSurfaceVariant
-import com.example.totalcheck.ui.theme.LightOnTertiary
-import com.example.totalcheck.ui.theme.LightPrimary
-import com.example.totalcheck.ui.theme.LightPrimaryContainer
-import com.example.totalcheck.ui.theme.LightTertiary
-import com.example.totalcheck.ui.theme.LightTertiaryContainer
-import com.example.totalcheck.ui.theme.ThemeColorDerivation
+import com.example.totalcheck.data.theme.CorePaletteArgb
+import com.example.totalcheck.data.theme.ThemeColorMath
 
 enum class WidgetThemeVariant {
     CURATED_DARK,
@@ -73,11 +56,6 @@ fun resolveWidgetStyle(
     themeConfig: ThemeConfig,
 ): WidgetThemeStyle {
     if (themeConfig.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val scheme = if (themeConfig.isDarkMode) {
-            dynamicDarkColorScheme(context)
-        } else {
-            dynamicLightColorScheme(context)
-        }
         return if (themeConfig.isDarkMode) {
             WidgetThemeStyle(
                 variant = WidgetThemeVariant.DYNAMIC_DARK,
@@ -98,14 +76,14 @@ fun resolveWidgetStyle(
                 tertiaryPillBgRes = R.drawable.widget_pill_tertiary_dynamic_dark,
                 surfacePillBgRes = R.drawable.widget_pill_surface_dynamic_dark,
                 errorPillBgRes = R.drawable.widget_pill_error_dark,
-                textPrimary = scheme.onSurface.toArgb(),
-                textMuted = scheme.onSurfaceVariant.toArgb(),
-                accentPrimary = scheme.primary.toArgb(),
-                accentTertiary = scheme.tertiary.toArgb(),
-                primaryContainer = scheme.primaryContainer.toArgb(),
-                onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
-                tertiaryContainer = scheme.tertiaryContainer.toArgb(),
-                onTertiary = scheme.onTertiary.toArgb(),
+                textPrimary = ContextCompat.getColor(context, android.R.color.system_neutral1_100),
+                textMuted = ContextCompat.getColor(context, android.R.color.system_neutral2_200),
+                accentPrimary = ContextCompat.getColor(context, android.R.color.system_accent1_200),
+                accentTertiary = ContextCompat.getColor(context, android.R.color.system_accent3_200),
+                primaryContainer = ContextCompat.getColor(context, android.R.color.system_accent1_700),
+                onPrimaryContainer = ContextCompat.getColor(context, android.R.color.system_accent1_100),
+                tertiaryContainer = ContextCompat.getColor(context, android.R.color.system_accent3_700),
+                onTertiary = ContextCompat.getColor(context, android.R.color.system_accent3_800),
                 onErrorContainer = CURATED_ON_ERROR_DARK_CONTAINER,
             )
         } else {
@@ -128,28 +106,25 @@ fun resolveWidgetStyle(
                 tertiaryPillBgRes = R.drawable.widget_pill_tertiary_dynamic_light,
                 surfacePillBgRes = R.drawable.widget_pill_surface_dynamic_light,
                 errorPillBgRes = R.drawable.widget_pill_error_light,
-                textPrimary = scheme.onSurface.toArgb(),
-                textMuted = scheme.onSurfaceVariant.toArgb(),
-                accentPrimary = scheme.primary.toArgb(),
-                accentTertiary = scheme.tertiary.toArgb(),
-                primaryContainer = scheme.primaryContainer.toArgb(),
-                onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
-                tertiaryContainer = scheme.tertiaryContainer.toArgb(),
-                onTertiary = scheme.onTertiary.toArgb(),
+                textPrimary = ContextCompat.getColor(context, android.R.color.system_neutral1_900),
+                textMuted = ContextCompat.getColor(context, android.R.color.system_neutral2_700),
+                accentPrimary = ContextCompat.getColor(context, android.R.color.system_accent1_600),
+                accentTertiary = ContextCompat.getColor(context, android.R.color.system_accent3_600),
+                primaryContainer = ContextCompat.getColor(context, android.R.color.system_accent1_100),
+                onPrimaryContainer = ContextCompat.getColor(context, android.R.color.system_accent1_900),
+                tertiaryContainer = ContextCompat.getColor(context, android.R.color.system_accent3_100),
+                onTertiary = ContextCompat.getColor(context, android.R.color.system_accent3_0),
                 onErrorContainer = CURATED_ON_ERROR_LIGHT_CONTAINER,
             )
         }
     }
 
     val hasCustom = themeConfig.hasCustomColors
-    val customScheme = if (hasCustom) {
-        ThemeColorDerivation.buildColorScheme(
-            darkTheme = themeConfig.isDarkMode,
-            customPrimaryArgb = themeConfig.customPrimaryArgb,
-            customTertiaryArgb = themeConfig.customTertiaryArgb,
-        )
-    } else {
-        null
+    val customPrimary = themeConfig.customPrimaryArgb?.let {
+        ThemeColorMath.deriveAccentPalette(it, darkTheme = themeConfig.isDarkMode)
+    }
+    val customTertiary = themeConfig.customTertiaryArgb?.let {
+        ThemeColorMath.deriveAccentPalette(it, darkTheme = themeConfig.isDarkMode)
     }
     val hasCustomPrimary = themeConfig.customPrimaryArgb != null
 
@@ -182,14 +157,14 @@ fun resolveWidgetStyle(
             tertiaryPillBgRes = R.drawable.widget_pill_tertiary_dark,
             surfacePillBgRes = R.drawable.widget_pill_surface_dark,
             errorPillBgRes = R.drawable.widget_pill_error_dark,
-            textPrimary = DarkOnSurface.toArgb(),
-            textMuted = DarkOnSurfaceVariant.toArgb(),
-            accentPrimary = customScheme?.primary?.toArgb() ?: DarkPrimary.toArgb(),
-            accentTertiary = customScheme?.tertiary?.toArgb() ?: DarkTertiary.toArgb(),
-            primaryContainer = customScheme?.primaryContainer?.toArgb() ?: DarkPrimaryContainer.toArgb(),
-            onPrimaryContainer = customScheme?.onPrimaryContainer?.toArgb() ?: DarkOnPrimaryContainer.toArgb(),
-            tertiaryContainer = customScheme?.tertiaryContainer?.toArgb() ?: DarkTertiaryContainer.toArgb(),
-            onTertiary = customScheme?.onTertiary?.toArgb() ?: DarkOnTertiary.toArgb(),
+            textPrimary = CorePaletteArgb.DARK_ON_SURFACE,
+            textMuted = CorePaletteArgb.DARK_ON_SURFACE_VARIANT,
+            accentPrimary = customPrimary?.accent ?: CorePaletteArgb.DARK_PRIMARY,
+            accentTertiary = customTertiary?.accent ?: CorePaletteArgb.DARK_TERTIARY,
+            primaryContainer = customPrimary?.container ?: CorePaletteArgb.DARK_PRIMARY_CONTAINER,
+            onPrimaryContainer = customPrimary?.onContainer ?: CorePaletteArgb.DARK_ON_PRIMARY_CONTAINER,
+            tertiaryContainer = customTertiary?.container ?: CorePaletteArgb.DARK_TERTIARY_CONTAINER,
+            onTertiary = customTertiary?.onAccent ?: CorePaletteArgb.DARK_ON_TERTIARY,
             onErrorContainer = CURATED_ON_ERROR_DARK_CONTAINER,
         )
     } else {
@@ -221,14 +196,14 @@ fun resolveWidgetStyle(
             tertiaryPillBgRes = R.drawable.widget_pill_tertiary_light,
             surfacePillBgRes = R.drawable.widget_pill_surface_light,
             errorPillBgRes = R.drawable.widget_pill_error_light,
-            textPrimary = LightOnSurface.toArgb(),
-            textMuted = LightOnSurfaceVariant.toArgb(),
-            accentPrimary = customScheme?.primary?.toArgb() ?: LightPrimary.toArgb(),
-            accentTertiary = customScheme?.tertiary?.toArgb() ?: LightTertiary.toArgb(),
-            primaryContainer = customScheme?.primaryContainer?.toArgb() ?: LightPrimaryContainer.toArgb(),
-            onPrimaryContainer = customScheme?.onPrimaryContainer?.toArgb() ?: LightOnPrimaryContainer.toArgb(),
-            tertiaryContainer = customScheme?.tertiaryContainer?.toArgb() ?: LightTertiaryContainer.toArgb(),
-            onTertiary = customScheme?.onTertiary?.toArgb() ?: LightOnTertiary.toArgb(),
+            textPrimary = CorePaletteArgb.LIGHT_ON_SURFACE,
+            textMuted = CorePaletteArgb.LIGHT_ON_SURFACE_VARIANT,
+            accentPrimary = customPrimary?.accent ?: CorePaletteArgb.LIGHT_PRIMARY,
+            accentTertiary = customTertiary?.accent ?: CorePaletteArgb.LIGHT_TERTIARY,
+            primaryContainer = customPrimary?.container ?: CorePaletteArgb.LIGHT_PRIMARY_CONTAINER,
+            onPrimaryContainer = customPrimary?.onContainer ?: CorePaletteArgb.LIGHT_ON_PRIMARY_CONTAINER,
+            tertiaryContainer = customTertiary?.container ?: CorePaletteArgb.LIGHT_TERTIARY_CONTAINER,
+            onTertiary = customTertiary?.onAccent ?: CorePaletteArgb.LIGHT_ON_TERTIARY,
             onErrorContainer = CURATED_ON_ERROR_LIGHT_CONTAINER,
         )
     }

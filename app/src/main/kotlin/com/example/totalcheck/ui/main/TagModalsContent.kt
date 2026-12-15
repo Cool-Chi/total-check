@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
 
 /**
  * UI-45 項目標籤彈窗內容（合併列表、依 [INV-06] 區分全域實心／清單空心圖示）。
@@ -230,7 +232,7 @@ internal fun ItemTagPickerModalBody(
                         )
                     ) {
                         Icon(
-                            imageVector = TagCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
+                            imageVector = TagIconCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -346,7 +348,7 @@ internal fun SelectFilterTagModalBody(
             mergedTags.forEach { tagDef ->
                 FilterTagOptionRow(
                     label = tagDef.name,
-                    icon = TagCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
+                    icon = TagIconCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
                     isSelected = activeTagToken == tagDef.storageToken,
                     testTag = "filter_tag_option_${tagDef.scope.name.lowercase()}_${tagDef.name}",
                     onClick = {

@@ -90,6 +90,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.example.totalcheck.R
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -467,7 +470,7 @@ private fun TagPoolChipFlowGrid(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = TagCatalog.resolveTagIcon(
+                            imageVector = TagIconCatalog.resolveTagIcon(
                                 iconKey = tagDef.iconKey,
                                 scope = tagDef.scope
                             ),
@@ -537,15 +540,15 @@ internal fun LiquidFixedTagIconRow(
     val colorScheme = MaterialTheme.colorScheme
     val isReducedMotion = LocalReducedMotion.current
 
-    val primaryOptions = remember { TagCatalog.PRESET_ICONS.take(PRIMARY_TAG_ICON_COUNT) }
-    val extraOptions = remember { TagCatalog.PRESET_ICONS.drop(PRIMARY_TAG_ICON_COUNT) }
+    val primaryOptions = remember { TagIconCatalog.PRESET_ICONS.take(PRIMARY_TAG_ICON_COUNT) }
+    val extraOptions = remember { TagIconCatalog.PRESET_ICONS.drop(PRIMARY_TAG_ICON_COUNT) }
 
     val primaryIndex = primaryOptions.indexOfFirst { it.key == selectedKey }
     val isExtraSelected = primaryIndex < 0
     val selectedSlotIndex = if (isExtraSelected) PRIMARY_TAG_ICON_COUNT else primaryIndex
     val trailingIcon = remember(selectedKey, isExtraSelected, scope) {
         if (isExtraSelected) {
-            TagCatalog.resolveTagIcon(selectedKey, scope)
+            TagIconCatalog.resolveTagIcon(selectedKey, scope)
         } else {
             Icons.Rounded.MoreHoriz
         }

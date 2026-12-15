@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,7 +18,6 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.AppLanguageManager
-import com.example.totalcheck.ui.main.SnoozeOverlayActivity
 
 object NotificationHelper {
 
@@ -279,14 +279,18 @@ object NotificationHelper {
         notificationId: Int,
         overlayTitle: String,
     ): PendingIntent {
-        val intent = Intent(context, SnoozeOverlayActivity::class.java).apply {
+        val intent = Intent().apply {
+            component = ComponentName.createRelative(
+                context.packageName,
+                SnoozeOverlayContract.ACTIVITY_CLASS_NAME
+            )
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
-            putExtra(SnoozeOverlayActivity.EXTRA_NOTIFICATION_ID, notificationId)
-            putExtra(SnoozeOverlayActivity.EXTRA_REMINDER_ID, reminder.id)
-            putExtra(SnoozeOverlayActivity.EXTRA_CHECKLIST_ID, reminder.checklistId)
-            putExtra(SnoozeOverlayActivity.EXTRA_ITEM_ID, reminder.itemId ?: -1L)
-            putExtra(SnoozeOverlayActivity.EXTRA_ONLY_IF_UNCHECKED, reminder.onlyIfUnchecked)
-            putExtra(SnoozeOverlayActivity.EXTRA_TITLE, overlayTitle)
+            putExtra(SnoozeOverlayContract.EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(SnoozeOverlayContract.EXTRA_REMINDER_ID, reminder.id)
+            putExtra(SnoozeOverlayContract.EXTRA_CHECKLIST_ID, reminder.checklistId)
+            putExtra(SnoozeOverlayContract.EXTRA_ITEM_ID, reminder.itemId ?: -1L)
+            putExtra(SnoozeOverlayContract.EXTRA_ONLY_IF_UNCHECKED, reminder.onlyIfUnchecked)
+            putExtra(SnoozeOverlayContract.EXTRA_TITLE, overlayTitle)
             data = Uri.parse("totalcheck://notif/$notificationId/snooze_overlay")
         }
         return PendingIntent.getActivity(

@@ -23,7 +23,7 @@ import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
-import com.example.totalcheck.ui.main.TagCatalog
+import com.example.totalcheck.data.model.TagCatalog
 
 internal object WidgetDisplayTextFormatter {
     fun formatCounterCountText(

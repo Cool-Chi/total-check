@@ -53,8 +53,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
+import com.example.totalcheck.data.io.DocumentUriReader
 import com.example.totalcheck.data.parser.ChecklistTextParser
-import com.example.totalcheck.data.parser.DocumentUriReader
 import com.example.totalcheck.data.parser.ImportFormatMode
 import com.example.totalcheck.data.parser.ParsedItemDraft
 import kotlinx.coroutines.delay

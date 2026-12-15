@@ -1,4 +1,4 @@
-package com.example.totalcheck.data.parser
+package com.example.totalcheck.data.io
 
 import android.content.Context
 import android.net.Uri

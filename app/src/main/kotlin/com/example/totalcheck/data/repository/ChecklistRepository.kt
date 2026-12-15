@@ -19,8 +19,8 @@ import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
+import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.widget.WidgetSyncManager
-import com.example.totalcheck.ui.main.TagCatalog
 import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
 
@@ -539,7 +539,7 @@ class ChecklistRepository(
         tagToken: String,
         checklistId: Long? = null
     ): Map<Long, String> {
-        val cleanTarget = com.example.totalcheck.ui.main.TagCatalog.sanitizeTagToken(tagToken)
+        val cleanTarget = TagCatalog.sanitizeTagToken(tagToken)
         if (cleanTarget.isEmpty()) return emptyMap()
         val now = System.currentTimeMillis()
         val previousTagsByItemId = database.withTransaction {
@@ -552,10 +552,10 @@ class ChecklistRepository(
             val updatedEntities = ArrayList<CheckItemEntity>()
             val logs = ArrayList<ItemStatusLogEntity>()
             for (item in targetItems) {
-                val currentTags = com.example.totalcheck.ui.main.TagCatalog.parseItemTags(item.tags)
+                val currentTags = TagCatalog.parseItemTags(item.tags)
                 if (cleanTarget in currentTags) {
                     prevMap[item.id] = item.tags
-                    val nextSerialized = com.example.totalcheck.ui.main.TagCatalog.serializeItemTags(
+                    val nextSerialized = TagCatalog.serializeItemTags(
                         currentTags.filterNot { it == cleanTarget }
                     )
                     updatedEntities.add(item.copy(tags = nextSerialized, updatedAt = now))
@@ -588,8 +588,8 @@ class ChecklistRepository(
         newTagToken: String,
         checklistId: Long? = null
     ): Int {
-        val cleanOld = com.example.totalcheck.ui.main.TagCatalog.sanitizeTagToken(oldTagToken)
-        val cleanNew = com.example.totalcheck.ui.main.TagCatalog.sanitizeTagToken(newTagToken)
+        val cleanOld = TagCatalog.sanitizeTagToken(oldTagToken)
+        val cleanNew = TagCatalog.sanitizeTagToken(newTagToken)
         if (cleanOld.isEmpty() || cleanNew.isEmpty() || cleanOld == cleanNew) return 0
         val now = System.currentTimeMillis()
         val updatedCount = database.withTransaction {
@@ -601,12 +601,12 @@ class ChecklistRepository(
             val updatedEntities = ArrayList<CheckItemEntity>()
             val logs = ArrayList<ItemStatusLogEntity>()
             for (item in targetItems) {
-                val currentTags = com.example.totalcheck.ui.main.TagCatalog.parseItemTags(item.tags)
+                val currentTags = TagCatalog.parseItemTags(item.tags)
                 if (cleanOld in currentTags) {
                     val replacedTags = currentTags
                         .map { token -> if (token == cleanOld) cleanNew else token }
                         .distinct()
-                    val nextSerialized = com.example.totalcheck.ui.main.TagCatalog.serializeItemTags(replacedTags)
+                    val nextSerialized = TagCatalog.serializeItemTags(replacedTags)
                     if (nextSerialized != item.tags) {
                         updatedEntities.add(item.copy(tags = nextSerialized, updatedAt = now))
                         logs.add(

@@ -62,6 +62,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.R
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.parser.AppBackupCodec
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.ui.theme.LocalReducedMotion

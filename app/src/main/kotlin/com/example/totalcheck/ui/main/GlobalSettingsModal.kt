@@ -106,6 +106,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.example.totalcheck.R
+import com.example.totalcheck.data.io.DocumentUriReader
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.preferences.AppLanguage
@@ -303,7 +307,7 @@ internal fun GlobalSettingsModalOverlay(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                com.example.totalcheck.data.parser.DocumentUriReader.readUtf8Document(context, uri)
+                DocumentUriReader.readUtf8Document(context, uri)
             }
             if (loaded == null) {
                 pendingBackup = null
