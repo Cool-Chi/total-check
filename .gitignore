@@ -47,4 +47,10 @@ Desktop.ini
 
 # Google AI Studio workspace artifact & bridge temporary prompts
 metadata.json
+docs/implementation_plan.md
+scripts/__pycache__/
 .bridge_tmp/
+
+# Local IDE agent skills & lockfile
+.agents/
+skills-lock.json
