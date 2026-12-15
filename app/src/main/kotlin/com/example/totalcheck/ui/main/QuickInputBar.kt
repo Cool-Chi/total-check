@@ -2,9 +2,6 @@ package com.example.totalcheck.ui.main
 
 import android.Manifest
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,14 +10,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,7 +19,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -47,11 +37,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +50,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,9 +59,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -96,12 +79,7 @@ import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -124,32 +102,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/**
- * 原生剪貼簿讀寫工具：取代 Compose 已標記過時的 `LocalClipboardManager`，保持同步、零警告的純文字讀寫體驗。
- */
-internal object ClipboardHelper {
-    fun getText(context: Context): String {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            ?: return ""
-        val clip = clipboard.primaryClip ?: return ""
-        if (clip.itemCount <= 0) return ""
-        return clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-    }
-
-    fun setText(context: Context, text: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText("TotalCheck", text))
-    }
-}
-
 private class QuickBarHeightHolder(var value: Float)
 
 // 提示文字順序淡出 160ms + 浮現 160ms = 320ms，精準對齊頂部清單頁籤列與 HorizontalPager 切頁時長
 private const val PLACEHOLDER_FADE_HALF_DURATION_MS = 160
 private const val PLACEHOLDER_LONG_PRESS_TIMEOUT_MS = 380L
-private const val VOICE_TAP_START_DELAY_MS = 60L
-private const val VOICE_HOLD_THRESHOLD_MS = 300L
+private val NEWLINE_TAB_REGEX = Regex("""[\r\n\t]+""")
+private val MULTI_SPACE_REGEX = Regex(""" {2,}""")
 
 /**
  * 未聚焦態專用的空實作 TextToolbar：
@@ -335,8 +294,8 @@ private fun QuickInputBar(
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
                 .orEmpty()
-                .replace(Regex("""[\r\n\t]+"""), " ")
-                .replace(Regex(""" {2,}"""), " ")
+                .replace(NEWLINE_TAB_REGEX, " ")
+                .replace(MULTI_SPACE_REGEX, " ")
                 .trim()
             if (transcript.isNotEmpty() && currentCanSubmit && !currentIsVoiceInputBlocked) {
                 currentOnSpeechDiagnosticSuccess()
@@ -617,113 +576,14 @@ private fun QuickInputBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isEditingPlaceholder) {
-                        OutlinedTextField(
-                            value = placeholderDraft,
-                            onValueChange = { next ->
-                                val sanitized = ChecklistDisplayConfig.sanitizeSingleLineInput(
-                                    raw = next.text,
-                                    maxLength = ChecklistDisplayConfig.MAX_PLACEHOLDER_LEN
-                                )
-                                placeholderDraft = if (sanitized == next.text) {
-                                    next
-                                } else {
-                                    next.copy(
-                                        text = sanitized,
-                                        selection = TextRange(
-                                            next.selection.start.coerceAtMost(sanitized.length),
-                                            next.selection.end.coerceAtMost(sanitized.length)
-                                        )
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(placeholderFocusRequester)
-                                .onFocusChanged { if (it.isFocused) onInputFocused() }
-                                .testTag("quick_input_placeholder_edit_field"),
-                            leadingIcon = {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = colorScheme.tertiaryContainer,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.quick_input_edit_placeholder_badge),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                    )
-                                }
-                            },
-                            trailingIcon = if (placeholderDraft.text.isNotEmpty()) {
-                                {
-                                    TactileIconButton(
-                                        onClick = { placeholderDraft = TextFieldValue("") },
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .testTag("clear_quick_input_placeholder_button"),
-                                        shape = CircleShape,
-                                        contentColor = colorScheme.onSurfaceVariant
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.cd_clear_text),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.quick_input_edit_placeholder_hint),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = colorScheme.surfaceContainerHigh,
-                                unfocusedContainerColor = colorScheme.surfaceContainerHigh,
-                                focusedBorderColor = colorScheme.tertiary,
-                                unfocusedBorderColor = colorScheme.tertiary.copy(alpha = 0.72f)
-                            ),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { commitPlaceholderEdit() })
+                        QuickInputPlaceholderEditor(
+                            placeholderDraft = placeholderDraft,
+                            onDraftChange = { placeholderDraft = it },
+                            placeholderFocusRequester = placeholderFocusRequester,
+                            onInputFocused = onInputFocused,
+                            onCommit = commitPlaceholderEdit,
+                            onCancel = cancelPlaceholderEdit,
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TactileIconButton(
-                            onClick = commitPlaceholderEdit,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("save_quick_input_placeholder_button"),
-                            containerColor = colorScheme.tertiary,
-                            contentColor = colorScheme.onTertiary
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = stringResource(R.string.cd_save_quick_input_placeholder),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        TactileIconButton(
-                            onClick = cancelPlaceholderEdit,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("cancel_quick_input_placeholder_button"),
-                            containerColor = colorScheme.surfaceContainerHighest,
-                            contentColor = colorScheme.onSurfaceVariant
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_cancel_quick_input_placeholder),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     } else {
                         Box(
                             modifier = Modifier
@@ -880,54 +740,54 @@ private fun QuickInputBar(
                                             }
                                         }
                                     },
-                                trailingIcon = {
-                                    TactileIconButton(
-                                        onClick = {
-                                            if (!canSubmit) return@TactileIconButton
-                                            if (speechSession.phaseState.value.isActive) {
-                                                speechSession.cancel()
-                                            }
-                                            val rawText = ClipboardHelper.getText(context)
-                                            val singleLine = rawText
-                                                .replace(Regex("""[\r\n\t]+"""), " ")
-                                                .replace(Regex(""" {2,}"""), " ")
-                                                .trim()
-                                            if (singleLine.isEmpty()) {
-                                                tactileHaptics.performErrorShake()
-                                                onClipboardEmpty()
-                                            } else {
-                                                tactileHaptics.performUiToggle()
-                                                onValueChange(singleLine)
-                                            }
-                                        },
-                                        enabled = canSubmit,
-                                        clickHaptic = TactileClickFeedback.None,
-                                        modifier = Modifier
-                                            .padding(end = 4.dp)
-                                            .size(36.dp)
-                                            .testTag("quick_input_paste_button"),
-                                        shape = CircleShape,
-                                        contentColor = colorScheme.onSurfaceVariant
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentPaste,
-                                            contentDescription = stringResource(R.string.cd_paste_to_input),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = colorScheme.surfaceContainerHigh,
-                                    unfocusedContainerColor = colorScheme.surfaceContainerHigh,
-                                    focusedBorderColor = colorScheme.primary,
-                                    unfocusedBorderColor = if (isVoiceActive) {
-                                        colorScheme.primary
-                                    } else {
-                                        colorScheme.outlineVariant
-                                    }
-                                ),
+                                    trailingIcon = {
+                                        TactileIconButton(
+                                            onClick = {
+                                                if (!canSubmit) return@TactileIconButton
+                                                if (speechSession.phaseState.value.isActive) {
+                                                    speechSession.cancel()
+                                                }
+                                                val rawText = ClipboardHelper.getText(context)
+                                                val singleLine = rawText
+                                                    .replace(NEWLINE_TAB_REGEX, " ")
+                                                    .replace(MULTI_SPACE_REGEX, " ")
+                                                    .trim()
+                                                if (singleLine.isEmpty()) {
+                                                    tactileHaptics.performErrorShake()
+                                                    onClipboardEmpty()
+                                                } else {
+                                                    tactileHaptics.performUiToggle()
+                                                    onValueChange(singleLine)
+                                                }
+                                            },
+                                            enabled = canSubmit,
+                                            clickHaptic = TactileClickFeedback.None,
+                                            modifier = Modifier
+                                                .padding(end = 4.dp)
+                                                .size(36.dp)
+                                                .testTag("quick_input_paste_button"),
+                                            shape = CircleShape,
+                                            contentColor = colorScheme.onSurfaceVariant
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentPaste,
+                                                contentDescription = stringResource(R.string.cd_paste_to_input),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = colorScheme.surfaceContainerHigh,
+                                        unfocusedContainerColor = colorScheme.surfaceContainerHigh,
+                                        focusedBorderColor = colorScheme.primary,
+                                        unfocusedBorderColor = if (isVoiceActive) {
+                                            colorScheme.primary
+                                        } else {
+                                            colorScheme.outlineVariant
+                                        }
+                                    ),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = {
                                         if (canSubmit) onSubmit()
@@ -1055,290 +915,5 @@ private fun QuickInputBar(
             }
             Spacer(modifier = Modifier.windowInsetsBottomHeight(navBarInsets))
         }
-    }
-}
-
-/**
- * 底部快速輸入列右側離線語音按鈕（48.dp）：
- * - 原地即時模式：短按（< 300ms）自動停頓＋再點手動停止；長按（>= 300ms）放開即停，收音中以零重組 drawBehind 繪製聲波光環。
- * - 系統彈窗模式：點擊直接喚起系統原生語音辨識彈窗（ACTION_RECOGNIZE_SPEECH + EXTRA_PREFER_OFFLINE）並回填輸入框。
- * - 裝置不支援目前模式時呈現停用態。
- */
-@Composable
-private fun QuickInputVoiceButton(
-    enabled: Boolean,
-    isOfflineSupported: Boolean,
-    voiceInputMode: VoiceInputMode,
-    speechPhase: OfflineSpeechPhase,
-    rmsLevelProvider: () -> Float,
-    isReducedMotion: Boolean,
-    onLaunchSystemDialog: () -> Unit,
-    onRequestPermissionAndStart: () -> Unit,
-    onStartListening: () -> Boolean,
-    onPromoteToHoldMode: () -> Unit,
-    onStopListening: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-
-    val isActive = speechPhase.isActive
-    var isPressed by remember { mutableStateOf(false) }
-
-    val currentEnabled by rememberUpdatedState(enabled)
-    val currentVoiceInputMode by rememberUpdatedState(voiceInputMode)
-    val currentSpeechPhase by rememberUpdatedState(speechPhase)
-    val currentOnLaunchSystemDialog by rememberUpdatedState(onLaunchSystemDialog)
-    val currentOnRequestPermissionAndStart by rememberUpdatedState(onRequestPermissionAndStart)
-    val currentOnStartListening by rememberUpdatedState(onStartListening)
-    val currentOnPromoteToHoldMode by rememberUpdatedState(onPromoteToHoldMode)
-    val currentOnStopListening by rememberUpdatedState(onStopListening)
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 620f),
-        label = "quickInputVoicePressScale"
-    )
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> colorScheme.onSurface.copy(alpha = 0.12f)
-            isActive -> colorScheme.primary
-            else -> colorScheme.secondaryContainer
-        },
-        animationSpec = tween(durationMillis = if (isReducedMotion) 1 else 180),
-        label = "quickInputVoiceContainerColor"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> colorScheme.onSurface.copy(alpha = 0.38f)
-            isActive -> colorScheme.onPrimary
-            else -> colorScheme.onSecondaryContainer
-        },
-        animationSpec = tween(durationMillis = if (isReducedMotion) 1 else 180),
-        label = "quickInputVoiceContentColor"
-    )
-    val ringColor = colorScheme.primary
-
-    val breathState: State<Float>? = if (isActive && !isReducedMotion) {
-        val infiniteTransition = rememberInfiniteTransition(label = "voicePulseBreath")
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "voicePulseBreathValue"
-        )
-    } else {
-        null
-    }
-
-    val voiceContentDesc = when {
-        !isOfflineSupported -> stringResource(R.string.cd_voice_input_unavailable)
-        voiceInputMode == VoiceInputMode.SYSTEM_DIALOG -> stringResource(R.string.cd_voice_input_dialog_start)
-        isActive -> stringResource(R.string.cd_voice_input_stop)
-        else -> stringResource(R.string.cd_voice_input_start)
-    }
-
-    val holdSlopPx = with(density) { 24.dp.toPx() }
-
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .drawBehind {
-                if (isActive) {
-                    val rms = rmsLevelProvider().coerceIn(0f, 1f)
-                    val breath = breathState?.value ?: 0f
-                    val baseRadius = size.minDimension / 2f
-                    val expansion = if (isReducedMotion) {
-                        baseRadius * 0.14f
-                    } else {
-                        baseRadius * (0.12f + rms * 0.24f + breath * 0.08f)
-                    }
-                    drawCircle(
-                        color = ringColor.copy(alpha = 0.24f + rms * 0.18f),
-                        radius = baseRadius + expansion
-                    )
-                }
-            }
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clip(CircleShape)
-            .background(containerColor)
-            .semantics {
-                role = Role.Button
-                contentDescription = voiceContentDesc
-                if (!enabled) {
-                    disabled()
-                } else {
-                    onClick(label = voiceContentDesc) {
-                        if (currentVoiceInputMode == VoiceInputMode.SYSTEM_DIALOG) {
-                            currentOnLaunchSystemDialog()
-                            return@onClick true
-                        }
-                        when (currentSpeechPhase) {
-                            OfflineSpeechPhase.IDLE -> {
-                                if (OfflineSpeechChecker.hasRecordAudioPermission(context)) {
-                                    currentOnStartListening()
-                                } else {
-                                    currentOnRequestPermissionAndStart()
-                                }
-                            }
-                            OfflineSpeechPhase.LISTENING_TAP,
-                            OfflineSpeechPhase.LISTENING_HOLD -> currentOnStopListening()
-                            OfflineSpeechPhase.FINISHING -> Unit
-                        }
-                        true
-                    }
-                }
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    if (!currentEnabled) return@awaitEachGesture
-
-                    // 系統語音彈窗模式：單次放開即啟動系統原生語音辨識視窗
-                    if (currentVoiceInputMode == VoiceInputMode.SYSTEM_DIALOG) {
-                        isPressed = true
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null) break
-                                val pos = change.position
-                                val inside = pos.x in 0f..size.width.toFloat() &&
-                                    pos.y in 0f..size.height.toFloat()
-                                if (!change.pressed) {
-                                    if (inside) {
-                                        currentOnLaunchSystemDialog()
-                                    }
-                                    break
-                                }
-                            }
-                        } finally {
-                            isPressed = false
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    val phaseAtDown = currentSpeechPhase
-                    if (phaseAtDown == OfflineSpeechPhase.FINISHING) return@awaitEachGesture
-
-                    isPressed = true
-                    var gestureEnded = false
-
-                    // 若已在收音中：輕點按鈕放開即手動停止辨識
-                    if (phaseAtDown == OfflineSpeechPhase.LISTENING_TAP ||
-                        phaseAtDown == OfflineSpeechPhase.LISTENING_HOLD
-                    ) {
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null) break
-                                val pos = change.position
-                                val inside = pos.x in -holdSlopPx..(size.width + holdSlopPx) &&
-                                    pos.y in -holdSlopPx..(size.height + holdSlopPx)
-                                if (!change.pressed) {
-                                    if (inside) {
-                                        currentOnStopListening()
-                                    }
-                                    break
-                                }
-                            }
-                        } finally {
-                            isPressed = false
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    // 尚未具備麥克風權限：放開時喚起系統動態權限請求
-                    if (!OfflineSpeechChecker.hasRecordAudioPermission(context)) {
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null) break
-                                val pos = change.position
-                                val inside = pos.x in 0f..size.width.toFloat() &&
-                                    pos.y in 0f..size.height.toFloat()
-                                if (!change.pressed) {
-                                    if (inside) {
-                                        currentOnRequestPermissionAndStart()
-                                    }
-                                    break
-                                }
-                            }
-                        } finally {
-                            isPressed = false
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    // 已具麥克風權限：雙模式手勢（短按自動停頓 / 長按 ≥300ms 放開即停，60ms 預啟動避免吞首字）
-                    var startedInThisGesture = false
-                    var promotedToHold = false
-                    val holdJob = scope.launch {
-                        delay(VOICE_TAP_START_DELAY_MS)
-                        if (gestureEnded || !currentEnabled) return@launch
-                        startedInThisGesture = currentOnStartListening()
-                        if (!startedInThisGesture) return@launch
-                        delay((VOICE_HOLD_THRESHOLD_MS - VOICE_TAP_START_DELAY_MS).coerceAtLeast(1L))
-                        if (gestureEnded || !currentEnabled) return@launch
-                        promotedToHold = true
-                        currentOnPromoteToHoldMode()
-                    }
-
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null) {
-                                gestureEnded = true
-                                holdJob.cancel()
-                                if (promotedToHold) {
-                                    currentOnStopListening()
-                                }
-                                break
-                            }
-                            if (!change.pressed) {
-                                gestureEnded = true
-                                holdJob.cancel()
-                                val pos = change.position
-                                val insideStrict = pos.x in -holdSlopPx..(size.width + holdSlopPx) &&
-                                    pos.y in -holdSlopPx..(size.height + holdSlopPx)
-                                if (promotedToHold) {
-                                    currentOnStopListening()
-                                } else if (!startedInThisGesture && insideStrict) {
-                                    currentOnStartListening()
-                                }
-                                break
-                            }
-                        }
-                    } finally {
-                        gestureEnded = true
-                        holdJob.cancel()
-                        isPressed = false
-                    }
-                }
-            }
-            .testTag("quick_input_voice_button"),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = if (speechPhase == OfflineSpeechPhase.LISTENING_TAP) {
-                Icons.Rounded.Stop
-            } else {
-                Icons.Rounded.Mic
-            },
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(22.dp)
-        )
     }
 }

@@ -22,61 +22,11 @@ import com.example.totalcheck.data.preferences.HapticSettings
 import java.lang.ref.WeakReference
 
 /**
- * 統一按鈕／互動元件之點擊觸覺層級：
- * - [LightClick]：一般短按按鈕、篩選與彈窗按鈕的清脆點擊回饋
- * - [TabSwitch]：清單頁籤切換、資訊卡設定頁切換與水平滑頁的段落切換感
- * - [ToggleConfirm]：勾選、開關、篩選狀態切換、重置／儲存確認
- * - [DestructiveConfirm]：刪除確認、兩段式覆蓋武裝等警示確認
- * - [None]：由外層手勢（如長按蓄力或自訂邏輯）自行管理，或靜音按鈕
- */
-enum class TactileClickFeedback {
-    LightClick,
-    TabSwitch,
-    ToggleConfirm,
-    DestructiveConfirm,
-    None
-}
-
-/**
- * 預覽回饋對應分組（於全域設定面板將開關由關切開時即時試震）。
- */
-internal enum class HapticPreviewGroup {
-    Master,
-    UiClicks,
-    ListAndDrag,
-    HoldAndWheel
-}
-
-/**
- * 預先配置的單一最佳化震動波形庫（全程不可變，執行期零物件分配）。
- */
-private class HapticEffectBank(
-    val uiClick: VibrationEffect?,
-    val tabSwitch: VibrationEffect?,
-    val uiToggle: VibrationEffect?,
-    val destructiveConfirm: VibrationEffect?,
-    val errorShake: VibrationEffect?,
-    val allCompleted: VibrationEffect?,
-    val listScrollDetent: VibrationEffect?,
-    val listBoundaryThud: VibrationEffect?,
-    val dragPickup: VibrationEffect?,
-    val dragReorderSwap: VibrationEffect?,
-    val dragDrop: VibrationEffect?,
-    val holdChargePulses: Array<VibrationEffect?>,
-    val holdChargeComplete: VibrationEffect?,
-    val wheelTick: VibrationEffect?,
-    val toggleOffTick: VibrationEffect?
-)
-
-/**
  * 全應用程式統一硬體觸覺震動混合引擎（統一採用單一最佳化「系統手勢級短促、零餘震」波形組）：
  * 1. **View 系統手勢直通通道**：於 [ProvideTactileHaptics] 透過 [WeakReference] 綁定 [LocalView]，
  *    核心互動直通 OEM 主動煞車系統手勢波形（帶 [HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING]），
  *    若系統全域觸控震動關閉則自動無縫回退至 `Vibrator` 觸控通道，確保仍嚴格獨立依 App 內 [HapticSettings] 運作。
- * 2. **三順位零拖尾波形分派**：
- *    - 第一順位：API 30+ 硬體原語組合（僅當目標原語 `areAllPrimitivesSupported == true`）。
- *    - 第二順位：API 29+ 預定義主動煞車波形 [VibrationEffect.createPredefined]（不被 `hasAmplitudeControl` 跳過）。
- *    - 第三順位（僅舊裝置兜底）：4–8ms 高振幅尖峰脈衝（160..255），徹底消除長方波餘震。
+ * 2. **三順位零拖尾波形分派**：透過 [HapticWaveformCatalog] 預建單一不可變波形庫（詳見 ADR-14）。
  * 3. **充足煞車靜音間隔（48–65ms）**：所有雙段組合拉開靜音煞停空檔，確保段落分明不糊成一團。
  * 4. **搶佔式 `vibrator.cancel()`**：連續快速點擊（`< 60ms`）與高優先權事件先切斷殘餘佇列再擊發，杜絕波形重疊。
  * 5. **橋接操作音效（解耦開關）**：於 [ProvideTactileHaptics] 自動掛載 [LocalTactileSounds]，
@@ -111,12 +61,6 @@ internal class TactileHaptics(context: Context) {
         vibrator?.hasAmplitudeControl() == true
     }.getOrDefault(false)
 
-    private val supportsClick: Boolean = checkPrimitiveSupport(VibrationEffect.Composition.PRIMITIVE_CLICK)
-    private val supportsTick: Boolean = checkPrimitiveSupport(VibrationEffect.Composition.PRIMITIVE_TICK)
-    private val supportsLowTick: Boolean = checkPrimitiveSupport(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
-    private val supportsThud: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        checkPrimitiveSupport(VibrationEffect.Composition.PRIMITIVE_THUD)
-
     private val touchVibrationAttributes: VibrationAttributes? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching {
@@ -135,7 +79,11 @@ internal class TactileHaptics(context: Context) {
         .build()
 
     // 單一固定最佳化波形庫（啟動期建立一次，執行期 O(1) 讀取）
-    private val effectBank: HapticEffectBank = buildStandardBank()
+    private val effectBank: HapticEffectBank = HapticWaveformCatalog.buildStandardBank(
+        vibrator = vibrator,
+        hasVibrator = hasVibrator,
+        hasAmplitudeControl = hasAmplitudeControl,
+    )
 
     // 優先權搶佔狀態與各高頻事件冷卻時間戳
     private var lastActionUptimeMs: Long = 0L
@@ -197,353 +145,6 @@ internal class TactileHaptics(context: Context) {
         return performed
     }
 
-    private fun checkPrimitiveSupport(primitiveId: Int): Boolean {
-        val vib = vibrator ?: return false
-        if (!hasVibrator || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        return runCatching {
-            vib.areAllPrimitivesSupported(primitiveId)
-        }.getOrDefault(false)
-    }
-
-    private fun composeSingle(primitiveId: Int, scale: Float): VibrationEffect? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return runCatching {
-            VibrationEffect.startComposition()
-                .addPrimitive(primitiveId, scale.coerceIn(0.05f, 1.0f))
-                .compose()
-        }.getOrNull()
-    }
-
-    private fun composeDual(
-        firstId: Int,
-        firstScale: Float,
-        delayMs: Int,
-        secondId: Int,
-        secondScale: Float
-    ): VibrationEffect? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return runCatching {
-            VibrationEffect.startComposition()
-                .addPrimitive(firstId, firstScale.coerceIn(0.05f, 1.0f))
-                .addPrimitive(secondId, secondScale.coerceIn(0.05f, 1.0f), delayMs.coerceAtLeast(0))
-                .compose()
-        }.getOrNull()
-    }
-
-    private fun predefinedOrNull(effectId: Int): VibrationEffect? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        return runCatching { VibrationEffect.createPredefined(effectId) }.getOrNull()
-    }
-
-    /**
-     * 單段波形回退鏈：
-     * - 第二順位：API 29+ [VibrationEffect.createPredefined] OEM 主動煞車波形（絕不被 `hasAmplitudeControl` 跳過）。
-     * - 第三順位（僅舊裝置兜底）：4–8ms 高振幅尖峰脈衝（160..255），徹底消除長方波拖尾。
-     */
-    private fun oneShotFallback(
-        predefinedEffectId: Int?,
-        ampDurationMs: Long,
-        amplitude: Int,
-        ermDurationMs: Long
-    ): VibrationEffect? {
-        if (!hasVibrator) return null
-        if (predefinedEffectId != null) {
-            predefinedOrNull(predefinedEffectId)?.let { return it }
-        }
-        val crispAmpMs = ampDurationMs.coerceIn(MIN_CRISP_ONESHOT_MS, MAX_CRISP_ONESHOT_MS)
-        if (hasAmplitudeControl) {
-            return VibrationEffect.createOneShot(
-                crispAmpMs,
-                amplitude.coerceIn(MIN_CRISP_AMPLITUDE, 255)
-            )
-        }
-        val crispErmMs = ermDurationMs.coerceIn(MIN_CRISP_ONESHOT_MS, MAX_CRISP_ONESHOT_MS)
-        return VibrationEffect.createOneShot(crispErmMs, VibrationEffect.DEFAULT_AMPLITUDE)
-    }
-
-    /**
-     * 多段波形回退鏈：
-     * - 第二順位：API 29+ [VibrationEffect.createPredefined] 主動煞車波形（絕不被 `hasAmplitudeControl` 跳過）。
-     * - 第三順位（僅舊裝置兜底）：4–8ms 高振幅尖峰搭配 48–65ms 煞車靜音間隔。
-     */
-    private fun waveformFallback(
-        predefinedEffectId: Int?,
-        ampTimings: LongArray,
-        amplitudes: IntArray,
-        ermTimings: LongArray
-    ): VibrationEffect? {
-        if (!hasVibrator) return null
-        if (predefinedEffectId != null) {
-            predefinedOrNull(predefinedEffectId)?.let { return it }
-        }
-        if (hasAmplitudeControl) {
-            return runCatching {
-                VibrationEffect.createWaveform(ampTimings, amplitudes, -1)
-            }.getOrNull()
-        }
-        return runCatching {
-            VibrationEffect.createWaveform(ermTimings, -1)
-        }.getOrNull()
-    }
-
-    // ─── 統一標準波形組：系統手勢級俐落短脈衝 ───
-
-    private fun buildStandardBank(): HapticEffectBank {
-        if (!hasVibrator) return emptyBank()
-
-        val uiClick = when {
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.68f)
-            supportsTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_TICK, 0.78f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_CLICK,
-                ampDurationMs = 5L,
-                amplitude = 205,
-                ermDurationMs = 6L
-            )
-        }
-
-        val tabSwitch = when {
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.78f)
-            supportsTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_TICK, 0.88f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_CLICK,
-                ampDurationMs = 6L,
-                amplitude = 220,
-                ermDurationMs = 6L
-            )
-        }
-
-        val uiToggle = when {
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.84f)
-            supportsTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_TICK, 0.92f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_HEAVY_CLICK,
-                ampDurationMs = 6L,
-                amplitude = 232,
-                ermDurationMs = 7L
-            )
-        }
-
-        val destructiveConfirm = when {
-            supportsThud && supportsClick -> composeDual(
-                VibrationEffect.Composition.PRIMITIVE_THUD, 0.82f,
-                48,
-                VibrationEffect.Composition.PRIMITIVE_CLICK, 0.88f
-            )
-            supportsThud -> composeSingle(VibrationEffect.Composition.PRIMITIVE_THUD, 0.88f)
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.95f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_HEAVY_CLICK,
-                ampDurationMs = 7L,
-                amplitude = 242,
-                ermDurationMs = 7L
-            )
-        }
-
-        val errorShake = when {
-            supportsThud -> composeDual(
-                VibrationEffect.Composition.PRIMITIVE_THUD, 0.80f,
-                50,
-                VibrationEffect.Composition.PRIMITIVE_THUD, 0.92f
-            )
-            supportsClick -> composeDual(
-                VibrationEffect.Composition.PRIMITIVE_CLICK, 0.84f,
-                50,
-                VibrationEffect.Composition.PRIMITIVE_CLICK, 0.96f
-            )
-            else -> waveformFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_DOUBLE_CLICK,
-                ampTimings = longArrayOf(0L, 6L, 50L, 7L),
-                amplitudes = intArrayOf(0, 215, 0, 245),
-                ermTimings = longArrayOf(0L, 6L, 50L, 7L)
-            )
-        }
-
-        // 全部備齊雙連震：CLICK(0.8f) + 65ms 煞停靜音 + CLICK(1.0f)
-        val allCompleted = when {
-            supportsClick -> composeDual(
-                VibrationEffect.Composition.PRIMITIVE_CLICK, 0.80f,
-                65,
-                VibrationEffect.Composition.PRIMITIVE_CLICK, 1.0f
-            )
-            supportsTick -> composeDual(
-                VibrationEffect.Composition.PRIMITIVE_TICK, 0.82f,
-                65,
-                VibrationEffect.Composition.PRIMITIVE_TICK, 1.0f
-            )
-            else -> waveformFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_DOUBLE_CLICK,
-                ampTimings = longArrayOf(0L, 6L, 65L, 8L),
-                amplitudes = intArrayOf(0, 215, 0, 255),
-                ermTimings = longArrayOf(0L, 6L, 65L, 8L)
-            )
-        }
-
-        val listScrollDetent = when {
-            supportsLowTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.76f)
-            supportsTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_TICK, 0.66f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_TICK,
-                ampDurationMs = 5L,
-                amplitude = 185,
-                ermDurationMs = 5L
-            )
-        }
-
-        val listBoundaryThud = when {
-            supportsThud -> composeSingle(VibrationEffect.Composition.PRIMITIVE_THUD, 0.88f)
-            supportsLowTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.94f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_HEAVY_CLICK,
-                ampDurationMs = 7L,
-                amplitude = 235,
-                ermDurationMs = 7L
-            )
-        }
-
-        val dragPickup = when {
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.86f)
-            supportsLowTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.88f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_HEAVY_CLICK,
-                ampDurationMs = 6L,
-                amplitude = 228,
-                ermDurationMs = 7L
-            )
-        }
-
-        val dragReorderSwap = when {
-            supportsTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_TICK, 0.78f)
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.68f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_CLICK,
-                ampDurationMs = 5L,
-                amplitude = 200,
-                ermDurationMs = 5L
-            )
-        }
-
-        val dragDrop = when {
-            supportsThud -> composeSingle(VibrationEffect.Composition.PRIMITIVE_THUD, 0.84f)
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.86f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_HEAVY_CLICK,
-                ampDurationMs = 6L,
-                amplitude = 230,
-                ermDurationMs = 7L
-            )
-        }
-
-        val holdChargePulses = buildHoldPulses(
-            minScale = 0.28f,
-            maxScale = 0.94f,
-            minAmpMs = 4L,
-            maxAmpMs = 7L,
-            minAmp = 170,
-            maxAmp = 242,
-            minErmMs = 4L,
-            maxErmMs = 7L
-        )
-
-        val holdChargeComplete = when {
-            supportsThud -> composeSingle(VibrationEffect.Composition.PRIMITIVE_THUD, 0.92f)
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.96f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_HEAVY_CLICK,
-                ampDurationMs = 7L,
-                amplitude = 244,
-                ermDurationMs = 7L
-            )
-        }
-
-        val wheelTick = when {
-            supportsTick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_TICK, 0.66f)
-            supportsClick -> composeSingle(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.56f)
-            else -> oneShotFallback(
-                predefinedEffectId = VibrationEffect.EFFECT_TICK,
-                ampDurationMs = 4L,
-                amplitude = 180,
-                ermDurationMs = 5L
-            )
-        }
-
-        return HapticEffectBank(
-            uiClick = uiClick,
-            tabSwitch = tabSwitch,
-            uiToggle = uiToggle,
-            destructiveConfirm = destructiveConfirm,
-            errorShake = errorShake,
-            allCompleted = allCompleted,
-            listScrollDetent = listScrollDetent,
-            listBoundaryThud = listBoundaryThud,
-            dragPickup = dragPickup,
-            dragReorderSwap = dragReorderSwap,
-            dragDrop = dragDrop,
-            holdChargePulses = holdChargePulses,
-            holdChargeComplete = holdChargeComplete,
-            wheelTick = wheelTick,
-            toggleOffTick = uiClick
-        )
-    }
-
-    private fun buildHoldPulses(
-        minScale: Float,
-        maxScale: Float,
-        minAmpMs: Long,
-        maxAmpMs: Long,
-        minAmp: Int,
-        maxAmp: Int,
-        minErmMs: Long,
-        maxErmMs: Long
-    ): Array<VibrationEffect?> {
-        if (!hasVibrator) return emptyArray()
-        return Array(HOLD_CHARGE_STEP_COUNT) { idx ->
-            val f = idx.toFloat() / (HOLD_CHARGE_STEP_COUNT - 1).coerceAtLeast(1)
-            when {
-                supportsLowTick -> {
-                    val scale = (minScale + (maxScale - minScale) * f).coerceIn(0.10f, 1.0f)
-                    composeSingle(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, scale)
-                }
-                supportsTick -> {
-                    val scale = (minScale + (maxScale - minScale) * f).coerceIn(0.10f, 1.0f)
-                    composeSingle(VibrationEffect.Composition.PRIMITIVE_TICK, scale)
-                }
-                hasAmplitudeControl -> {
-                    val durationMs = (minAmpMs + ((maxAmpMs - minAmpMs) * f).toLong())
-                        .coerceIn(MIN_CRISP_ONESHOT_MS, MAX_CRISP_ONESHOT_MS)
-                    val amplitude = (minAmp + ((maxAmp - minAmp) * f).toInt())
-                        .coerceIn(MIN_CRISP_AMPLITUDE, 255)
-                    VibrationEffect.createOneShot(durationMs, amplitude)
-                }
-                else -> {
-                    predefinedOrNull(VibrationEffect.EFFECT_TICK) ?: run {
-                        val durationMs = (minErmMs + ((maxErmMs - minErmMs) * f).toLong())
-                            .coerceIn(MIN_CRISP_ONESHOT_MS, MAX_CRISP_ONESHOT_MS)
-                        VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun emptyBank(): HapticEffectBank = HapticEffectBank(
-        uiClick = null,
-        tabSwitch = null,
-        uiToggle = null,
-        destructiveConfirm = null,
-        errorShake = null,
-        allCompleted = null,
-        listScrollDetent = null,
-        listBoundaryThud = null,
-        dragPickup = null,
-        dragReorderSwap = null,
-        dragDrop = null,
-        holdChargePulses = emptyArray(),
-        holdChargeComplete = null,
-        wheelTick = null,
-        toggleOffTick = null
-    )
-
     private fun tryClaimChannel(priority: Int, minGapMs: Long): Boolean {
         val nowMs = SystemClock.uptimeMillis()
         val elapsed = nowMs - lastActionUptimeMs
@@ -601,30 +202,6 @@ internal class TactileHaptics(context: Context) {
         emit(fallbackEffect, preemptRapid = false)
     }
 
-    private fun standardTabSwitchViewConstant(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.GESTURE_START
-        } else {
-            HapticFeedbackConstants.CONTEXT_CLICK
-        }
-    }
-
-    private fun standardToggleViewConstant(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.CONFIRM
-        } else {
-            HapticFeedbackConstants.CONTEXT_CLICK
-        }
-    }
-
-    private fun standardDestructiveViewConstant(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.REJECT
-        } else {
-            HapticFeedbackConstants.LONG_PRESS
-        }
-    }
-
     // ─── 分組 1：介面點擊與切換 ───
 
     fun performClickFeedback(feedback: TactileClickFeedback) {
@@ -658,7 +235,7 @@ internal class TactileHaptics(context: Context) {
         if (!enabled) return
         if (!tryClaimChannel(PRIO_TAB, TAB_SWITCH_DEBOUNCE_MS)) return
         dispatchViewThenFallback(
-            viewConstant = standardTabSwitchViewConstant(),
+            viewConstant = HapticWaveformCatalog.standardTabSwitchViewConstant(),
             fallbackEffect = effectBank.tabSwitch,
             preemptRapid = true
         )
@@ -671,7 +248,7 @@ internal class TactileHaptics(context: Context) {
         if (!settings.effectiveUiClicks) return
         if (!tryClaimChannel(PRIO_TOGGLE, UI_TOGGLE_DEBOUNCE_MS)) return
         dispatchViewThenFallback(
-            viewConstant = standardToggleViewConstant(),
+            viewConstant = HapticWaveformCatalog.standardToggleViewConstant(),
             fallbackEffect = effectBank.uiToggle,
             preemptRapid = true
         )
@@ -684,7 +261,7 @@ internal class TactileHaptics(context: Context) {
         if (!settings.effectiveUiClicks) return
         tryClaimChannel(PRIO_CRITICAL, 0L)
         dispatchViewThenFallback(
-            viewConstant = standardDestructiveViewConstant(),
+            viewConstant = HapticWaveformCatalog.standardDestructiveViewConstant(),
             fallbackEffect = effectBank.destructiveConfirm,
             preemptRapid = true
         )
@@ -806,7 +383,7 @@ internal class TactileHaptics(context: Context) {
             HapticPreviewGroup.Master,
             HapticPreviewGroup.UiClicks -> {
                 dispatchViewThenFallback(
-                    viewConstant = standardToggleViewConstant(),
+                    viewConstant = HapticWaveformCatalog.standardToggleViewConstant(),
                     fallbackEffect = effectBank.uiToggle,
                     preemptRapid = true
                 )
@@ -838,9 +415,6 @@ internal class TactileHaptics(context: Context) {
         private const val PRIO_CRITICAL = 6
 
         private const val RAPID_PREEMPT_WINDOW_MS = 60L
-        private const val MIN_CRISP_ONESHOT_MS = 4L
-        private const val MAX_CRISP_ONESHOT_MS = 8L
-        private const val MIN_CRISP_AMPLITUDE = 160
 
         private const val UI_CLICK_DEBOUNCE_MS = 12L
         private const val TAB_SWITCH_DEBOUNCE_MS = 12L
@@ -850,7 +424,6 @@ internal class TactileHaptics(context: Context) {
         private const val DRAG_SWAP_DEBOUNCE_MS = 24L
         private const val HOLD_PULSE_DEBOUNCE_MS = 22L
         private const val WHEEL_TICK_DEBOUNCE_MS = 16L
-        private const val HOLD_CHARGE_STEP_COUNT = 8
     }
 }
 
