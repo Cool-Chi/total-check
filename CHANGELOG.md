@@ -12,6 +12,13 @@
 
 ---
 
+## [1.0.1] - 2026-12-15
+
+### 修復
+- **修正啟動圖標安全區留白過小問題**：裁切原圖緊密邊界光學置中，將 Android 適應性前景與單色層縮放至 `108dp` 畫布 `50%`（佔 `72dp` 可見視窗 `75%`，四周保留約 `12.5%` 邊距），消除桌面圓角方形裁切觸邊現象，並同步舊版圖示與展示圖比例至 `75%`
+
+---
+
 ## [1.0.0] - 2026-12-15
 
 ### 新增
@@ -172,7 +179,8 @@
 ### 新增
 - **自訂零重組項目堆疊列表（M5）**：推出 `StackedCardScrollLayout`（`UI-23`）頂底 3 層立體堆疊壓縮與鄰項波紋、長按外框順時針刪除環（`UI-33`）與磁吸懸浮拖曳排序
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Cool-Chi/total-check/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Cool-Chi/total-check/compare/v0.33.0...v1.0.0
 [0.33.0]: https://github.com/Cool-Chi/total-check/releases/tag/v0.33.0
 [0.32.1]: https://github.com/Cool-Chi/total-check/releases/tag/v0.32.1

@@ -15,7 +15,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v1.0.0-0284C7?style=flat-square" alt="Version v1.0.0" />
+    <img src="https://img.shields.io/badge/Version-v1.0.1-0284C7?style=flat-square" alt="Version v1.0.1" />
     <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26–36)" />
     <img src="https://img.shields.io/badge/Kotlin-2.3.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
     <img src="https://img.shields.io/badge/Jetpack%20Compose-M3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose M3" />

@@ -1,6 +1,6 @@
 # TotalCheck — 專案治理憲法（`AGENTS.md`）
 
-> **基準版本**：`v1.0.0`（`versionCode = 10000`）｜**平台**：Native Android（Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore）｜**Application ID**：`com.example.totalcheck`（嚴禁變更）
+> **基準版本**：`v1.0.1`（`versionCode = 10001`）｜**平台**：Native Android（Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore）｜**Application ID**：`com.example.totalcheck`（嚴禁變更）
 
 ---
 

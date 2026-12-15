@@ -4,8 +4,8 @@
 | :--- | :--- |
 | **專案名稱** | TotalCheck（繁中顯示：**隨身清點板**） |
 | **Application ID** | `com.example.totalcheck` |
-| **目前版本** | `v1.0.0`（`versionCode = 10000`，Git Tag：`v1.0.0`） |
-| **當前階段** | `v1.0.0` 正式封板（邁向 `v1.1.0` 架構債清理與測試強化） |
+| **目前版本** | `v1.0.1`（`versionCode = 10001`，Git Tag：`v1.0.1`） |
+| **當前階段** | `v1.0.1` 維護版（準備進入 `v1.1.0` 全面大翻新：架構債清理與測試強化） |
 | **工具鏈與建置** | AGP `9.0.1`・Kotlin Compose `2.3.20`・KSP `2.3.6`・Compose BOM `2026.03.01`・Room `2.8.5`・DataStore `1.3.0`・JVM 17・`minSdk 26` / `targetSdk 36` / `compileSdk 36`・Release R8 + ShrinkResources 啟用 |
 | **程式碼與驗證快照** | 共 **72 支 `.kt`**（`main` 70、`test` 1、`androidTest` 1）・`testDebugUnitTest` **12 tests, 0 failures**・三語系各 **425 鍵**（`422 <string> + 3 <string-array>`）100% 對齊・**54 項**現役正式 UI 元件・**7 項**純離線權限（0 `INTERNET`） |
 | **最後更新日期** | `2026-12-15` |
@@ -42,6 +42,7 @@
 | **M11** | `v0.24.0`～`v0.28.x` | `ui/main/` 單一職責拆分、`setAlarmClock` + `PARTIAL_WAKE_LOCK` + 12h 補發與可靠度健檢、`UI-47d` 雙角色自訂色彩彈窗、標籤原地再編輯、自動復原四定點與觸覺混合引擎 | 已完成 |
 | **M12** | `v0.29.0`～`v0.33.0` | View 系統手勢直通觸覺與單一標準波形組、純離線語音輸入與 Android 13+ 模型診斷、16 語意純離線操作音效、行內編輯 `imeAnimationTarget` 單次鎖定置中、通知三鍵升級與透明單手刻度延後浮層（`UI-50`） | 已完成 |
 | **v1.0.0** | `v1.0.0` | 正式穩定版封板：全新適應性啟動圖標（68% 安全區、`#0B0D10` 底色與單色主題層）、MIT 開源授權與雙語門面、GitHub Actions CI 與 8 項靜態守門、停用系統自動備份與 `SnoozeOverlayActivity` ProGuard 保留規則 | 已完成 |
+| **v1.0.1** | `v1.0.1` | 修正啟動圖標安全區留白（適應性前景 `50%` / 可見區 `75%` 光學置中），同步修正 `PLAYBOOKS.md` SOP 6 規格 | 已完成 |
 
 ### 2.2 當前階段與邁向 `v1.0.0` Checklist
 
