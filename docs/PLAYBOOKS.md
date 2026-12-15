@@ -114,9 +114,9 @@
 - [ ] **編譯簽章 Release APK（僅本地適用）**：
   - 確認根目錄未追蹤之 `keystore.properties` 已依 `keystore.properties.example` 設定（嚴禁提交金鑰或明文密碼）。
   - 執行 `.\gradlew :app:assembleRelease` 產出啟用 R8 與資源壓縮之 `app/build/outputs/apk/release/app-release.apk`。
-- [ ] **GitHub Release 與 Google Drive APK 分發（僅本地 Antigravity 適用）**：
-  - **GitHub Release（`v1.0.0` 起 Minor / Major 強制）**：凡 `vX.Y.0` 發版時，將簽名 APK 另存為 `TotalCheck-vX.Y.0.apk`，於 `origin` 建立對應 GitHub Release（附帶 `CHANGELOG.md` 該版本繁中摘要並附加 `TotalCheck-vX.Y.0.apk`）。
-  - **Google Drive 分發**：將產出檔更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至 **`Google Drive 根目錄/文件/`**；該目錄中所有符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，較舊版本移至垃圾桶（Trash）。
+- [ ] **GitHub Release（自動）與 Google Drive APK 分發（本地）**：
+  - **GitHub Release（`v1.0.0` 起由 GitHub Actions 自動執行）**：無須於本機安裝 `gh` CLI；當兩段式推送將 `vX.Y.0` Tag 推至 `origin` 後，`.github/workflows/release.yml` 會自動執行 `verify-guards.ps1`、`testDebugUnitTest`、從 `CHANGELOG.md` 擷取該版本繁中說明、以 GitHub Secrets 還原簽章建置並發佈附帶 `TotalCheck-vX.Y.0.apk` 之 GitHub Release。
+  - **Google Drive 分發（僅本地 Antigravity 適用）**：將本機產出之簽名 APK 更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至 **`Google Drive 根目錄/文件/`**；該目錄中所有符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，較舊版本移至垃圾桶（Trash）。
 
 ---
 
