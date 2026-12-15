@@ -117,3 +117,28 @@
 - [ ] **GitHub Release 與 Google Drive APK 分發（僅本地 Antigravity 適用）**：
   - **GitHub Release（`v1.0.0` 起 Minor / Major 強制）**：凡 `vX.Y.0` 發版時，將簽名 APK 另存為 `TotalCheck-vX.Y.0.apk`，於 `origin` 建立對應 GitHub Release（附帶 `CHANGELOG.md` 該版本繁中摘要並附加 `TotalCheck-vX.Y.0.apk`）。
   - **Google Drive 分發**：將產出檔更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至 **`Google Drive 根目錄/文件/`**；該目錄中所有符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，較舊版本移至垃圾桶（Trash）。
+
+---
+
+## SOP 6：應用程式圖標替換與 README 頂部圖示更新
+
+- [ ] **確認來源與底色基準**：
+  - 準備 `2048x2048` 背景透明之 RGBA PNG 原圖。
+  - 統一滿版不透明展示底色為 **`#0B0D10`**（Obsidian `--color-canvas`，`RGB(11, 13, 16)`，Alpha `255`）。
+- [ ] **套用 Android 適應性圖示安全區（Safe Zone）並產出全密度資源**：
+  - 將原圖主體等比縮放至畫布 **68%**（約 `1392x1392` 置中於 `2048x2048` 透明畫布），確保 Pixel Launcher 與 HyperOS 各種形狀裁切不截斷主體。
+  - 依各密度輸出覆蓋舊版啟動圖示 `app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/`（`48` / `72` / `96` / `144` / `192` px）之 `ic_launcher.png`（`#0B0D10` 滿版不透明底）與 `ic_launcher_round.png`。
+  - 依對應適應性前景密度（`108` / `162` / `216` / `324` / `432` px）同步覆蓋 `app/src/main/res/drawable-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_foreground.png`。
+- [ ] **同步背景層與 Android 13+ 主題單色層**：
+  - 確認 `app/src/main/res/drawable/ic_launcher_background.xml`（或對應背景資源）與 `#0B0D10` 一致，並保留 `mipmap-anydpi-v26/ic_launcher*.xml` 適應性宣告。
+  - 提取原圖 Alpha 通道生成純白剪影（`#FFFFFF` + 原 Alpha），覆蓋各密度 `drawable-*/ic_launcher_monochrome.png` 供 Android 13+ 主題圖標使用。
+- [ ] **更新 README 頂部透明圖示與展示底圖**：
+  - 於 `docs/images/` 同步輸出透明底縮放圖示（如 `docs/images/app-icon-transparent.png`）供 `README.md` 頂部引用，並依需要產出 `#0B0D10` 滿版不透明 RGB PNG 展示圖（如 `docs/images/app-icon-obsidian-1024.png`），確保深淺主題檢視器下皆清晰。
+- [ ] **執行驗證與獨立提交**：
+  - 執行靜態守門與單元測試：
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+    .\gradlew testDebugUnitTest
+    ```
+  - 連線實機時執行 `.\gradlew :app:installDebug` 並手動檢查桌面形狀裁切與主題圖標效果（未連機時執行 `.\gradlew :app:compileDebugKotlin` 驗證資源編譯）。
+  - 確認無誤後以獨立原子 Commit 提交（`chore(icon): ...`，顯式指定異動路徑）。
