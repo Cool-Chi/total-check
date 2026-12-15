@@ -27,11 +27,18 @@ import com.example.totalcheck.data.preferences.VoiceInputMode
 import com.example.totalcheck.data.preferences.VoiceInputSettings
 import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.repository.ChecklistRepository
+import com.example.totalcheck.data.repository.DeletedChecklistDbSnapshot
 import com.example.totalcheck.data.repository.MigratedItemUndoSnapshot
 import com.example.totalcheck.data.repository.QuickReminderResult
 import com.example.totalcheck.data.repository.ReminderLongPressResult
 import com.example.totalcheck.data.widget.WidgetSyncManager
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,8 +54,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class DeletedTagSnapshot(
@@ -92,6 +97,47 @@ data class AppBackupImportOutcome(
     val isOverwrite: Boolean
 )
 
+data class DeletedChecklistUndoSnapshot(
+    val dbSnapshot: DeletedChecklistDbSnapshot,
+    val tagPool: List<TagDefinition>,
+    val displayConfig: ChecklistDisplayConfig?
+)
+
+/**
+ * 純 Kotlin FIFO 序列化寫入佇列：確保快速連點勾選、標籤更新、封存、拖曳排序與清單刪改
+ * 依使用者觸發順序逐筆寫入持久層，同時隔離單筆非取消例外，不影響後續操作。
+ */
+internal class SerialMutationQueue(
+    scope: CoroutineScope
+) {
+    private val channel = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+    val consumerJob: Job = scope.launch {
+        for (task in channel) {
+            try {
+                task()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Single task failure is isolated so the queue keeps serving later mutations.
+            }
+        }
+    }
+
+    fun enqueue(block: suspend () -> Unit): Boolean {
+        return channel.trySend(block).isSuccess
+    }
+
+    fun close() {
+        channel.close()
+    }
+
+    suspend fun closeAndJoin() {
+        channel.close()
+        consumerJob.join()
+    }
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getInstance(application)
@@ -110,7 +156,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList()
         )
 
-    private val reorderMutex = Mutex()
+    private val mutationQueue = SerialMutationQueue(viewModelScope)
+    private val mutationSeqCounter = AtomicLong(0L)
+    private val inFlightChecklistOrderSeq = AtomicLong(0L)
+    private val inFlightLabelSeq = ConcurrentHashMap<Long, Long>()
+    private val inFlightTagSeq = ConcurrentHashMap<Long, Long>()
+    private val inFlightCheckedSeq = ConcurrentHashMap<Long, Long>()
+    private val inFlightArchivedSeq = ConcurrentHashMap<Long, Long>()
+    private val inFlightItemOrderSeq = ConcurrentHashMap<Long, Long>()
+
+    @Volatile
+    private var latestDbItemsById: Map<Long, CheckItemEntity> = emptyMap()
+
+    @Volatile
+    private var latestActiveDbIdsByChecklist: Map<Long, List<Long>> = emptyMap()
+
     private val _latestDbChecklists = MutableStateFlow<List<ChecklistEntity>>(emptyList())
     private val _optimisticChecklistOrder = MutableStateFlow<List<Long>?>(null)
 
@@ -135,7 +195,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = emptyList()
     )
 
-    private val itemReorderMutex = Mutex()
     private val _optimisticItemLabels = MutableStateFlow<Map<Long, String>>(emptyMap())
     private val _optimisticItemTags = MutableStateFlow<Map<Long, String>>(emptyMap())
     private val _optimisticCheckedStates = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
@@ -309,7 +368,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 initialValue = emptyMap()
             )
 
-    private val deletedDisplayConfigCache = HashMap<Long, ChecklistDisplayConfig>()
+    private val pendingDeletedChecklistSnapshots =
+        ConcurrentHashMap<Long, DeletedChecklistUndoSnapshot>()
     private val lastAddedTagTokenByChecklist = HashMap<Long, String>()
 
     private val _filterState = MutableStateFlow(ChecklistFilterState())
@@ -332,7 +392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.observeAllChecklists().collect { dbList ->
                 _latestDbChecklists.value = dbList
                 val opt = _optimisticChecklistOrder.value
-                if (opt != null) {
+                if (opt != null && inFlightChecklistOrderSeq.get() == 0L) {
                     val dbIds = dbList.map { it.id }
                     if (dbIds == opt || dbIds.toSet() != opt.toSet()) {
                         _optimisticChecklistOrder.compareAndSet(opt, null)
@@ -343,33 +403,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.Default) {
             repository.observeAllItems().collect { dbItems ->
                 val byId = dbItems.associateBy { it.id }
+                latestDbItemsById = byId
+                val activeIdsByChecklist = dbItems
+                    .filter { !it.isArchived }
+                    .groupBy { it.checklistId }
+                    .mapValues { (_, list) -> list.map { it.id } }
+                latestActiveDbIdsByChecklist = activeIdsByChecklist
+
                 if (_optimisticItemLabels.value.isNotEmpty()) {
                     _optimisticItemLabels.update { map ->
-                        map.filterKeys { id -> byId[id]?.let { it.label != map[id] } ?: false }
+                        map.filterKeys { id ->
+                            inFlightLabelSeq.containsKey(id) ||
+                                (byId[id]?.let { it.label != map[id] } ?: false)
+                        }
                     }
                 }
                 if (_optimisticItemTags.value.isNotEmpty()) {
                     _optimisticItemTags.update { map ->
-                        map.filterKeys { id -> byId[id]?.let { it.tags != map[id] } ?: false }
+                        map.filterKeys { id ->
+                            inFlightTagSeq.containsKey(id) ||
+                                (byId[id]?.let { it.tags != map[id] } ?: false)
+                        }
                     }
                 }
                 if (_optimisticCheckedStates.value.isNotEmpty()) {
                     _optimisticCheckedStates.update { map ->
-                        map.filterKeys { id -> byId[id]?.let { it.isChecked != map[id] } ?: false }
+                        map.filterKeys { id ->
+                            inFlightCheckedSeq.containsKey(id) ||
+                                (byId[id]?.let { it.isChecked != map[id] } ?: false)
+                        }
                     }
                 }
                 if (_optimisticArchivedStates.value.isNotEmpty()) {
                     _optimisticArchivedStates.update { map ->
-                        map.filterKeys { id -> byId[id]?.let { it.isArchived != map[id] } ?: false }
+                        map.filterKeys { id ->
+                            inFlightArchivedSeq.containsKey(id) ||
+                                (byId[id]?.let { it.isArchived != map[id] } ?: false)
+                        }
                     }
                 }
                 if (_optimisticItemOrders.value.isNotEmpty()) {
-                    val activeGrouped = dbItems.filter { !it.isArchived }.groupBy { it.checklistId }
                     _optimisticItemOrders.update { orders ->
                         orders.filter { (cid, targetOrder) ->
-                            val dbList = activeGrouped[cid] ?: return@filter false
-                            val dbIds = dbList.map { it.id }
-                            dbIds != targetOrder && dbIds.toSet() == targetOrder.toSet()
+                            if (inFlightItemOrderSeq.containsKey(cid)) {
+                                true
+                            } else {
+                                val dbIds = activeIdsByChecklist[cid] ?: return@filter false
+                                dbIds != targetOrder && dbIds.toSet() == targetOrder.toSet()
+                            }
                         }
                     }
                 }
@@ -468,41 +549,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _pendingAutoFocusInput.value = false
     }
 
+    override fun onCleared() {
+        mutationQueue.close()
+        super.onCleared()
+    }
+
     fun renameChecklist(id: Long, newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return
-        _latestDbChecklists.value = _latestDbChecklists.value.map {
+        val previous = _latestDbChecklists.value
+        _latestDbChecklists.value = previous.map {
             if (it.id == id) it.copy(name = trimmed) else it
         }
-        viewModelScope.launch {
-            repository.renameChecklist(id = id, newName = trimmed)
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.renameChecklist(id = id, newName = trimmed)
+            }
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                runCatching { repository.getAllChecklists() }
+                    .onSuccess { fresh -> _latestDbChecklists.value = fresh }
+                    .onFailure { _latestDbChecklists.value = previous }
+            }
         }
     }
 
     fun deleteChecklist(
         checklist: ChecklistEntity,
-        onDeleted: (ChecklistEntity, List<CheckItemEntity>) -> Unit = { _, _ -> }
+        onDeleted: (DeletedChecklistUndoSnapshot) -> Unit = {}
     ) {
         if (checklists.value.size <= 1) return
-        viewModelScope.launch {
-            val itemsSnapshot = repository.deleteChecklistWithSnapshot(checklist)
-            val removedConfig = preferencesRepository.removeChecklistDisplayConfig(checklist.id)
-            if (removedConfig != null && !removedConfig.isDefault) {
-                deletedDisplayConfigCache[checklist.id] = removedConfig
-            }
-            onDeleted(checklist, itemsSnapshot)
+        mutationQueue.enqueue {
+            if (repository.getAllChecklists().size <= 1) return@enqueue
+            val dbSnapshot = repository.deleteChecklistWithSnapshot(checklist)
+            val (removedTagPool, removedDisplayConfig) =
+                preferencesRepository.removeChecklistPreferencesAndReturn(checklist.id)
+            lastAddedTagTokenByChecklist.remove(checklist.id)
+            val undoSnapshot = DeletedChecklistUndoSnapshot(
+                dbSnapshot = dbSnapshot,
+                tagPool = removedTagPool,
+                displayConfig = removedDisplayConfig
+            )
+            pendingDeletedChecklistSnapshots[checklist.id] = undoSnapshot
+            onDeleted(undoSnapshot)
         }
     }
 
-    fun restoreChecklist(checklist: ChecklistEntity, items: List<CheckItemEntity>) {
-        viewModelScope.launch {
-            repository.restoreChecklistWithItems(checklist, items)
-            deletedDisplayConfigCache.remove(checklist.id)?.let { savedConfig ->
-                preferencesRepository.setChecklistDisplayConfig(checklist.id, savedConfig)
-                WidgetSyncManager.notifyDataChanged(getApplication())
-            }
-            _pendingScrollToChecklistId.value = checklist.id
+    fun restoreChecklist(snapshot: DeletedChecklistUndoSnapshot) {
+        val checklistId = snapshot.dbSnapshot.checklist.id
+        pendingDeletedChecklistSnapshots.remove(checklistId)
+        mutationQueue.enqueue {
+            repository.restoreChecklistWithSnapshot(snapshot.dbSnapshot)
+            preferencesRepository.restoreChecklistPreferences(
+                checklistId = checklistId,
+                tagPool = snapshot.tagPool,
+                displayConfig = snapshot.displayConfig
+            )
+            _pendingScrollToChecklistId.value = checklistId
         }
+    }
+
+    fun discardDeletedChecklistSnapshot(snapshot: DeletedChecklistUndoSnapshot) {
+        pendingDeletedChecklistSnapshots.remove(snapshot.dbSnapshot.checklist.id, snapshot)
     }
 
     fun updateChecklistDisplayConfig(checklistId: Long, config: ChecklistDisplayConfig) {
@@ -532,15 +641,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = checklists.value
         if (current.size <= 1 || orderedIds.isEmpty()) return
         if (orderedIds.toSet() != current.map { it.id }.toSet()) return
+        val seq = mutationSeqCounter.incrementAndGet()
+        inFlightChecklistOrderSeq.set(seq)
         _optimisticChecklistOrder.value = orderedIds
-        viewModelScope.launch {
-            reorderMutex.withLock {
-                val latestOrder = _optimisticChecklistOrder.value ?: orderedIds
+        mutationQueue.enqueue {
+            val result = runCatching {
                 val freshDb = repository.observeAllChecklists().first()
                 repository.reorderChecklists(
-                    orderedIds = latestOrder,
+                    orderedIds = orderedIds,
                     currentChecklists = freshDb
                 )
+            }
+            val isLatest = inFlightChecklistOrderSeq.compareAndSet(seq, 0L)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (isLatest) {
+                    _optimisticChecklistOrder.compareAndSet(orderedIds, null)
+                }
+            } else if (isLatest) {
+                val dbIds = _latestDbChecklists.value.map { it.id }
+                if (dbIds == orderedIds || dbIds.toSet() != orderedIds.toSet()) {
+                    _optimisticChecklistOrder.compareAndSet(orderedIds, null)
+                }
             }
         }
     }
@@ -771,9 +894,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val oldToken = TagCatalog.encodeTagToken(cleanOldName, scope)
         val newToken = TagCatalog.encodeTagToken(cleanNewName, scope)
 
+        val seq = mutationSeqCounter.incrementAndGet()
+        var isFilterAffected = false
+        val affectedLastAddedKeys = ArrayList<Long>()
+        val optimisticUpdated = LinkedHashMap<Long, String>()
+
         if (oldToken != newToken) {
             val activeFilter = _filterState.value
-            val isFilterAffected = oldToken in activeFilter.selectedTags &&
+            isFilterAffected = oldToken in activeFilter.selectedTags &&
                 (targetChecklistId == null || activeFilter.selectedTagChecklistId == targetChecklistId)
             if (isFilterAffected) {
                 _filterState.update { current ->
@@ -786,6 +914,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             if (targetChecklistId != null) {
                 if (lastAddedTagTokenByChecklist[targetChecklistId] == oldToken) {
+                    affectedLastAddedKeys.add(targetChecklistId)
                     lastAddedTagTokenByChecklist[targetChecklistId] = newToken
                 }
             } else {
@@ -793,12 +922,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .filter { it.value == oldToken }
                     .map { it.key }
                 for (key in affectedKeys) {
+                    affectedLastAddedKeys.add(key)
                     lastAddedTagTokenByChecklist[key] = newToken
                 }
             }
 
             val currentItems = resolvedAllItems.value
-            val optimisticUpdated = LinkedHashMap<Long, String>()
             for (item in currentItems) {
                 if (targetChecklistId != null && item.checklistId != targetChecklistId) continue
                 val parsed = TagCatalog.parseItemTags(item.tags)
@@ -810,33 +939,119 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             if (optimisticUpdated.isNotEmpty()) {
+                for (itemId in optimisticUpdated.keys) {
+                    inFlightTagSeq[itemId] = seq
+                }
                 _optimisticItemTags.update { it + optimisticUpdated }
             }
         }
 
-        viewModelScope.launch {
-            val updatedInPool = if (targetChecklistId != null) {
-                preferencesRepository.updateChecklistTagInPool(
-                    checklistId = targetChecklistId,
-                    originalName = cleanOldName,
-                    updatedTag = updatedTag
-                )
-            } else {
-                preferencesRepository.updateTagInPool(
-                    originalName = cleanOldName,
-                    updatedTag = updatedTag
-                )
+        fun rollbackOptimisticTagRename() {
+            if (isFilterAffected) {
+                _filterState.update { current ->
+                    if (newToken in current.selectedTags &&
+                        (targetChecklistId == null || current.selectedTagChecklistId == targetChecklistId)
+                    ) {
+                        val reverted = current.selectedTags
+                            .map { token -> if (token == newToken) oldToken else token }
+                            .toSet()
+                        current.copy(selectedTags = reverted)
+                    } else {
+                        current
+                    }
+                }
             }
-            if (!updatedInPool) {
+            for (key in affectedLastAddedKeys) {
+                if (lastAddedTagTokenByChecklist[key] == newToken) {
+                    lastAddedTagTokenByChecklist[key] = oldToken
+                }
+            }
+            if (optimisticUpdated.isNotEmpty()) {
+                val idsToRevert = HashSet<Long>()
+                for (itemId in optimisticUpdated.keys) {
+                    if (inFlightTagSeq.remove(itemId, seq)) {
+                        idsToRevert.add(itemId)
+                    }
+                }
+                if (idsToRevert.isNotEmpty()) {
+                    _optimisticItemTags.update { it - idsToRevert }
+                }
+            }
+        }
+
+        mutationQueue.enqueue {
+            val poolResult = runCatching {
+                if (targetChecklistId != null) {
+                    preferencesRepository.updateChecklistTagInPool(
+                        checklistId = targetChecklistId,
+                        originalName = cleanOldName,
+                        updatedTag = updatedTag
+                    )
+                } else {
+                    preferencesRepository.updateTagInPool(
+                        originalName = cleanOldName,
+                        updatedTag = updatedTag
+                    )
+                }
+            }
+            if (poolResult.isFailure) {
+                val error = poolResult.exceptionOrNull()
+                if (error is CancellationException) throw error
+                rollbackOptimisticTagRename()
+                onCompleted(UpdateTagOutcome.NoChange)
+                return@enqueue
+            }
+            if (poolResult.getOrDefault(false).not()) {
+                rollbackOptimisticTagRename()
                 onCompleted(UpdateTagOutcome.DuplicateName)
-                return@launch
+                return@enqueue
             }
             if (oldToken != newToken) {
-                repository.renameTagAcrossItems(
-                    oldTagToken = oldToken,
-                    newTagToken = newToken,
-                    checklistId = targetChecklistId
-                )
+                val dbResult = runCatching {
+                    repository.renameTagAcrossItems(
+                        oldTagToken = oldToken,
+                        newTagToken = newToken,
+                        checklistId = targetChecklistId
+                    )
+                }
+                if (dbResult.isFailure) {
+                    val error = dbResult.exceptionOrNull()
+                    if (error is CancellationException) throw error
+                    runCatching {
+                        val originalRestored = TagDefinition(
+                            name = cleanOldName,
+                            iconKey = originalTag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+                            scope = scope
+                        )
+                        if (targetChecklistId != null) {
+                            preferencesRepository.updateChecklistTagInPool(
+                                checklistId = targetChecklistId,
+                                originalName = cleanNewName,
+                                updatedTag = originalRestored
+                            )
+                        } else {
+                            preferencesRepository.updateTagInPool(
+                                originalName = cleanNewName,
+                                updatedTag = originalRestored
+                            )
+                        }
+                    }
+                    rollbackOptimisticTagRename()
+                    onCompleted(UpdateTagOutcome.NoChange)
+                    return@enqueue
+                }
+                if (optimisticUpdated.isNotEmpty()) {
+                    val idsToPrune = HashSet<Long>()
+                    val dbSnapshot = latestDbItemsById
+                    for ((itemId, targetTags) in optimisticUpdated) {
+                        if (inFlightTagSeq.remove(itemId, seq) && dbSnapshot[itemId]?.tags == targetTags) {
+                            idsToPrune.add(itemId)
+                        }
+                    }
+                    if (idsToPrune.isNotEmpty()) {
+                        _optimisticItemTags.update { it - idsToPrune }
+                    }
+                }
             }
             onCompleted(UpdateTagOutcome.Updated(updatedTag))
         }
@@ -854,8 +1069,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (scope == TagScope.CHECKLIST && (targetChecklistId == null || targetChecklistId <= 0L)) return
 
         val targetToken = TagCatalog.encodeTagToken(cleanName, scope)
-        val wasActiveFilterTag = targetToken in _filterState.value.selectedTags &&
-            (targetChecklistId == null || _filterState.value.selectedTagChecklistId == targetChecklistId)
+        val prevFilterState = _filterState.value
+        val wasActiveFilterTag = targetToken in prevFilterState.selectedTags &&
+            (targetChecklistId == null || prevFilterState.selectedTagChecklistId == targetChecklistId)
         if (wasActiveFilterTag) {
             _filterState.update { current ->
                 val remaining = current.selectedTags - targetToken
@@ -870,14 +1086,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val removedLastAddedKeys = ArrayList<Long>()
         if (targetChecklistId != null) {
             if (lastAddedTagTokenByChecklist[targetChecklistId] == targetToken) {
+                removedLastAddedKeys.add(targetChecklistId)
                 lastAddedTagTokenByChecklist.remove(targetChecklistId)
             }
         } else {
-            lastAddedTagTokenByChecklist.entries.removeAll { it.value == targetToken }
+            val matching = lastAddedTagTokenByChecklist.entries
+                .filter { it.value == targetToken }
+                .map { it.key }
+            for (key in matching) {
+                removedLastAddedKeys.add(key)
+                lastAddedTagTokenByChecklist.remove(key)
+            }
         }
 
+        val seq = mutationSeqCounter.incrementAndGet()
         val currentItems = resolvedAllItems.value
         val optimisticUpdated = LinkedHashMap<Long, String>()
         val optimisticPrevSnapshot = LinkedHashMap<Long, String>()
@@ -892,18 +1117,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         if (optimisticUpdated.isNotEmpty()) {
+            for (itemId in optimisticUpdated.keys) {
+                inFlightTagSeq[itemId] = seq
+            }
             _optimisticItemTags.update { it + optimisticUpdated }
         }
-        viewModelScope.launch {
-            val (removedDef, removedIndex) = if (targetChecklistId != null) {
-                preferencesRepository.removeChecklistTag(targetChecklistId, cleanName)
-            } else {
-                preferencesRepository.removeTag(cleanName)
+        mutationQueue.enqueue {
+            val opResult = runCatching {
+                val (removedDef, removedIndex) = if (targetChecklistId != null) {
+                    preferencesRepository.removeChecklistTag(targetChecklistId, cleanName)
+                } else {
+                    preferencesRepository.removeTag(cleanName)
+                }
+                val dbSnapshot = repository.stripTagFromAllItems(
+                    tagToken = targetToken,
+                    checklistId = targetChecklistId
+                )
+                Triple(removedDef, removedIndex, dbSnapshot)
             }
-            val dbSnapshot = repository.stripTagFromAllItems(
-                tagToken = targetToken,
-                checklistId = targetChecklistId
-            )
+            if (opResult.isFailure) {
+                val error = opResult.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (wasActiveFilterTag) {
+                    _filterState.value = prevFilterState
+                }
+                for (key in removedLastAddedKeys) {
+                    lastAddedTagTokenByChecklist[key] = targetToken
+                }
+                if (optimisticUpdated.isNotEmpty()) {
+                    val idsToRevert = HashSet<Long>()
+                    for (itemId in optimisticUpdated.keys) {
+                        if (inFlightTagSeq.remove(itemId, seq)) {
+                            idsToRevert.add(itemId)
+                        }
+                    }
+                    if (idsToRevert.isNotEmpty()) {
+                        _optimisticItemTags.update { it - idsToRevert }
+                    }
+                }
+                return@enqueue
+            }
+            val (removedDef, removedIndex, dbSnapshot) = opResult.getOrThrow()
+            if (optimisticUpdated.isNotEmpty()) {
+                val idsToPrune = HashSet<Long>()
+                val latestItems = latestDbItemsById
+                for ((itemId, targetTags) in optimisticUpdated) {
+                    if (inFlightTagSeq.remove(itemId, seq) && latestItems[itemId]?.tags == targetTags) {
+                        idsToPrune.add(itemId)
+                    }
+                }
+                if (idsToPrune.isNotEmpty()) {
+                    _optimisticItemTags.update { it - idsToPrune }
+                }
+            }
             val mergedPrev = if (dbSnapshot.isNotEmpty()) dbSnapshot else optimisticPrevSnapshot
             onDeleted(
                 DeletedTagSnapshot(
@@ -918,7 +1184,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restoreDeletedTag(snapshot: DeletedTagSnapshot) {
+        val seq = mutationSeqCounter.incrementAndGet()
+        val prevFilterState = _filterState.value
         if (snapshot.previousTagsByItemId.isNotEmpty()) {
+            for (itemId in snapshot.previousTagsByItemId.keys) {
+                inFlightTagSeq[itemId] = seq
+            }
             _optimisticItemTags.update { it + snapshot.previousTagsByItemId }
         }
         if (snapshot.wasActiveFilterTag) {
@@ -929,17 +1200,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-        viewModelScope.launch {
-            if (snapshot.tag.scope == TagScope.CHECKLIST && snapshot.checklistId != null) {
-                preferencesRepository.insertChecklistTagAt(
-                    checklistId = snapshot.checklistId,
-                    tag = snapshot.tag,
-                    index = snapshot.poolIndex
-                )
-            } else {
-                preferencesRepository.insertTagAt(snapshot.tag, snapshot.poolIndex)
+        mutationQueue.enqueue {
+            val result = runCatching {
+                if (snapshot.tag.scope == TagScope.CHECKLIST && snapshot.checklistId != null) {
+                    preferencesRepository.insertChecklistTagAt(
+                        checklistId = snapshot.checklistId,
+                        tag = snapshot.tag,
+                        index = snapshot.poolIndex
+                    )
+                } else {
+                    preferencesRepository.insertTagAt(snapshot.tag, snapshot.poolIndex)
+                }
+                repository.restoreItemTagsSnapshot(snapshot.previousTagsByItemId)
             }
-            repository.restoreItemTagsSnapshot(snapshot.previousTagsByItemId)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (snapshot.wasActiveFilterTag) {
+                    _filterState.value = prevFilterState
+                }
+                if (snapshot.previousTagsByItemId.isNotEmpty()) {
+                    val idsToRevert = HashSet<Long>()
+                    for (itemId in snapshot.previousTagsByItemId.keys) {
+                        if (inFlightTagSeq.remove(itemId, seq)) {
+                            idsToRevert.add(itemId)
+                        }
+                    }
+                    if (idsToRevert.isNotEmpty()) {
+                        _optimisticItemTags.update { it - idsToRevert }
+                    }
+                }
+            } else if (snapshot.previousTagsByItemId.isNotEmpty()) {
+                val idsToPrune = HashSet<Long>()
+                val latestItems = latestDbItemsById
+                for ((itemId, targetTags) in snapshot.previousTagsByItemId) {
+                    if (inFlightTagSeq.remove(itemId, seq) && latestItems[itemId]?.tags == targetTags) {
+                        idsToPrune.add(itemId)
+                    }
+                }
+                if (idsToPrune.isNotEmpty()) {
+                    _optimisticItemTags.update { it - idsToPrune }
+                }
+            }
         }
     }
 
@@ -959,10 +1261,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             lastAddedTagTokenByChecklist[checklistId] = newlyAdded.last()
         }
         val serialized = TagCatalog.serializeItemTags(cleanNext)
+        val seq = mutationSeqCounter.incrementAndGet()
+        inFlightTagSeq[itemId] = seq
         _optimisticItemTags.update { it + (itemId to serialized) }
-        viewModelScope.launch {
-            repository.updateItemTags(itemId = itemId, serializedTags = serialized)
-            onUpdated()
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.updateItemTags(itemId = itemId, serializedTags = serialized)
+            }
+            val isLatest = inFlightTagSeq.remove(itemId, seq)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (isLatest) {
+                    _optimisticItemTags.update { it - itemId }
+                }
+            } else {
+                if (isLatest && latestDbItemsById[itemId]?.tags == serialized) {
+                    _optimisticItemTags.update { it - itemId }
+                }
+                onUpdated()
+            }
         }
     }
 
@@ -987,13 +1305,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val targetToken = resolvedTag.storageToken
-        val currentTokens = TagCatalog.parseItemTags(item.tags)
+        val currentRawTags = _optimisticItemTags.value[item.id] ?: item.tags
+        val currentTokens = TagCatalog.parseItemTags(currentRawTags)
         if (targetToken in currentTokens) {
             val nextTokens = currentTokens.filterNot { it == targetToken }
             val serialized = TagCatalog.serializeItemTags(nextTokens)
+            val seq = mutationSeqCounter.incrementAndGet()
+            inFlightTagSeq[item.id] = seq
             _optimisticItemTags.update { it + (item.id to serialized) }
-            viewModelScope.launch {
-                repository.updateItemTags(itemId = item.id, serializedTags = serialized)
+            mutationQueue.enqueue {
+                val result = runCatching {
+                    repository.updateItemTags(itemId = item.id, serializedTags = serialized)
+                }
+                val isLatest = inFlightTagSeq.remove(item.id, seq)
+                if (result.isFailure) {
+                    val error = result.exceptionOrNull()
+                    if (error is CancellationException) throw error
+                    if (isLatest) {
+                        _optimisticItemTags.update { it - item.id }
+                    }
+                } else if (isLatest && latestDbItemsById[item.id]?.tags == serialized) {
+                    _optimisticItemTags.update { it - item.id }
+                }
             }
             onResult(QuickTagToggleResult.Removed(resolvedTag))
         } else if (currentTokens.size >= TagCatalog.MAX_TAGS_PER_ITEM) {
@@ -1001,9 +1334,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             val nextTokens = currentTokens + targetToken
             val serialized = TagCatalog.serializeItemTags(nextTokens)
+            val seq = mutationSeqCounter.incrementAndGet()
+            inFlightTagSeq[item.id] = seq
             _optimisticItemTags.update { it + (item.id to serialized) }
-            viewModelScope.launch {
-                repository.updateItemTags(itemId = item.id, serializedTags = serialized)
+            mutationQueue.enqueue {
+                val result = runCatching {
+                    repository.updateItemTags(itemId = item.id, serializedTags = serialized)
+                }
+                val isLatest = inFlightTagSeq.remove(item.id, seq)
+                if (result.isFailure) {
+                    val error = result.exceptionOrNull()
+                    if (error is CancellationException) throw error
+                    if (isLatest) {
+                        _optimisticItemTags.update { it - item.id }
+                    }
+                } else if (isLatest && latestDbItemsById[item.id]?.tags == serialized) {
+                    _optimisticItemTags.update { it - item.id }
+                }
             }
             onResult(QuickTagToggleResult.Added(resolvedTag))
         }
@@ -1012,16 +1359,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleItemChecked(item: CheckItemEntity) {
         val currentChecked = _optimisticCheckedStates.value[item.id] ?: item.isChecked
         val nextChecked = !currentChecked
+        val seq = mutationSeqCounter.incrementAndGet()
+        inFlightCheckedSeq[item.id] = seq
         _optimisticCheckedStates.update { it + (item.id to nextChecked) }
-        viewModelScope.launch {
-            repository.setItemChecked(itemId = item.id, isChecked = nextChecked)
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.setItemChecked(itemId = item.id, isChecked = nextChecked)
+            }
+            val isLatest = inFlightCheckedSeq.remove(item.id, seq)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (isLatest) {
+                    _optimisticCheckedStates.update { it - item.id }
+                }
+            } else if (isLatest && latestDbItemsById[item.id]?.isChecked == nextChecked) {
+                _optimisticCheckedStates.update { it - item.id }
+            }
         }
     }
 
     fun addItem(checklistId: Long, label: String) {
         val trimmed = label.trim()
         if (trimmed.isEmpty()) return
-        viewModelScope.launch {
+        mutationQueue.enqueue {
             repository.addItem(checklistId = checklistId, label = trimmed)
         }
     }
@@ -1029,37 +1390,83 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun renameItem(itemId: Long, newLabel: String) {
         val trimmed = newLabel.trim()
         if (trimmed.isEmpty()) return
-        _optimisticItemLabels.value = _optimisticItemLabels.value + (itemId to trimmed)
-        viewModelScope.launch {
-            repository.updateItemLabel(itemId = itemId, newLabel = trimmed)
+        val seq = mutationSeqCounter.incrementAndGet()
+        inFlightLabelSeq[itemId] = seq
+        _optimisticItemLabels.update { it + (itemId to trimmed) }
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.updateItemLabel(itemId = itemId, newLabel = trimmed)
+            }
+            val isLatest = inFlightLabelSeq.remove(itemId, seq)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (isLatest) {
+                    _optimisticItemLabels.update { it - itemId }
+                }
+            } else if (isLatest && latestDbItemsById[itemId]?.label == trimmed) {
+                _optimisticItemLabels.update { it - itemId }
+            }
         }
     }
 
     fun archiveItem(item: CheckItemEntity, onArchived: (CheckItemEntity) -> Unit = {}) {
+        val seq = mutationSeqCounter.incrementAndGet()
+        inFlightArchivedSeq[item.id] = seq
         _optimisticArchivedStates.update { it + (item.id to true) }
-        viewModelScope.launch {
-            repository.archiveItem(item)
-            onArchived(item)
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.archiveItem(item)
+            }
+            val isLatest = inFlightArchivedSeq.remove(item.id, seq)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (isLatest) {
+                    _optimisticArchivedStates.update { it - item.id }
+                }
+            } else {
+                if (isLatest && latestDbItemsById[item.id]?.isArchived == true) {
+                    _optimisticArchivedStates.update { it - item.id }
+                }
+                onArchived(item)
+            }
         }
     }
 
     fun unarchiveItem(item: CheckItemEntity, onUnarchived: (CheckItemEntity) -> Unit = {}) {
+        val seq = mutationSeqCounter.incrementAndGet()
+        inFlightArchivedSeq[item.id] = seq
         _optimisticArchivedStates.update { it + (item.id to false) }
-        viewModelScope.launch {
-            repository.unarchiveItem(item)
-            onUnarchived(item)
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.unarchiveItem(item)
+            }
+            val isLatest = inFlightArchivedSeq.remove(item.id, seq)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (isLatest) {
+                    _optimisticArchivedStates.update { it - item.id }
+                }
+            } else {
+                if (isLatest && latestDbItemsById[item.id]?.isArchived == false) {
+                    _optimisticArchivedStates.update { it - item.id }
+                }
+                onUnarchived(item)
+            }
         }
     }
 
     fun deleteItem(item: CheckItemEntity, onDeleted: (CheckItemEntity) -> Unit = {}) {
-        viewModelScope.launch {
+        mutationQueue.enqueue {
             repository.deleteItem(item)
             onDeleted(item)
         }
     }
 
     fun restoreItem(item: CheckItemEntity) {
-        viewModelScope.launch {
+        mutationQueue.enqueue {
             repository.restoreItem(item)
         }
     }
@@ -1074,9 +1481,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val allowedTargetTagTokens = (
             tagPool.value + checklistTagPools.value[targetChecklistId].orEmpty()
         ).map { it.storageToken }.toSet()
+        inFlightLabelSeq.remove(item.id)
+        inFlightItemOrderSeq.remove(item.checklistId)
+        inFlightItemOrderSeq.remove(targetChecklistId)
         _optimisticItemLabels.update { it - item.id }
         _optimisticItemOrders.update { it - item.checklistId - targetChecklistId }
-        viewModelScope.launch {
+        mutationQueue.enqueue {
             val snapshot = repository.migrateItem(
                 item = item,
                 targetChecklistId = targetChecklistId,
@@ -1090,31 +1500,100 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun undoMigrateItem(snapshot: MigratedItemUndoSnapshot) {
+        inFlightLabelSeq.remove(snapshot.originalItem.id)
+        inFlightItemOrderSeq.remove(snapshot.originalItem.checklistId)
+        inFlightItemOrderSeq.remove(snapshot.targetChecklistId)
         _optimisticItemLabels.update { it - snapshot.originalItem.id }
         _optimisticItemOrders.update { it - snapshot.originalItem.checklistId - snapshot.targetChecklistId }
-        viewModelScope.launch {
+        mutationQueue.enqueue {
             repository.undoMigrateItem(snapshot)
         }
     }
 
     fun resetChecklist(checklistId: Long, onReset: (List<Long>) -> Unit = {}) {
-        val checklistItemIds = itemsByChecklist.value[checklistId].orEmpty().map { it.id }.toSet()
+        val checklistItemIds = itemsByChecklist.value[checklistId].orEmpty().map { it.id }
+        val seq = mutationSeqCounter.incrementAndGet()
         if (checklistItemIds.isNotEmpty()) {
-            _optimisticCheckedStates.update { it - checklistItemIds }
+            for (itemId in checklistItemIds) {
+                inFlightCheckedSeq[itemId] = seq
+            }
+            _optimisticCheckedStates.update { current ->
+                current + checklistItemIds.associateWith { false }
+            }
         }
-        viewModelScope.launch {
-            val checkedSnapshot = repository.resetChecklistItems(checklistId)
-            onReset(checkedSnapshot)
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.resetChecklistItems(checklistId)
+            }
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (checklistItemIds.isNotEmpty()) {
+                    val idsToRevert = HashSet<Long>()
+                    for (itemId in checklistItemIds) {
+                        if (inFlightCheckedSeq.remove(itemId, seq)) {
+                            idsToRevert.add(itemId)
+                        }
+                    }
+                    if (idsToRevert.isNotEmpty()) {
+                        _optimisticCheckedStates.update { it - idsToRevert }
+                    }
+                }
+            } else {
+                if (checklistItemIds.isNotEmpty()) {
+                    val idsToPrune = HashSet<Long>()
+                    val latestItems = latestDbItemsById
+                    for (itemId in checklistItemIds) {
+                        if (inFlightCheckedSeq.remove(itemId, seq) && latestItems[itemId]?.isChecked == false) {
+                            idsToPrune.add(itemId)
+                        }
+                    }
+                    if (idsToPrune.isNotEmpty()) {
+                        _optimisticCheckedStates.update { it - idsToPrune }
+                    }
+                }
+                onReset(result.getOrThrow())
+            }
         }
     }
 
     fun restoreCheckedStates(itemIds: List<Long>) {
         if (itemIds.isEmpty()) return
+        val seq = mutationSeqCounter.incrementAndGet()
+        for (itemId in itemIds) {
+            inFlightCheckedSeq[itemId] = seq
+        }
         _optimisticCheckedStates.update { current ->
             current + itemIds.associateWith { true }
         }
-        viewModelScope.launch {
-            repository.restoreCheckedStates(itemIds)
+        mutationQueue.enqueue {
+            val result = runCatching {
+                repository.restoreCheckedStates(itemIds)
+            }
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                val idsToRevert = HashSet<Long>()
+                for (itemId in itemIds) {
+                    if (inFlightCheckedSeq.remove(itemId, seq)) {
+                        idsToRevert.add(itemId)
+                    }
+                }
+                if (idsToRevert.isNotEmpty()) {
+                    _optimisticCheckedStates.update { it - idsToRevert }
+                }
+            } else {
+                val idsToPrune = HashSet<Long>()
+                val latestItems = latestDbItemsById
+                for (itemId in itemIds) {
+                    if (inFlightCheckedSeq.remove(itemId, seq) && latestItems[itemId]?.isChecked == true) {
+                        idsToPrune.add(itemId)
+                    }
+                }
+                if (idsToPrune.isNotEmpty()) {
+                    _optimisticCheckedStates.update { it - idsToPrune }
+                }
+            }
         }
     }
 
@@ -1147,15 +1626,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (fullOrderedIds == currentFullItems.map { it.id }) return
 
+        val seq = mutationSeqCounter.incrementAndGet()
+        inFlightItemOrderSeq[checklistId] = seq
         _optimisticItemOrders.update { it + (checklistId to fullOrderedIds) }
-        viewModelScope.launch {
-            itemReorderMutex.withLock {
-                val latestOrder = _optimisticItemOrders.value[checklistId] ?: fullOrderedIds
+        mutationQueue.enqueue {
+            val result = runCatching {
                 val freshItems = repository.getItemsByChecklist(checklistId)
                 repository.reorderChecklistItems(
-                    fullOrderedIds = latestOrder,
+                    fullOrderedIds = fullOrderedIds,
                     currentItems = freshItems
                 )
+            }
+            val isLatest = inFlightItemOrderSeq.remove(checklistId, seq)
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (isLatest) {
+                    _optimisticItemOrders.update { it - checklistId }
+                }
+            } else if (isLatest) {
+                val dbIds = latestActiveDbIdsByChecklist[checklistId]
+                if (dbIds == null || dbIds == fullOrderedIds || dbIds.toSet() != fullOrderedIds.toSet()) {
+                    _optimisticItemOrders.update { it - checklistId }
+                }
             }
         }
     }
@@ -1456,113 +1949,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         overwriteExisting: Boolean,
         applyPreferences: Boolean,
         fallbackChecklistName: String,
-        onCompleted: (AppBackupImportOutcome) -> Unit
+        onCompleted: (Result<AppBackupImportOutcome>) -> Unit
     ) {
-        viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                val globalTagDefs = payload.globalTags.map { spec ->
-                    TagDefinition(
-                        name = spec.name,
-                        iconKey = spec.iconKey,
-                        scope = TagScope.GLOBAL
-                    )
-                }
-                if (overwriteExisting) {
-                    _optimisticChecklistOrder.value = null
-                    _optimisticItemLabels.value = emptyMap()
-                    _optimisticItemTags.value = emptyMap()
-                    _optimisticCheckedStates.value = emptyMap()
-                    _optimisticArchivedStates.value = emptyMap()
-                    _optimisticItemOrders.value = emptyMap()
-                    _filterState.value = ChecklistFilterState()
-                    lastAddedTagTokenByChecklist.clear()
-                    deletedDisplayConfigCache.clear()
-
-                    val dbResult = repository.importAppBackupOverwrite(
-                        payload = payload,
-                        fallbackChecklistName = fallbackChecklistName
-                    )
-
-                    preferencesRepository.replaceAllGlobalTags(globalTagDefs)
-
-                    val checklistTagPoolMap = LinkedHashMap<Long, List<TagDefinition>>()
-                    val checklistDisplayConfigMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
-                    for (imported in dbResult.importedChecklists) {
-                        if (imported.entry.checklistTags.isNotEmpty()) {
-                            checklistTagPoolMap[imported.checklistId] = imported.entry.checklistTags.map { spec ->
-                                TagDefinition(
-                                    name = spec.name,
-                                    iconKey = spec.iconKey,
-                                    scope = TagScope.CHECKLIST
-                                )
-                            }
-                        }
-                        val cleanDisplay = imported.entry.displayConfig.normalized()
-                        if (!cleanDisplay.isDefault) {
-                            checklistDisplayConfigMap[imported.checklistId] = cleanDisplay
-                        }
-                    }
-                    preferencesRepository.replaceAllChecklistTagPools(checklistTagPoolMap)
-                    preferencesRepository.replaceAllChecklistDisplayConfigs(checklistDisplayConfigMap)
-
-                    payload.preferences?.let { backupPrefs ->
-                        val nextTheme = ThemeConfig(
-                            isDarkMode = backupPrefs.isDarkMode,
-                            useDynamicColor = backupPrefs.useDynamicColor,
-                            customPrimaryArgb = backupPrefs.customPrimaryArgb,
-                            customTertiaryArgb = backupPrefs.customTertiaryArgb,
+        mutationQueue.enqueue {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val globalTagDefs = payload.globalTags.map { spec ->
+                        TagDefinition(
+                            name = spec.name,
+                            iconKey = spec.iconKey,
+                            scope = TagScope.GLOBAL
                         )
-                        _themeConfig.value = nextTheme
-                        preferencesRepository.applyBackupPreferences(backupPrefs)
-                        WidgetSyncManager.onThemeChanged(getApplication(), nextTheme)
                     }
-                    WidgetSyncManager.notifyDataChanged(getApplication())
+                    if (overwriteExisting) {
+                        inFlightChecklistOrderSeq.set(0L)
+                        inFlightLabelSeq.clear()
+                        inFlightTagSeq.clear()
+                        inFlightCheckedSeq.clear()
+                        inFlightArchivedSeq.clear()
+                        inFlightItemOrderSeq.clear()
+                        _optimisticChecklistOrder.value = null
+                        _optimisticItemLabels.value = emptyMap()
+                        _optimisticItemTags.value = emptyMap()
+                        _optimisticCheckedStates.value = emptyMap()
+                        _optimisticArchivedStates.value = emptyMap()
+                        _optimisticItemOrders.value = emptyMap()
+                        _filterState.value = ChecklistFilterState()
+                        lastAddedTagTokenByChecklist.clear()
+                        pendingDeletedChecklistSnapshots.clear()
 
-                    val targetChecklistId = dbResult.importedChecklists.firstOrNull()?.checklistId
-                        ?: repository.getAllChecklists().firstOrNull()?.id
-                    if (targetChecklistId != null) {
-                        _selectedChecklistId.value = targetChecklistId
-                        _pendingScrollToChecklistId.value = targetChecklistId
-                    }
+                        val dbResult = repository.importAppBackupOverwrite(
+                            payload = payload,
+                            fallbackChecklistName = fallbackChecklistName
+                        )
 
-                    AppBackupImportOutcome(
-                        checklistCount = dbResult.importedChecklists.size,
-                        activeItemCount = dbResult.activeItemCount,
-                        archivedItemCount = dbResult.archivedItemCount,
-                        reminderCount = dbResult.reminderCount,
-                        globalTagCount = globalTagDefs.size,
-                        isOverwrite = true
-                    )
-                } else {
-                    val dbResult = repository.importAppBackupMerge(
-                        payload = payload,
-                        fallbackChecklistName = fallbackChecklistName
-                    )
-                    if (globalTagDefs.isNotEmpty()) {
-                        preferencesRepository.ensureGlobalTagsExist(globalTagDefs)
-                    }
-                    for (imported in dbResult.importedChecklists) {
-                        if (imported.entry.checklistTags.isNotEmpty()) {
-                            preferencesRepository.setChecklistTagPool(
-                                checklistId = imported.checklistId,
-                                tags = imported.entry.checklistTags.map { spec ->
+                        val checklistTagPoolMap = LinkedHashMap<Long, List<TagDefinition>>()
+                        val checklistDisplayConfigMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
+                        for (imported in dbResult.importedChecklists) {
+                            if (imported.entry.checklistTags.isNotEmpty()) {
+                                checklistTagPoolMap[imported.checklistId] = imported.entry.checklistTags.map { spec ->
                                     TagDefinition(
                                         name = spec.name,
                                         iconKey = spec.iconKey,
                                         scope = TagScope.CHECKLIST
                                     )
                                 }
-                            )
+                            }
+                            val cleanDisplay = imported.entry.displayConfig.normalized()
+                            if (!cleanDisplay.isDefault) {
+                                checklistDisplayConfigMap[imported.checklistId] = cleanDisplay
+                            }
                         }
-                        val cleanDisplay = imported.entry.displayConfig.normalized()
-                        if (!cleanDisplay.isDefault) {
-                            preferencesRepository.setChecklistDisplayConfig(
-                                checklistId = imported.checklistId,
-                                config = cleanDisplay
-                            )
-                        }
-                    }
-                    if (applyPreferences) {
+                        preferencesRepository.applyFullBackupPreferencesAtomically(
+                            backupPrefs = payload.preferences,
+                            globalTags = globalTagDefs,
+                            checklistTagPools = checklistTagPoolMap,
+                            checklistDisplayConfigs = checklistDisplayConfigMap,
+                        )
+
                         payload.preferences?.let { backupPrefs ->
                             val nextTheme = ThemeConfig(
                                 isDarkMode = backupPrefs.isDarkMode,
@@ -1571,28 +2015,87 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 customTertiaryArgb = backupPrefs.customTertiaryArgb,
                             )
                             _themeConfig.value = nextTheme
-                            preferencesRepository.applyBackupPreferences(backupPrefs)
                             WidgetSyncManager.onThemeChanged(getApplication(), nextTheme)
                         }
-                    }
-                    WidgetSyncManager.notifyDataChanged(getApplication())
-                    val firstImportedId = dbResult.importedChecklists.firstOrNull()?.checklistId
-                    if (firstImportedId != null) {
-                        _selectedChecklistId.value = firstImportedId
-                        _pendingScrollToChecklistId.value = firstImportedId
-                    }
+                        WidgetSyncManager.notifyDataChanged(getApplication())
 
-                    AppBackupImportOutcome(
-                        checklistCount = dbResult.importedChecklists.size,
-                        activeItemCount = dbResult.activeItemCount,
-                        archivedItemCount = dbResult.archivedItemCount,
-                        reminderCount = dbResult.reminderCount,
-                        globalTagCount = globalTagDefs.size,
-                        isOverwrite = false
-                    )
+                        val targetChecklistId = dbResult.importedChecklists.firstOrNull()?.checklistId
+                            ?: repository.getAllChecklists().firstOrNull()?.id
+                        if (targetChecklistId != null) {
+                            _selectedChecklistId.value = targetChecklistId
+                            _pendingScrollToChecklistId.value = targetChecklistId
+                        }
+
+                        AppBackupImportOutcome(
+                            checklistCount = dbResult.importedChecklists.size,
+                            activeItemCount = dbResult.activeItemCount,
+                            archivedItemCount = dbResult.archivedItemCount,
+                            reminderCount = dbResult.reminderCount,
+                            globalTagCount = globalTagDefs.size,
+                            isOverwrite = true
+                        )
+                    } else {
+                        val dbResult = repository.importAppBackupMerge(
+                            payload = payload,
+                            fallbackChecklistName = fallbackChecklistName
+                        )
+                        val addedTagPoolMap = LinkedHashMap<Long, List<TagDefinition>>()
+                        val addedDisplayConfigMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
+                        for (imported in dbResult.importedChecklists) {
+                            if (imported.entry.checklistTags.isNotEmpty()) {
+                                addedTagPoolMap[imported.checklistId] = imported.entry.checklistTags.map { spec ->
+                                    TagDefinition(
+                                        name = spec.name,
+                                        iconKey = spec.iconKey,
+                                        scope = TagScope.CHECKLIST
+                                    )
+                                }
+                            }
+                            val cleanDisplay = imported.entry.displayConfig.normalized()
+                            if (!cleanDisplay.isDefault) {
+                                addedDisplayConfigMap[imported.checklistId] = cleanDisplay
+                            }
+                        }
+                        preferencesRepository.applyMergedBackupPreferencesAtomically(
+                            backupPrefs = if (applyPreferences) payload.preferences else null,
+                            globalTagsToEnsure = globalTagDefs,
+                            addedChecklistTagPools = addedTagPoolMap,
+                            addedChecklistDisplayConfigs = addedDisplayConfigMap,
+                        )
+                        if (applyPreferences) {
+                            payload.preferences?.let { backupPrefs ->
+                                val nextTheme = ThemeConfig(
+                                    isDarkMode = backupPrefs.isDarkMode,
+                                    useDynamicColor = backupPrefs.useDynamicColor,
+                                    customPrimaryArgb = backupPrefs.customPrimaryArgb,
+                                    customTertiaryArgb = backupPrefs.customTertiaryArgb,
+                                )
+                                _themeConfig.value = nextTheme
+                                WidgetSyncManager.onThemeChanged(getApplication(), nextTheme)
+                            }
+                        }
+                        WidgetSyncManager.notifyDataChanged(getApplication())
+                        val firstImportedId = dbResult.importedChecklists.firstOrNull()?.checklistId
+                        if (firstImportedId != null) {
+                            _selectedChecklistId.value = firstImportedId
+                            _pendingScrollToChecklistId.value = firstImportedId
+                        }
+
+                        AppBackupImportOutcome(
+                            checklistCount = dbResult.importedChecklists.size,
+                            activeItemCount = dbResult.activeItemCount,
+                            archivedItemCount = dbResult.archivedItemCount,
+                            reminderCount = dbResult.reminderCount,
+                            globalTagCount = globalTagDefs.size,
+                            isOverwrite = false
+                        )
+                    }
                 }
             }
-            onCompleted(outcome)
+            if (result.exceptionOrNull() is CancellationException) {
+                throw result.exceptionOrNull()!!
+            }
+            onCompleted(result)
         }
     }
 }

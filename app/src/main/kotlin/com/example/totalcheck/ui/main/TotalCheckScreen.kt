@@ -1367,12 +1367,15 @@ fun TotalCheckScreen(
                             },
                             onConfirmDelete = { target ->
                                 closeModal(restoreFocus = false)
-                                viewModel.deleteChecklist(target) { deletedChecklist, itemsSnapshot ->
+                                viewModel.deleteChecklist(target) { undoSnapshot ->
                                     feedbackCoordinator.showUndoable(
                                         R.string.snackbar_deleted_checklist,
-                                        deletedChecklist.name
+                                        undoSnapshot.dbSnapshot.checklist.name,
+                                        onDismissed = {
+                                            viewModel.discardDeletedChecklistSnapshot(undoSnapshot)
+                                        }
                                     ) {
-                                        viewModel.restoreChecklist(deletedChecklist, itemsSnapshot)
+                                        viewModel.restoreChecklist(undoSnapshot)
                                     }
                                 }
                             },
@@ -1622,13 +1625,19 @@ fun TotalCheckScreen(
                             overwriteExisting = overwriteExisting,
                             applyPreferences = applyPrefs,
                             fallbackChecklistName = fallbackName
-                        ) { outcome ->
-                            onCompleted(outcome)
-                            feedbackCoordinator.showAppBackupRestored(
-                                isOverwrite = outcome.isOverwrite,
-                                checklistCount = outcome.checklistCount,
-                                totalItemCount = outcome.activeItemCount + outcome.archivedItemCount
-                            )
+                        ) { result ->
+                            onCompleted(result)
+                            result.onSuccess { outcome ->
+                                feedbackCoordinator.showAppBackupRestored(
+                                    isOverwrite = outcome.isOverwrite,
+                                    checklistCount = outcome.checklistCount,
+                                    totalItemCount = outcome.activeItemCount + outcome.archivedItemCount
+                                )
+                            }.onFailure {
+                                feedbackCoordinator.showGlobalMessage(
+                                    R.string.global_settings_backup_error_invalid
+                                )
+                            }
                         }
                     },
                     snackbarHostState = globalSettingsSnackbarHostState

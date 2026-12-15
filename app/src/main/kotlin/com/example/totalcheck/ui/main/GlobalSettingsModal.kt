@@ -186,7 +186,7 @@ internal fun GlobalSettingsModalOverlay(
         payload: AppBackupPayload,
         overwriteExisting: Boolean,
         applyPreferences: Boolean,
-        onCompleted: (AppBackupImportOutcome) -> Unit
+        onCompleted: (Result<AppBackupImportOutcome>) -> Unit
     ) -> Unit,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier
@@ -647,14 +647,32 @@ internal fun GlobalSettingsModalOverlay(
                                     if (isApplyingBackup) return@AppBackupSettingsCard
                                     isApplyingBackup = true
                                     isOverwriteArmed = false
-                                    onApplyAppBackup(
-                                        review.payload,
-                                        false,
-                                        applyPrefsOnMerge
-                                    ) {
+                                    try {
+                                        onApplyAppBackup(
+                                            review.payload,
+                                            false,
+                                            applyPrefsOnMerge
+                                        ) { result ->
+                                            try {
+                                                if (result.isSuccess) {
+                                                    pendingBackup = null
+                                                    backupErrorMessage = null
+                                                } else {
+                                                    backupErrorMessage = context.getString(
+                                                        R.string.global_settings_backup_error_invalid
+                                                    )
+                                                    tactileHaptics.performErrorShake()
+                                                }
+                                            } finally {
+                                                isApplyingBackup = false
+                                            }
+                                        }
+                                    } catch (_: Throwable) {
                                         isApplyingBackup = false
-                                        pendingBackup = null
-                                        backupErrorMessage = null
+                                        backupErrorMessage = context.getString(
+                                            R.string.global_settings_backup_error_invalid
+                                        )
+                                        tactileHaptics.performErrorShake()
                                     }
                                 },
                                 onTapOverwrite = {
@@ -665,14 +683,32 @@ internal fun GlobalSettingsModalOverlay(
                                     } else {
                                         isApplyingBackup = true
                                         isOverwriteArmed = false
-                                        onApplyAppBackup(
-                                            review.payload,
-                                            true,
-                                            true
-                                        ) {
+                                        try {
+                                            onApplyAppBackup(
+                                                review.payload,
+                                                true,
+                                                true
+                                            ) { result ->
+                                                try {
+                                                    if (result.isSuccess) {
+                                                        pendingBackup = null
+                                                        backupErrorMessage = null
+                                                    } else {
+                                                        backupErrorMessage = context.getString(
+                                                            R.string.global_settings_backup_error_invalid
+                                                        )
+                                                        tactileHaptics.performErrorShake()
+                                                    }
+                                                } finally {
+                                                    isApplyingBackup = false
+                                                }
+                                            }
+                                        } catch (_: Throwable) {
                                             isApplyingBackup = false
-                                            pendingBackup = null
-                                            backupErrorMessage = null
+                                            backupErrorMessage = context.getString(
+                                                R.string.global_settings_backup_error_invalid
+                                            )
+                                            tactileHaptics.performErrorShake()
                                         }
                                     }
                                 },

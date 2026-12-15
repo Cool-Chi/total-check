@@ -21,7 +21,9 @@ import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.widget.WidgetSyncManager
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 
 data class FullChecklistImportOutcome(
@@ -74,6 +76,56 @@ data class ReminderLongPressResult(
     val previousReminder: ReminderEntity?
 )
 
+data class DeletedChecklistDbSnapshot(
+    val checklist: ChecklistEntity,
+    val items: List<CheckItemEntity>,
+    val reminders: List<ReminderEntity>,
+)
+
+/**
+ * Resolves a reminder's effective state when restoring/unarchiving an item or checklist.
+ * Expired specific-date one-time reminders are disabled and have their stale targetDate cleared
+ * so they never resurrect as future alarms.
+ */
+internal fun resolveUnarchiveReminderTransition(
+    schedule: ReminderEntity,
+    nowMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): ReminderEntity {
+    if (!schedule.isEnabled) return schedule
+    val maskedDays = schedule.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+    if (maskedDays == 0 && schedule.targetDateEpochDay != null) {
+        val exactTrigger = ReminderScheduler.computeExactTargetDateTriggerMillis(
+            hour = schedule.hour,
+            minute = schedule.minute,
+            targetDateEpochDay = schedule.targetDateEpochDay,
+            zone = zone,
+        )
+        return if (exactTrigger <= nowMillis) {
+            schedule.copy(
+                isEnabled = false,
+                triggerEpochMillis = 0L,
+                targetDateEpochDay = null,
+            )
+        } else {
+            schedule.copy(triggerEpochMillis = exactTrigger)
+        }
+    }
+
+    if (schedule.triggerEpochMillis > nowMillis) {
+        return schedule
+    }
+    val refreshedTrigger = ReminderScheduler.computeNextTriggerEpochMillis(
+        hour = schedule.hour,
+        minute = schedule.minute,
+        repeatDaysBitmask = schedule.repeatDaysBitmask,
+        nowMillis = nowMillis,
+        targetDateEpochDay = null,
+        zone = zone,
+    )
+    return schedule.copy(triggerEpochMillis = refreshedTrigger)
+}
+
 class ChecklistRepository(
     context: Context,
     private val dao: ChecklistDao,
@@ -98,8 +150,10 @@ class ChecklistRepository(
         dao.getItemsByChecklist(checklistId)
 
     suspend fun addChecklist(name: String): Long {
-        val nextSortOrder = (dao.getMaxChecklistSortOrder() ?: -1) + 1
-        val id = dao.insertChecklist(ChecklistEntity(name = name, sortOrder = nextSortOrder))
+        val id = database.withTransaction {
+            val nextSortOrder = (dao.getMaxChecklistSortOrder() ?: -1) + 1
+            dao.insertChecklist(ChecklistEntity(name = name, sortOrder = nextSortOrder))
+        }
         WidgetSyncManager.notifyDataChanged(appContext)
         return id
     }
@@ -108,17 +162,19 @@ class ChecklistRepository(
         name: String,
         items: List<ParsedItemDraft>
     ): Long {
-        val nextSortOrder = (dao.getMaxChecklistSortOrder() ?: -1) + 1
-        val checklist = ChecklistEntity(name = name, sortOrder = nextSortOrder)
-        val entities = items.mapIndexed { index, draft ->
-            CheckItemEntity(
-                checklistId = 0L,
-                label = draft.label,
-                isChecked = draft.isChecked,
-                sortOrder = index
-            )
+        val newId = database.withTransaction {
+            val nextSortOrder = (dao.getMaxChecklistSortOrder() ?: -1) + 1
+            val checklist = ChecklistEntity(name = name, sortOrder = nextSortOrder)
+            val entities = items.mapIndexed { index, draft ->
+                CheckItemEntity(
+                    checklistId = 0L,
+                    label = draft.label,
+                    isChecked = draft.isChecked,
+                    sortOrder = index
+                )
+            }
+            dao.createChecklistWithItems(checklist = checklist, items = entities)
         }
-        val newId = dao.createChecklistWithItems(checklist = checklist, items = entities)
         WidgetSyncManager.notifyDataChanged(appContext)
         return newId
     }
@@ -428,31 +484,78 @@ class ChecklistRepository(
     }
 
     suspend fun deleteChecklist(id: Long) {
-        cancelChecklistReminders(id)
-        dao.deleteChecklist(id)
+        val associated = database.withTransaction {
+            val reminders = reminderDao.getRemindersByChecklist(id)
+            dao.deleteChecklist(id)
+            reminders
+        }
+        cancelReminderAlarmsAndNotifications(associated)
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
     suspend fun deleteChecklist(checklist: ChecklistEntity) {
-        cancelChecklistReminders(checklist.id)
-        dao.deleteChecklist(checklist)
+        val associated = database.withTransaction {
+            val reminders = reminderDao.getRemindersByChecklist(checklist.id)
+            dao.deleteChecklist(checklist)
+            reminders
+        }
+        cancelReminderAlarmsAndNotifications(associated)
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
-    suspend fun deleteChecklistWithSnapshot(checklist: ChecklistEntity): List<CheckItemEntity> {
-        val itemsSnapshot = dao.getItemsByChecklist(checklist.id)
-        cancelChecklistReminders(checklist.id)
-        dao.deleteChecklist(checklist.id)
+    suspend fun deleteChecklistWithSnapshot(checklist: ChecklistEntity): DeletedChecklistDbSnapshot {
+        val snapshot = database.withTransaction {
+            val itemsSnapshot = dao.getItemsByChecklist(checklist.id)
+            val remindersSnapshot = reminderDao.getRemindersByChecklist(checklist.id)
+            dao.deleteChecklist(checklist.id)
+            DeletedChecklistDbSnapshot(
+                checklist = checklist,
+                items = itemsSnapshot,
+                reminders = remindersSnapshot,
+            )
+        }
+        cancelReminderAlarmsAndNotifications(snapshot.reminders)
         WidgetSyncManager.notifyDataChanged(appContext)
-        return itemsSnapshot
+        return snapshot
+    }
+
+    suspend fun restoreChecklistWithSnapshot(snapshot: DeletedChecklistDbSnapshot) {
+        val now = System.currentTimeMillis()
+        val archivedItemIds = snapshot.items
+            .asSequence()
+            .filter { it.isArchived }
+            .map { it.id }
+            .toSet()
+        val remindersToSchedule = database.withTransaction {
+            dao.insertChecklist(snapshot.checklist)
+            if (snapshot.items.isNotEmpty()) {
+                dao.insertItems(snapshot.items)
+            }
+            val normalizedReminders = snapshot.reminders.map { reminder ->
+                resolveUnarchiveReminderTransition(schedule = reminder, nowMillis = now)
+            }
+            if (normalizedReminders.isNotEmpty()) {
+                reminderDao.insertReminders(normalizedReminders)
+            }
+            normalizedReminders.filter { it.isEnabled && (it.itemId == null || it.itemId !in archivedItemIds) }
+        }
+        for (reminder in remindersToSchedule) {
+            runCatching { ReminderScheduler.scheduleReminder(appContext, reminder) }
+        }
+        WidgetSyncManager.notifyDataChanged(appContext)
     }
 
     suspend fun restoreChecklistWithItems(
         checklist: ChecklistEntity,
         items: List<CheckItemEntity>
     ) {
-        dao.restoreChecklistWithItems(checklist = checklist, items = items)
-        WidgetSyncManager.notifyDataChanged(appContext)
+        restoreChecklistWithSnapshot(
+            DeletedChecklistDbSnapshot(
+                checklist = checklist,
+                items = items,
+                reminders = emptyList(),
+            )
+        )
     }
 
     suspend fun reorderChecklists(
@@ -460,37 +563,48 @@ class ChecklistRepository(
         currentChecklists: List<ChecklistEntity>
     ) {
         if (orderedIds.isEmpty() || currentChecklists.isEmpty()) return
-        val byId = currentChecklists.associateBy { it.id }
-        val updated = orderedIds.mapIndexedNotNull { index, id ->
-            val entity = byId[id] ?: return@mapIndexedNotNull null
-            if (entity.sortOrder != index) entity.copy(sortOrder = index) else null
+        val didUpdate = database.withTransaction {
+            val fresh = dao.getAllChecklists().ifEmpty { currentChecklists }
+            val byId = fresh.associateBy { it.id }
+            val updated = orderedIds.mapIndexedNotNull { index, id ->
+                val entity = byId[id] ?: return@mapIndexedNotNull null
+                if (entity.sortOrder != index) entity.copy(sortOrder = index) else null
+            }
+            if (updated.isNotEmpty()) {
+                dao.updateChecklists(updated)
+                true
+            } else {
+                false
+            }
         }
-        if (updated.isNotEmpty()) {
-            dao.updateChecklists(updated)
+        if (didUpdate) {
             WidgetSyncManager.notifyDataChanged(appContext)
         }
     }
 
     suspend fun addItem(checklistId: Long, label: String): Long {
         val now = System.currentTimeMillis()
-        val minOrder = dao.getMinItemSortOrder(checklistId) ?: 1
-        val id = dao.insertItem(
-            CheckItemEntity(
-                checklistId = checklistId,
-                label = label,
-                isChecked = false,
-                sortOrder = minOrder - 1,
-                createdAt = now,
-                updatedAt = now
+        val id = database.withTransaction {
+            val minOrder = dao.getMinItemSortOrder(checklistId) ?: 1
+            val insertedId = dao.insertItem(
+                CheckItemEntity(
+                    checklistId = checklistId,
+                    label = label,
+                    isChecked = false,
+                    sortOrder = minOrder - 1,
+                    createdAt = now,
+                    updatedAt = now
+                )
             )
-        )
-        recordStatusLog(
-            itemId = id,
-            checklistId = checklistId,
-            actionType = ItemStatusLogEntity.ActionType.CREATED,
-            newValue = label,
-            occurredAt = now
-        )
+            recordStatusLog(
+                itemId = insertedId,
+                checklistId = checklistId,
+                actionType = ItemStatusLogEntity.ActionType.CREATED,
+                newValue = label,
+                occurredAt = now
+            )
+            insertedId
+        }
         WidgetSyncManager.notifyDataChanged(appContext)
         return id
     }
@@ -503,34 +617,38 @@ class ChecklistRepository(
 
     suspend fun updateItemLabel(itemId: Long, newLabel: String) {
         val now = System.currentTimeMillis()
-        val existing = dao.getItemById(itemId)
-        dao.updateItemLabel(itemId = itemId, newLabel = newLabel, updatedAt = now)
-        if (existing != null && existing.label != newLabel) {
-            recordStatusLog(
-                itemId = itemId,
-                checklistId = existing.checklistId,
-                actionType = ItemStatusLogEntity.ActionType.RENAMED,
-                previousValue = existing.label,
-                newValue = newLabel,
-                occurredAt = now
-            )
+        database.withTransaction {
+            val existing = dao.getItemById(itemId)
+            dao.updateItemLabel(itemId = itemId, newLabel = newLabel, updatedAt = now)
+            if (existing != null && existing.label != newLabel) {
+                recordStatusLog(
+                    itemId = itemId,
+                    checklistId = existing.checklistId,
+                    actionType = ItemStatusLogEntity.ActionType.RENAMED,
+                    previousValue = existing.label,
+                    newValue = newLabel,
+                    occurredAt = now
+                )
+            }
         }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
     suspend fun updateItemTags(itemId: Long, serializedTags: String) {
         val now = System.currentTimeMillis()
-        val existing = dao.getItemById(itemId)
-        dao.updateItemTags(itemId = itemId, newTags = serializedTags, updatedAt = now)
-        if (existing != null && existing.tags != serializedTags) {
-            recordStatusLog(
-                itemId = itemId,
-                checklistId = existing.checklistId,
-                actionType = ItemStatusLogEntity.ActionType.TAGS_UPDATED,
-                previousValue = existing.tags,
-                newValue = serializedTags,
-                occurredAt = now
-            )
+        database.withTransaction {
+            val existing = dao.getItemById(itemId)
+            dao.updateItemTags(itemId = itemId, newTags = serializedTags, updatedAt = now)
+            if (existing != null && existing.tags != serializedTags) {
+                recordStatusLog(
+                    itemId = itemId,
+                    checklistId = existing.checklistId,
+                    actionType = ItemStatusLogEntity.ActionType.TAGS_UPDATED,
+                    previousValue = existing.tags,
+                    newValue = serializedTags,
+                    occurredAt = now
+                )
+            }
         }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
@@ -678,73 +796,79 @@ class ChecklistRepository(
 
     suspend fun archiveItem(item: CheckItemEntity) {
         val now = System.currentTimeMillis()
-        reminderDao.getItemSchedules(item.id).forEach { schedule ->
-            ReminderScheduler.cancelReminder(appContext, schedule.id)
-            NotificationHelper.cancelNotificationForReminder(appContext, schedule.id)
+        val schedulesToCancel = database.withTransaction {
+            val schedules = reminderDao.getItemSchedules(item.id)
+            dao.updateItemArchived(
+                itemId = item.id,
+                isArchived = true,
+                updatedAt = now,
+                archivedAt = now
+            )
+            recordStatusLog(
+                itemId = item.id,
+                checklistId = item.checklistId,
+                actionType = ItemStatusLogEntity.ActionType.ARCHIVED,
+                previousValue = "active",
+                newValue = "archived",
+                occurredAt = now
+            )
+            schedules
         }
-        dao.updateItemArchived(
-            itemId = item.id,
-            isArchived = true,
-            updatedAt = now,
-            archivedAt = now
-        )
-        recordStatusLog(
-            itemId = item.id,
-            checklistId = item.checklistId,
-            actionType = ItemStatusLogEntity.ActionType.ARCHIVED,
-            previousValue = "active",
-            newValue = "archived",
-            occurredAt = now
-        )
+        cancelReminderAlarmsAndNotifications(schedulesToCancel)
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
     suspend fun unarchiveItem(item: CheckItemEntity) {
         val now = System.currentTimeMillis()
-        dao.updateItemArchived(
-            itemId = item.id,
-            isArchived = false,
-            updatedAt = now,
-            archivedAt = null
-        )
-        reminderDao.getItemSchedules(item.id).forEach { schedule ->
-            if (schedule.isEnabled) {
-                val refreshedTrigger = if (schedule.triggerEpochMillis > now) {
-                    schedule.triggerEpochMillis
-                } else {
-                    ReminderScheduler.computeNextTriggerEpochMillis(
-                        hour = schedule.hour,
-                        minute = schedule.minute,
-                        repeatDaysBitmask = schedule.repeatDaysBitmask,
+        val (toSchedule, toCancel) = database.withTransaction {
+            dao.updateItemArchived(
+                itemId = item.id,
+                isArchived = false,
+                updatedAt = now,
+                archivedAt = null
+            )
+            val schedulesToStart = ArrayList<ReminderEntity>()
+            val schedulesToStop = ArrayList<ReminderEntity>()
+            reminderDao.getItemSchedules(item.id).forEach { schedule ->
+                if (schedule.isEnabled) {
+                    val transitioned = resolveUnarchiveReminderTransition(
+                        schedule = schedule,
+                        nowMillis = now,
                     )
-                }
-                val refreshed = if (refreshedTrigger != schedule.triggerEpochMillis) {
-                    schedule.copy(triggerEpochMillis = refreshedTrigger).also {
-                        reminderDao.updateReminder(it)
+                    if (transitioned != schedule) {
+                        reminderDao.updateReminder(transitioned)
                     }
-                } else {
-                    schedule
+                    if (transitioned.isEnabled) {
+                        schedulesToStart.add(transitioned)
+                    } else {
+                        schedulesToStop.add(transitioned)
+                    }
                 }
-                ReminderScheduler.scheduleReminder(appContext, refreshed)
             }
+            recordStatusLog(
+                itemId = item.id,
+                checklistId = item.checklistId,
+                actionType = ItemStatusLogEntity.ActionType.UNARCHIVED,
+                previousValue = "archived",
+                newValue = "active",
+                occurredAt = now
+            )
+            schedulesToStart to schedulesToStop
         }
-        recordStatusLog(
-            itemId = item.id,
-            checklistId = item.checklistId,
-            actionType = ItemStatusLogEntity.ActionType.UNARCHIVED,
-            previousValue = "archived",
-            newValue = "active",
-            occurredAt = now
-        )
+        cancelReminderAlarmsAndNotifications(toCancel)
+        toSchedule.forEach { refreshed ->
+            runCatching { ReminderScheduler.scheduleReminder(appContext, refreshed) }
+        }
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
     suspend fun deleteItem(item: CheckItemEntity) {
-        reminderDao.getItemSchedules(item.id).forEach { schedule ->
-            ReminderScheduler.cancelReminder(appContext, schedule.id)
-            NotificationHelper.cancelNotificationForReminder(appContext, schedule.id)
+        val schedulesToCancel = database.withTransaction {
+            val schedules = reminderDao.getItemSchedules(item.id)
+            dao.deleteItem(item)
+            schedules
         }
-        dao.deleteItem(item)
+        cancelReminderAlarmsAndNotifications(schedulesToCancel)
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
@@ -903,19 +1027,21 @@ class ChecklistRepository(
     }
 
     suspend fun applyAutoRestoreForItem(itemId: Long): Boolean {
-        val item = dao.getItemById(itemId) ?: return false
-        if (item.isArchived || !item.isChecked) return false
         val now = System.currentTimeMillis()
-        dao.updateItemChecked(itemId = item.id, isChecked = false, updatedAt = now)
-        recordStatusLog(
-            itemId = item.id,
-            checklistId = item.checklistId,
-            actionType = ItemStatusLogEntity.ActionType.AUTO_RESTORED,
-            previousValue = "true",
-            newValue = "false",
-            occurredAt = now
-        )
-        return true
+        return database.withTransaction {
+            val item = dao.getItemById(itemId) ?: return@withTransaction false
+            if (item.isArchived || !item.isChecked) return@withTransaction false
+            dao.updateItemChecked(itemId = item.id, isChecked = false, updatedAt = now)
+            recordStatusLog(
+                itemId = item.id,
+                checklistId = item.checklistId,
+                actionType = ItemStatusLogEntity.ActionType.AUTO_RESTORED,
+                previousValue = "true",
+                newValue = "false",
+                occurredAt = now
+            )
+            true
+        }
     }
 
     fun observeAllReminders(): Flow<List<ReminderEntity>> = reminderDao.observeAllReminders()
@@ -936,56 +1062,81 @@ class ChecklistRepository(
         val clampedHour = hour.coerceIn(0, 23)
         val clampedMinute = minute.coerceIn(0, 59)
         val maskedDays = repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-        val resolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val initialResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
             hour = clampedHour,
             minute = clampedMinute,
             repeatDaysBitmask = maskedDays,
             targetDateEpochDay = if (maskedDays == 0) targetDateEpochDay else null,
+            nowMillis = now,
+            zone = zone,
         )
-        val existing = if (itemId == null) {
-            reminderDao.getChecklistLevelReminder(checklistId)
-        } else {
-            reminderDao.getItemLevelReminder(itemId, resolvedKind)
-        }
-        val saved = if (existing != null) {
-            ReminderScheduler.cancelReminder(appContext, existing.id)
-            NotificationHelper.cancelNotificationForReminder(appContext, existing.id)
-            val updated = existing.copy(
+        val resolved = if (initialResolved.isExpired) {
+            val todayEpochDay = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
+            ReminderScheduler.resolveScheduledDateAndTrigger(
                 hour = clampedHour,
                 minute = clampedMinute,
                 repeatDaysBitmask = maskedDays,
-                triggerEpochMillis = resolved.triggerEpochMillis,
-                onlyIfUnchecked = onlyIfUnchecked,
-                isEnabled = true,
-                scheduleKind = resolvedKind,
-                targetDateEpochDay = resolved.targetDateEpochDay,
-            )
-            reminderDao.updateReminder(updated)
-            updated
+                targetDateEpochDay = todayEpochDay,
+                nowMillis = now,
+                zone = zone,
+            ).copy(wasRolledOverToTomorrow = true)
         } else {
-            val created = ReminderEntity(
-                checklistId = checklistId,
-                itemId = itemId,
-                hour = clampedHour,
-                minute = clampedMinute,
-                repeatDaysBitmask = maskedDays,
-                triggerEpochMillis = resolved.triggerEpochMillis,
-                onlyIfUnchecked = onlyIfUnchecked,
-                isEnabled = true,
-                scheduleKind = resolvedKind,
-                targetDateEpochDay = resolved.targetDateEpochDay,
-            )
-            val newId = reminderDao.insertReminder(created)
-            created.copy(id = newId)
+            initialResolved
         }
-        if (itemId != null) {
-            val dateSuffix = resolved.targetDateEpochDay?.let { "@$it" }.orEmpty()
-            recordStatusLog(
-                itemId = itemId,
-                checklistId = checklistId,
-                actionType = ItemStatusLogEntity.ActionType.SCHEDULE_UPDATED,
-                newValue = "$resolvedKind:${ReminderFormatter.formatTime(clampedHour, clampedMinute)}/$maskedDays$dateSuffix"
-            )
+
+        val (previousReminderId, saved) = database.withTransaction {
+            val existing = if (itemId == null) {
+                reminderDao.getChecklistLevelReminder(checklistId)
+            } else {
+                reminderDao.getItemLevelReminder(itemId, resolvedKind)
+            }
+            val persisted = if (existing != null) {
+                val updated = existing.copy(
+                    hour = clampedHour,
+                    minute = clampedMinute,
+                    repeatDaysBitmask = maskedDays,
+                    triggerEpochMillis = resolved.triggerEpochMillis,
+                    onlyIfUnchecked = onlyIfUnchecked,
+                    isEnabled = true,
+                    scheduleKind = resolvedKind,
+                    targetDateEpochDay = resolved.targetDateEpochDay,
+                )
+                reminderDao.updateReminder(updated)
+                updated
+            } else {
+                val created = ReminderEntity(
+                    checklistId = checklistId,
+                    itemId = itemId,
+                    hour = clampedHour,
+                    minute = clampedMinute,
+                    repeatDaysBitmask = maskedDays,
+                    triggerEpochMillis = resolved.triggerEpochMillis,
+                    onlyIfUnchecked = onlyIfUnchecked,
+                    isEnabled = true,
+                    scheduleKind = resolvedKind,
+                    targetDateEpochDay = resolved.targetDateEpochDay,
+                )
+                val newId = reminderDao.insertReminder(created)
+                created.copy(id = newId)
+            }
+            if (itemId != null) {
+                val dateSuffix = resolved.targetDateEpochDay?.let { "@$it" }.orEmpty()
+                recordStatusLog(
+                    itemId = itemId,
+                    checklistId = checklistId,
+                    actionType = ItemStatusLogEntity.ActionType.SCHEDULE_UPDATED,
+                    newValue = "$resolvedKind:${ReminderFormatter.formatTime(clampedHour, clampedMinute)}/$maskedDays$dateSuffix",
+                    occurredAt = now,
+                )
+            }
+            existing?.id to persisted
+        }
+
+        if (previousReminderId != null) {
+            ReminderScheduler.cancelReminder(appContext, previousReminderId)
+            NotificationHelper.cancelNotificationForReminder(appContext, previousReminderId)
         }
         ReminderScheduler.scheduleReminder(appContext, saved)
         WidgetSyncManager.notifyDataChanged(appContext)
@@ -999,56 +1150,125 @@ class ChecklistRepository(
         checklistId: Long,
         itemId: Long?,
     ): ReminderLongPressResult {
-        val existing = if (itemId == null) {
-            reminderDao.getChecklistLevelReminder(checklistId)
-        } else {
-            reminderDao.getItemLevelReminder(itemId)
-        }
-        if (existing == null || !existing.isEnabled) {
-            val quick = scheduleQuickReminderIn15Min(
-                checklistId = checklistId,
-                itemId = itemId,
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val quickTargetTime = LocalTime.now(zone).plusMinutes(15)
+
+        val (result, cancelId, scheduleEntity) = database.withTransaction {
+            val existing = if (itemId == null) {
+                reminderDao.getChecklistLevelReminder(checklistId)
+            } else {
+                reminderDao.getItemLevelReminder(itemId)
+            }
+            if (existing == null || !existing.isEnabled) {
+                val quickResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
+                    hour = quickTargetTime.hour,
+                    minute = quickTargetTime.minute,
+                    repeatDaysBitmask = 0,
+                    targetDateEpochDay = null,
+                    nowMillis = now,
+                    zone = zone,
+                )
+                val saved = if (existing != null) {
+                    val updated = existing.copy(
+                        hour = quickTargetTime.hour,
+                        minute = quickTargetTime.minute,
+                        repeatDaysBitmask = 0,
+                        triggerEpochMillis = quickResolved.triggerEpochMillis,
+                        onlyIfUnchecked = true,
+                        isEnabled = true,
+                        scheduleKind = ReminderEntity.KIND_REMINDER,
+                        targetDateEpochDay = null,
+                    )
+                    reminderDao.updateReminder(updated)
+                    updated
+                } else {
+                    val created = ReminderEntity(
+                        checklistId = checklistId,
+                        itemId = itemId,
+                        hour = quickTargetTime.hour,
+                        minute = quickTargetTime.minute,
+                        repeatDaysBitmask = 0,
+                        triggerEpochMillis = quickResolved.triggerEpochMillis,
+                        onlyIfUnchecked = true,
+                        isEnabled = true,
+                        scheduleKind = ReminderEntity.KIND_REMINDER,
+                        targetDateEpochDay = null,
+                    )
+                    val newId = reminderDao.insertReminder(created)
+                    created.copy(id = newId)
+                }
+                if (itemId != null) {
+                    recordStatusLog(
+                        itemId = itemId,
+                        checklistId = checklistId,
+                        actionType = ItemStatusLogEntity.ActionType.SCHEDULE_UPDATED,
+                        newValue = "${ReminderEntity.KIND_REMINDER}:${ReminderFormatter.formatTime(quickTargetTime.hour, quickTargetTime.minute)}/0",
+                        occurredAt = now,
+                    )
+                }
+                return@withTransaction Triple(
+                    ReminderLongPressResult(
+                        outcome = ReminderLongPressOutcome.SET_QUICK_15M,
+                        reminder = saved,
+                        previousReminder = existing,
+                    ),
+                    existing?.id,
+                    saved,
+                )
+            }
+
+            val maskedDays = existing.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+            val isOneTime = maskedDays == 0
+            val isAlreadySkipped = !isOneTime &&
+                ReminderScheduler.isPeriodicReminderSkipped(existing, nowMillis = now, zone = zone)
+
+            if (isOneTime || isAlreadySkipped) {
+                reminderDao.deleteReminderById(existing.id)
+                return@withTransaction Triple(
+                    ReminderLongPressResult(
+                        outcome = ReminderLongPressOutcome.CANCELLED,
+                        reminder = null,
+                        previousReminder = existing,
+                    ),
+                    existing.id,
+                    null,
+                )
+            }
+
+            val nextAfterSkip = ReminderScheduler.computeNextOccurrenceAfterSkip(
+                hour = existing.hour,
+                minute = existing.minute,
+                repeatDaysBitmask = maskedDays,
+                currentTriggerEpochMillis = existing.triggerEpochMillis,
+                nowMillis = now,
+                zone = zone,
             )
-            return ReminderLongPressResult(
-                outcome = ReminderLongPressOutcome.SET_QUICK_15M,
-                reminder = quick.saved,
-                previousReminder = quick.previousReminder,
+            val skipped = existing.copy(
+                triggerEpochMillis = nextAfterSkip,
+                isEnabled = true,
+            )
+            reminderDao.updateReminder(skipped)
+            Triple(
+                ReminderLongPressResult(
+                    outcome = ReminderLongPressOutcome.SKIPPED_PERIODIC_ONCE,
+                    reminder = skipped,
+                    previousReminder = existing,
+                ),
+                existing.id,
+                skipped,
             )
         }
 
-        val maskedDays = existing.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-        val isOneTime = maskedDays == 0
-        val isAlreadySkipped = !isOneTime && ReminderScheduler.isPeriodicReminderSkipped(existing)
-
-        if (isOneTime || isAlreadySkipped) {
-            deleteReminder(existing.id)
-            return ReminderLongPressResult(
-                outcome = ReminderLongPressOutcome.CANCELLED,
-                reminder = null,
-                previousReminder = existing,
-            )
+        if (cancelId != null) {
+            ReminderScheduler.cancelReminder(appContext, cancelId)
+            NotificationHelper.cancelNotificationForReminder(appContext, cancelId)
         }
-
-        val nextAfterSkip = ReminderScheduler.computeNextOccurrenceAfterSkip(
-            hour = existing.hour,
-            minute = existing.minute,
-            repeatDaysBitmask = maskedDays,
-            currentTriggerEpochMillis = existing.triggerEpochMillis,
-        )
-        ReminderScheduler.cancelReminder(appContext, existing.id)
-        NotificationHelper.cancelNotificationForReminder(appContext, existing.id)
-        val skipped = existing.copy(
-            triggerEpochMillis = nextAfterSkip,
-            isEnabled = true,
-        )
-        reminderDao.updateReminder(skipped)
-        ReminderScheduler.scheduleReminder(appContext, skipped)
+        if (scheduleEntity != null) {
+            ReminderScheduler.scheduleReminder(appContext, scheduleEntity)
+        }
         WidgetSyncManager.notifyDataChanged(appContext)
-        return ReminderLongPressResult(
-            outcome = ReminderLongPressOutcome.SKIPPED_PERIODIC_ONCE,
-            reminder = skipped,
-            previousReminder = existing,
-        )
+        return result
     }
 
     suspend fun undoReminderLongPress(result: ReminderLongPressResult) {
@@ -1096,24 +1316,17 @@ class ChecklistRepository(
             deleteReminder(savedReminderId)
             return
         }
+        val now = System.currentTimeMillis()
+        val restored = database.withTransaction {
+            val transitioned = resolveUnarchiveReminderTransition(
+                schedule = previousReminder,
+                nowMillis = now,
+            )
+            reminderDao.insertReminder(transitioned)
+            transitioned
+        }
         ReminderScheduler.cancelReminder(appContext, savedReminderId)
         NotificationHelper.cancelNotificationForReminder(appContext, savedReminderId)
-        val refreshedTriggerMillis = if (previousReminder.isEnabled) {
-            if (previousReminder.triggerEpochMillis > System.currentTimeMillis()) {
-                previousReminder.triggerEpochMillis
-            } else {
-                ReminderScheduler.computeNextTriggerEpochMillis(
-                    hour = previousReminder.hour,
-                    minute = previousReminder.minute,
-                    repeatDaysBitmask = previousReminder.repeatDaysBitmask,
-                    targetDateEpochDay = previousReminder.targetDateEpochDay,
-                )
-            }
-        } else {
-            previousReminder.triggerEpochMillis
-        }
-        val restored = previousReminder.copy(triggerEpochMillis = refreshedTriggerMillis)
-        reminderDao.insertReminder(restored)
         if (restored.isEnabled) {
             ReminderScheduler.scheduleReminder(appContext, restored)
         } else {
@@ -1123,9 +1336,11 @@ class ChecklistRepository(
     }
 
     suspend fun deleteReminder(reminderId: Long) {
+        database.withTransaction {
+            reminderDao.deleteReminderById(reminderId)
+        }
         ReminderScheduler.cancelReminder(appContext, reminderId)
         NotificationHelper.cancelNotificationForReminder(appContext, reminderId)
-        reminderDao.deleteReminderById(reminderId)
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
@@ -1133,8 +1348,7 @@ class ChecklistRepository(
         WidgetSyncManager.notifyDataChangedNow(appContext)
     }
 
-    private suspend fun cancelChecklistReminders(checklistId: Long) {
-        val associated = reminderDao.getRemindersByChecklist(checklistId)
+    private fun cancelReminderAlarmsAndNotifications(associated: List<ReminderEntity>) {
         if (associated.isNotEmpty()) {
             ReminderScheduler.cancelReminders(appContext, associated)
             associated.forEach { reminder ->
@@ -1177,13 +1391,22 @@ class ChecklistRepository(
         currentItems: List<CheckItemEntity>
     ) {
         if (fullOrderedIds.isEmpty() || currentItems.isEmpty()) return
-        val byId = currentItems.associateBy { it.id }
-        val updated = fullOrderedIds.mapIndexedNotNull { index, id ->
-            val entity = byId[id] ?: return@mapIndexedNotNull null
-            if (entity.sortOrder != index) entity.copy(sortOrder = index) else null
+        val checklistId = currentItems.first().checklistId
+        val didUpdate = database.withTransaction {
+            val freshItems = dao.getItemsByChecklist(checklistId).ifEmpty { currentItems }
+            val byId = freshItems.associateBy { it.id }
+            val updated = fullOrderedIds.mapIndexedNotNull { index, id ->
+                val entity = byId[id] ?: return@mapIndexedNotNull null
+                if (entity.sortOrder != index) entity.copy(sortOrder = index) else null
+            }
+            if (updated.isNotEmpty()) {
+                dao.updateItems(updated)
+                true
+            } else {
+                false
+            }
         }
-        if (updated.isNotEmpty()) {
-            dao.updateItems(updated)
+        if (didUpdate) {
             WidgetSyncManager.notifyDataChanged(appContext)
         }
     }
