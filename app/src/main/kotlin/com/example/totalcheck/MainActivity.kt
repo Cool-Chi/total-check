@@ -26,7 +26,7 @@ import com.example.totalcheck.ui.theme.TotalCheckTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val mainViewModel: MainViewModel by viewModels()
+    private val mainViewModel: MainViewModel by viewModels { MainViewModel.factory(application) }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
