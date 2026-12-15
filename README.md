@@ -15,7 +15,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.33.0-0284C7?style=flat-square" alt="Version v0.33.0" />
+    <img src="https://img.shields.io/badge/Version-v1.0.0-0284C7?style=flat-square" alt="Version v1.0.0" />
     <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26–36)" />
     <img src="https://img.shields.io/badge/Kotlin-2.3.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
     <img src="https://img.shields.io/badge/Jetpack%20Compose-M3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose M3" />
@@ -31,14 +31,14 @@
 ### 快速目錄 / Quick Navigation
 
 - [繁體中文說明](#zh-tw)
-  - [核心功能（v0.33.0）](#zh-features)
+  - [核心功能（v1.0.0）](#zh-features)
   - [技術規格與架構細節](#zh-specs)
   - [系統與裝置相容性](#zh-compat)
   - [快速開始與開發指令](#zh-quickstart)
   - [架構與文件索引](#zh-docs)
   - [不在範圍內的功能](#zh-out-of-scope)
 - [English Documentation](#en)
-  - [Core Features (v0.33.0)](#en-features)
+  - [Core Features (v1.0.0)](#en-features)
   - [Technical Specs & Architecture](#en-specs)
   - [System & Device Compatibility](#en-compat)
   - [Quick Start & Development Commands](#en-quickstart)
@@ -51,7 +51,7 @@
 ## 繁體中文
 
 <a id="zh-features"></a>
-### 核心功能（`v0.33.0`）
+### 核心功能（`v1.0.0`）
 
 - **單頁多清單與原地清點**：頂部頁籤列支援橫向切換、拖曳排序與雙擊改名；項目卡片勾選後留在原位不沉底，方便依固定動線逐一核對，「只看未帶」與標籤篩選可隨時切換視角。
 - **高觸感手勢與防誤觸操作**：長按項目邊框填滿刪除環即可刪除，4 秒內連續刪除會加速；按住右側拖曳手把可上下換位排序，雙清單與全量編輯皆附帶底部提示條復原鍵，避免誤刪。
@@ -64,7 +64,7 @@
 
 <a id="zh-specs"></a>
 <details>
-<summary><strong>展開檢視技術規格與架構細節（v0.33.0）</strong></summary>
+<summary><strong>展開檢視技術規格與架構細節（v1.0.0）</strong></summary>
 
 | 領域模組 | 關鍵設計與規格細節 |
 | :--- | :--- |
@@ -123,7 +123,7 @@
 | 文件 | 說明 |
 | :--- | :--- |
 | [AGENTS.md](AGENTS.md) | 專案治理憲法、按需讀取路由表、架構鐵律與雙遠端發版規範 |
-| [PROJECT_STATE.md](PROJECT_STATE.md) | `v0.33.0` 現況快照、M0～M12 里程碑、72 支 `.kt` 索引與 `[HOOK-01..06]` 掛鉤狀態 |
+| [PROJECT_STATE.md](PROJECT_STATE.md) | `v1.0.0` 現況快照、M0～`v1.0.0` 里程碑、72 支 `.kt` 索引與 `[HOOK-01..06]` 掛鉤狀態 |
 | [CHANGELOG.md](CHANGELOG.md) | 繁體中文版本更新歷史與 Keep a Changelog 發版紀錄 |
 | [LICENSE](LICENSE) | 本專案採用之 MIT 開放原始碼授權條款 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 單模組 Package 分層隔離矩陣、UDF 資料流與背景執行安全邊界 |
@@ -149,7 +149,7 @@
 ## English
 
 <a id="en-features"></a>
-### Core Features (`v0.33.0`)
+### Core Features (`v1.0.0`)
 
 - **Single-Page Multi-Checklist & In-Place Checking**: Switch checklists via the scrollable top tab bar with drag-to-reorder and double-tap inline renaming. Checked items stay in place instead of sinking to the bottom, preserving spatial memory, while "Unchecked Only" and tag filters let you focus in one tap.
 - **Tactile Gestures & Mistake-Proof Controls**: Long-press any item card to fill the clockwise perimeter delete ring (consecutive deletes within 4 seconds accelerate); drag the right handle to reorder with magnetic feedback, and recover accidental deletes, resets, archives, or migrations via the snackbar undo action.
@@ -162,7 +162,7 @@
 
 <a id="en-specs"></a>
 <details>
-<summary><strong>Expand Technical Specifications & Architecture Details (v0.33.0)</strong></summary>
+<summary><strong>Expand Technical Specifications & Architecture Details (v1.0.0)</strong></summary>
 
 | Subsystem | Design & Specification Highlights |
 | :--- | :--- |
@@ -221,7 +221,7 @@
 | Document | Purpose |
 | :--- | :--- |
 | [AGENTS.md](AGENTS.md) | Governance constitution, context routing table, architectural invariants, and release workflow |
-| [PROJECT_STATE.md](PROJECT_STATE.md) | `v0.33.0` snapshot, M0–M12 roadmap, 72 Kotlin file index, and `[HOOK-01..06]` status |
+| [PROJECT_STATE.md](PROJECT_STATE.md) | `v1.0.0` snapshot, M0–`v1.0.0` roadmap, 72 Kotlin file index, and `[HOOK-01..06]` status |
 | [CHANGELOG.md](CHANGELOG.md) | Keep a Changelog release history (Traditional Chinese) |
 | [LICENSE](LICENSE) | MIT License text |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Single-module package dependency matrix, UDF data flow, and background boundaries |

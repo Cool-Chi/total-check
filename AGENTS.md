@@ -1,6 +1,6 @@
 # TotalCheck — 專案治理憲法（`AGENTS.md`）
 
-> **基準版本**：`v0.33.0`（`versionCode = 29`）｜**平台**：Native Android（Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore）｜**Application ID**：`com.example.totalcheck`（嚴禁變更）
+> **基準版本**：`v1.0.0`（`versionCode = 10000`）｜**平台**：Native Android（Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore）｜**Application ID**：`com.example.totalcheck`（嚴禁變更）
 
 ---
 
@@ -90,7 +90,8 @@
   - **小修（1–2 commits）**：可直接提交至 `main`。
   - **大規模修補或重構（`>= 3` commits）**：切 `fix/<topic>` 或 `refactor/<topic>` 分支，驗收後以 `--no-ff` 合併回 `main`。
 - **Minor / Major 發版與 `CHANGELOG.md` 規則**：
-  - 自 `v1.0.0` 起，凡 Minor / Major 版本（`vX.Y.0`）發版時，除上傳 APK 至 `Google Drive 根目錄/文件/` 外，**必須同時建置簽名 Release APK 並建立對應 GitHub Release（附加 `TotalCheck-vX.Y.0.apk`）**。
+  - 自 `v1.0.0` 起，凡 Minor / Major 版本（`vX.Y.0`）發版時，GitHub Release 建置與發佈由 **GitHub Actions（`.github/workflows/release.yml`）於收到 `vX.Y.0` Tag 推送時自動執行**（自動驗證守門、擷取 `CHANGELOG.md` 繁中說明、透過 GitHub Secrets 簽名建置並附加 `TotalCheck-vX.Y.0.apk`），本機無須安裝 `gh` CLI。
+  - 本地 Agent 負責：四處版號同步、本地總驗證與簽名建置、上傳 APK 至 **`Google Drive 根目錄/文件/`**（僅保留最新 3 份），以及執行 `origin` 的兩段式推送（先推 `main`、再推 `vX.Y.0` Tag 觸發自動發版）。
 - **四處版號強制同步契約與推送紀律**：
   - 採 Conventional Commits 原子提交（顯式指定路徑，嚴禁混入 `.kotlin/`、`.bridge_tmp/` 或暫存檔）。
   - 打任何 Annotated Tag `vX.Y.Z` 前，**必須同步更新以下四處**：

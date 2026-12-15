@@ -10,10 +10,20 @@
 
 ## [Unreleased]
 
-### 計畫項目
-- 更新應用程式啟動圖標資源，準備邁向 `v1.0.0` 正式封板
-- 評估架構債清理（解除 `data/` 對 `ui/` 之既有依賴與 `DocumentUriReader` 分層歸位）
-- 翻新儀器測試（`MainScreenTest.kt`）、確認預留掛鉤（`[HOOK-02]`～`[HOOK-05]`）取捨並完成 `v1.0.0` 全流程實機回歸驗證
+---
+
+## [1.0.0] - 2026-12-15
+
+### 新增
+- **首個正式穩定版封板**：整合純離線單頁清點、原地勾選、雙層標籤、離線精準鬧鐘、單手刻度延後浮層、離線語音快速輸入、雙形態原生桌面小工具、三軌色彩引擎與雙感官回饋等完整核心功能
+- **開源專案基礎設施**：新增 MIT 開放原始碼授權條款、繁體中文與英文雙語專案說明文件、版本更新日誌，以及自動化靜態檢查與單元測試 CI 流程
+
+### 變更
+- **全新應用程式啟動圖標**：全面換新各解析度啟動圖標與 `#0B0D10` 深色底圖，套用 68% 安全區留白以相容主流桌面形狀裁切，並同步支援 Android 13+ 主題單色圖標
+- **停用系統雲端自動備份**：關閉系統預設自動備份，避免跨裝置還原時帶入無效的本機離線語音設定，統一由應用程式內建之全量 JSON 備份還原管理資料
+
+### 修復
+- **Release 混淆規則補強**：為獨立透明單手延後浮層補齊正式版混淆保留規則，確保發佈版本通知延後操作穩定運作
 
 ---
 
@@ -162,7 +172,8 @@
 ### 新增
 - **自訂零重組項目堆疊列表（M5）**：推出 `StackedCardScrollLayout`（`UI-23`）頂底 3 層立體堆疊壓縮與鄰項波紋、長按外框順時針刪除環（`UI-33`）與磁吸懸浮拖曳排序
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Cool-Chi/total-check/compare/v0.33.0...v1.0.0
 [0.33.0]: https://github.com/Cool-Chi/total-check/releases/tag/v0.33.0
 [0.32.1]: https://github.com/Cool-Chi/total-check/releases/tag/v0.32.1
 [0.32.0]: https://github.com/Cool-Chi/total-check/releases/tag/v0.32.0
