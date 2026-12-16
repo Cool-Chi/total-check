@@ -1,12 +1,12 @@
 # TotalCheck — 系統架構、分層契約與防護規範（`docs/ARCHITECTURE.md`）
 
-> **基準版本**：`v0.33.0`（`versionCode = 29`）｜**架構形態**：單一 `:app` 模組、純離線、單向資料流（UDF）
+> **基準版本**：`v1.0.1`（`versionCode = 10001`）｜**架構形態**：單一 `:app` 模組、純離線、單向資料流（UDF）
 
 ---
 
 ## 1. 單向資料流與架構總覽
 
-App 前景雙 Activity、桌面小工具 Receiver 與背景鬧鐘 Receiver 統一透過進程級單例 `AppDatabase` 與 `ChecklistRepository` 讀寫持久化狀態，避免跨入口資料分叉與狀態競態：
+App 前景雙 Activity、桌面小工具 Receiver 與背景鬧鐘 Receiver 統一透過進程級單例 `AppDatabase` 與 `ChecklistRepository`（協同 `ReminderRepository`、`ChecklistBackupRepository`）讀寫持久化狀態，避免跨入口資料分叉與狀態競態：
 
 ```text
 ┌─────────────────────────────┐    ┌──────────────────────────────────────┐
@@ -18,27 +18,27 @@ App 前景雙 Activity、桌面小工具 Receiver 與背景鬧鐘 Receiver 統�
                ▼                                      ▼
 ┌─────────────────────────────┐    ┌──────────────────────────────────────┐
 │       MainViewModel         │    │  ReminderScheduler / Notification    │
-│  Room+DataStore combine     │    │  setAlarmClock / 滿編 3 鍵 Direct     │
-│  樂觀覆蓋層 / Undo / Codec   │    └──────────────────▲───────────────────┘
+│  4 切片 StateFlow / Undo    │    │  setAlarmClock / 滿編 3 鍵 Direct     │
+│  OptimisticOverlay / Filter │    └──────────────────▲───────────────────┘
 └──────────────┬──────────────┘                       │
                │                                      │
                ▼                                      │
 ┌─────────────────────────────────────────────────────┴───────────────────┐
-│                         ChecklistRepository                             │
+│     ChecklistRepository (+ ReminderRepository / ChecklistBackupRepo)    │
 │  Room withTransaction / 異動紀錄 / 標籤跨項同步 / 備份匯入 / 鬧鐘連動      │
 └───────┬──────────────────────────┬──────────────────────────┬───────────┘
         │                          │                          │
         ▼                          ▼                          ▼
 ┌───────────────┐        ┌───────────────────┐      ┌─────────────────────┐
 │  AppDatabase  │        │ UserPreferences   │      │  WidgetSyncManager  │
-│  Singleton v5 │        │ Repository (DS)   │      │  45ms 防抖 / 260ms  │
-│  4 表無損遷移  │        │ 18 靜態 + 2 動態鍵 │      │  水波紋 / 熱路徑快照  │
+│  Singleton v5 │        │ Repository (DS)   │      │  SnapshotStore /    │
+│  4 表無損遷移  │        │ 18 靜態 + 2 動態鍵 │      │  ActionProcessor    │
 └───────▲───────┘        └─────────▲─────────┘      └─────────┬───────────┘
         │                          │                          │
         │ 共用單例 DB               │ 按 appWidgetId 隔離       ▼
 ┌───────┴──────────────────────────┴─────────┐      ┌─────────────────────┐
 │ ReminderBroadcastReceiver / BootReceiver   │      │ DirectWidgetRenderer│
-│ goAsync() + 10s PARTIAL_WAKE_LOCK + 12h補發 │      │ Native RemoteViews  │
+│ goAsync() + 10s PARTIAL_WAKE_LOCK + 12h補發 │      │ Grid / CounterBar   │
 └────────────────────────────────────────────┘      │ + WidgetThemePalette│
                                                     └─────────▲───────────┘
                                                               │
@@ -53,30 +53,35 @@ App 前景雙 Activity、桌面小工具 Receiver 與背景鬧鐘 Receiver 統�
 
 ## 2. 單模組 Package 分層依賴隔離矩陣
 
-本專案維持單一 `:app` 模組，以 Package 作為邏輯架構邊界。下表為**目標依賴契約**，所有新增或重構程式碼均須嚴格遵守：
+本專案維持單一 `:app` 模組，以 Package 作為邏輯架構邊界。下表為現行強制依賴契約，所有程式碼均須嚴格遵守並由 `scripts/verify-guards.ps1`（`Guard 6`）把關：
 
 | Package 層級 | 允許依賴 | 禁止依賴（靜態守門目標） |
 | :--- | :--- | :--- |
+| `data/model` | Kotlin 標準庫、`org.json`（純領域模型與雙層標籤 Token 編解碼） | `android.*`、`ui/*`、`androidx.compose.*`、Room DAO |
+| `data/theme` | Kotlin 標準庫（純 ARGB 色票與 WCAG 對比推導演算法） | `android.*`、`ui/*`、`androidx.compose.*`、Room DAO |
+| `data/io` | Android SAF `Context` / `Uri` / `OpenableColumns`（`DocumentUriReader` 2 MB 串流讀取） | `ui/*`、`androidx.compose.*`、Room DAO |
 | `data/local` | Room、Kotlin 標準庫、`android.content.Context`（僅 `AppDatabase.getInstance`） | `ui/*`、`androidx.compose.*`、`data/widget`、`data/reminder` |
-| `data/parser`（純編解碼器） | `data/local` Entity、`data/preferences` 純資料模型、`org.json`、`java.time` | `android.*`、`ui/*`、`androidx.compose.*`、Room DAO |
-| `data/preferences` | Preferences DataStore、`SharedPreferences`（僅 `AppLanguage`）、`org.json` | `ui/*`、`androidx.compose.*`、Room DAO |
-| `data/reminder` | `data/local`、`data/repository`、`data/preferences`、`AlarmManager` / `NotificationCompat` / `PowerManager` | `ui/*`、`androidx.compose.*` |
-| `data/repository` | `data/local`、`data/preferences`、`data/parser`、`data/reminder`、`data/widget` | `ui/*`、`androidx.compose.*` |
-| `data/widget` | `data/local`、`data/preferences`、`data/repository`、原生 `RemoteViews` / `AppWidgetManager` | `androidx.glance.*`、無 API 31+ 閘控之 `setColorStateList`、`ui/main/*` |
-| `ui/theme` | Jetpack Compose Material 3 / Graphics、`android.os.Build`（Dynamic Color） | `data/local`、`data/repository`、`data/reminder` |
-| `ui/main` | `ui/theme`、`data/*`（建議經 `MainViewModel` 或顯式控制器）、Compose M3、Android 系統 API | 直接繞過 `AppDatabase.getInstance` 自建資料庫連線 |
+| `data/parser`（純編解碼器） | `data/local` Entity、`data/model`、`data/theme`、`data/preferences` 純資料模型、`org.json`、`java.time` | `android.*`、`ui/*`、`androidx.compose.*`、Room DAO |
+| `data/preferences` | Preferences DataStore、`SharedPreferences`（僅 `AppLanguage`）、`data/model`、`org.json` | `ui/*`、`androidx.compose.*`、Room DAO |
+| `data/reminder` | `data/local`、`data/repository`、`data/preferences`、`AlarmManager` / `NotificationCompat` / `PowerManager`（透過 `SnoozeOverlayContract` 顯式 `ComponentName` 啟動 `UI-50`） | `ui/*`、`androidx.compose.*` |
+| `data/repository` | `data/local`、`data/model`、`data/preferences`、`data/parser`、`data/reminder`、`data/widget`（透過 `RepositoryPorts` 注入可測邊界） | `ui/*`、`androidx.compose.*` |
+| `data/widget` | `data/local`、`data/model`、`data/theme`、`data/preferences`、`data/repository`、原生 `RemoteViews` / `AppWidgetManager` | `androidx.glance.*`、無 API 31+ 閘控之 `setColorStateList`、`ui/*`、`androidx.compose.*` |
+| `ui/theme` | `data/theme`、Jetpack Compose Material 3 / Graphics、`android.os.Build`（Dynamic Color） | `data/local`、`data/repository`、`data/reminder` |
+| `ui/main` | `ui/theme`、`ui/main/settings/*`、`data/*`（建議經 `MainViewModel` 或顯式控制器）、Compose M3、Android 系統 API | 直接繞過 `AppDatabase.getInstance` 自建資料庫連線 |
+| `ui/main/settings/infocard` | `ui/main` 共用元件與狀態原語、`ui/theme`、`data/model`、`data/preferences`、`data/parser` | 直接繞過 `MainViewModel` 操作 Room DAO |
+| `ui/main/settings/global` | `ui/main` 共用元件與狀態原語、`ui/theme`、`data/model`、`data/io`、`data/preferences`、`data/parser` | 直接繞過 `MainViewModel` 操作 Room DAO |
 
-### 2.1 現行豁免與待解耦明細表（`v0.33.0` 實測核對）
+### 2.1 跨層解耦完成狀態（0 豁免、0 債務）
 
-下列既有依賴為歷代演進遺留之**現行豁免清單**（已納為靜態守門基線，**嚴禁新增**，並排入 `PROJECT_STATE.md` Next Actions 分批解耦）：
+既有歷史跨層依賴（原 8 支 `data/` 檔案與 `DocumentUriReader.kt`）**已於重構階段全數清零（0 豁免、0 債務）**，現行 `data/` 層對 `ui/*` 與 `androidx.compose.*` 依賴為 **0 條**、`data/parser/` 對 `android.*` 依賴為 **0 條**：
 
-| 類別 | 涉及檔案（`app/src/main/kotlin/com/example/totalcheck/`） | 實測耦合內容（總計 8 支檔 / 33 條 import + 1 支 SAF 工具） | 目標解耦方向 |
-| :--- | :--- | :--- | :--- |
-| **`data/` 引用 `TagCatalog` 模型（5 支）** | `data/parser/AppBackupCodec.kt`、`data/parser/ChecklistTransferCodec.kt`、`data/preferences/UserPreferencesRepository.kt`、`data/repository/ChecklistRepository.kt`、`data/widget/DirectWidgetRenderer.kt` | 共 11 條 import 引用 `ui.main.TagCatalog` / `TagDefinition` / `TagScope` | 將純資料定義與 `#list:` Token 邏輯下移至 `data/model/TagCatalog.kt`，`ui/main/` 僅保留圖示 `ImageVector` 對應表 |
-| **`data/` 引用 `ui.theme` 色盤（2 支）** | `data/widget/WidgetThemePalette.kt`（20 條 import）、`data/parser/AppBackupCodec.kt`（1 條 `ThemeColorDerivation`） | `WidgetThemePalette` 引用 `androidx.compose.material3.dynamic*ColorScheme`、`toArgb`、16 項 `Dark*`/`Light*` 色票與 `ThemeColorDerivation` | 抽離純 ARGB 演算法與色票常數至無 Compose 依賴之共享色盤模組，保留 `WidgetThemePalette` 僅做 Android Color 轉換 |
-| **`data/reminder` 引用 Activity（1 支）** | `data/reminder/NotificationHelper.kt`（1 條 import） | 直接引用 `ui.main.SnoozeOverlayActivity` 建立 `PendingIntent.getActivity` | 改由常數 `ComponentName` 或注入 Intent Factory 解除編譯期反向依賴 |
-| **`data/preferences` 引用 Compose 註解（1 支）** | `data/preferences/ChecklistDisplayConfig.kt`（1 條 import） | 引用 `@androidx.compose.runtime.Immutable` | 改以 Compose Stability Configuration File 宣告穩定性，移除註解依賴 |
-| **`data/parser` 含 Android SAF 工具（1 支）** | `data/parser/DocumentUriReader.kt`（3 條 `android.*` import） | 引用 `android.content.Context`、`android.net.Uri`、`android.provider.OpenableColumns`（其餘 3 支編解碼器 0 `android.*`） | 將 `DocumentUriReader` 移出純 Kotlin `data/parser/` 至獨立 Android I/O 套件 |
+| 原耦合類別 | 已完成解耦方案 | 現行實作位置 |
+| :--- | :--- | :--- |
+| **`data/` 引用 `TagCatalog` 模型（原 5 支）** | 將 `TagScope`、`TagDefinition` 與純 Token／JSON 編解碼下沉至 `data/model/TagCatalog.kt`；`ui/main/TagIconCatalog.kt` 僅保留 `ImageVector` 圖示對應 | `data/model/TagCatalog.kt`、`ui/main/TagIconCatalog.kt` |
+| **`data/` 引用 `ui.theme` 色盤（原 2 支）** | 抽離純 ARGB 色票與 WCAG ≥ 4.2 演算法至 `data/theme/CorePaletteArgb.kt` 與 `data/theme/ThemeColorMath.kt`；`WidgetThemePalette.kt` 與 `AppBackupCodec.kt` 完全解除 Compose 依賴 | `data/theme/CorePaletteArgb.kt`、`data/theme/ThemeColorMath.kt`、`ui/theme/ThemeColorDerivation.kt` |
+| **`data/reminder` 引用 Activity（原 1 支）** | 改由 `SnoozeOverlayContract` 定義 `ACTIVITY_CLASS_NAME` 與 Extra 常數，`NotificationHelper.kt` 以顯式 `ComponentName` 建立 `PendingIntent.getActivity` | `data/reminder/SnoozeOverlayContract.kt`、`data/reminder/NotificationHelper.kt` |
+| **`data/preferences` 引用 Compose 註解（原 1 支）** | 移除 `ChecklistDisplayConfig.kt` 與 `UserPreferencesRepository.kt` 之 `@Immutable` 註解，改由 `app/compose_stability.conf` 宣告資料模型穩定性 | `data/preferences/ChecklistDisplayConfig.kt`、`app/compose_stability.conf` |
+| **`data/parser` 含 Android SAF 工具（原 1 支）** | 將 `DocumentUriReader.kt` 移出純 Kotlin `data/parser/` 至專屬 Android I/O 套件 `data/io/`，確保 `data/parser/` 三支編解碼器 100% 純 JVM 可測 | `data/io/DocumentUriReader.kt`、`data/parser/*` |
 
 ---
 
