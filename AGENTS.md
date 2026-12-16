@@ -116,9 +116,9 @@
 
 ### 6.4 提交紀律, 版號同步與兩段式推送
 - **顯式路徑原子提交與敏感字掃描**: 一律顯式指定路徑 `git add` (嚴禁混入 `.kotlin/`, `.bridge_tmp/`, 暫存檔或未追蹤雜訊), 每次提交前執行敏感關鍵字掃描 (`password|secret|api_key|private_key|keystore|bearer`, 排除標籤或設計語意 Token), 嚴禁於派工單寫死 commit 訊息.
-- **發版前強制同步之四處版號位置**:
+- **發版前強制同步之版號位置（Guard 8 自動核對）**:
   1. `app/build.gradle.kts` (`versionName` 與嚴格遞增之 `versionCode`)
-  2. `PROJECT_STATE.md` (頂部 Metadata 與里程碑表)
-  3. `CHANGELOG.md` (對應 `## [X.Y.Z] - YYYY-MM-DD` 繁體中文發版說明)
+  2. `PROJECT_STATE.md` (頂部 Metadata 與里程碑表)、`AGENTS.md` 與 6 份核心 `docs/*.md` 頂部 `基準版本` 標頭
+  3. `CHANGELOG.md` (對應 `## [vX.Y.Z] - YYYY-MM-DD` 繁體中文發版說明，必帶 `v` 前綴)
   4. Git Annotated Tag (`git tag -a vX.Y.Z -m "..."`)
 - **推送紀律**: 開發期原子提交後**預設不主動推送**; 僅於使用者明確指示發版或推送時, 採「先推 `main`, 再單獨推 Tag」兩段式推送至 `origin`.

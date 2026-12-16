@@ -1,6 +1,6 @@
 # TotalCheck — 實戰標準作業劇本（`docs/PLAYBOOKS.md`）
 
-> **基準版本**：`v1.0.1`（`versionCode = 10001`）｜所有高頻開發、遷移、協作與發版流程統一依本文件清單逐項核對執行。
+> **基準版本**：`v1.1.0`（`versionCode = 10100`）｜所有高頻開發、遷移、協作與發版流程統一依本文件清單逐項核對執行。
 
 ---
 
@@ -100,12 +100,12 @@
 
 - [ ] **四處版號與基準文檔同步**：
   - 更新 `app/build.gradle.kts` 之 `versionCode`（嚴格遞增）與 `versionName`（語意化版號 `X.Y.Z`）。
-  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、最新 `.kt` 檔案索引異動與 Next Actions）以及該次異動觸及之 `docs/*.md`（`COMPONENTS.md`、`DATA_CONTRACTS.md`、`ARCHITECTURE.md`、`DECISIONS.md`、`DESIGN_SYSTEM.md`）。
-  - 更新根目錄 `CHANGELOG.md`，將 `[Unreleased]` 條目定版為 `## [X.Y.Z] - YYYY-MM-DD` 繁體中文條列。
-- [ ] **執行收尾總驗證**：
+  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、最新 `.kt` 檔案索引異動與 Next Actions）、`AGENTS.md` 以及全部 6 份 `docs/*.md`（`ARCHITECTURE.md`、`COMPONENTS.md`、`DATA_CONTRACTS.md`、`DECISIONS.md`、`DESIGN_SYSTEM.md`、`PLAYBOOKS.md`）頂部 `基準版本` 標頭（由 Guard 8 自動核對一致性）。
+  - 更新根目錄 `CHANGELOG.md`，將 `[Unreleased]` 條目定版為繁體中文條列。**格式強制要求：區段標題一律採帶 `v` 前綴之 `## [vX.Y.Z] - YYYY-MM-DD`（對齊全域 `git-workflow-and-versioning` Skill、Guard 8 與 `.github/workflows/release.yml` 擷取正則，嚴禁省略 `v`）**。
+- [ ] **執行收尾總驗證（發版前強制重跑單元測試，避免快取掩蓋）**：
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
-  .\gradlew testDebugUnitTest
+  .\gradlew cleanTestDebugUnitTest testDebugUnitTest
   ```
 - [ ] **分支合併與打標（依 `git-workflow-and-versioning` Skill）**：
   - 檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，提交時顯式指定路徑（禁止 `git add .`）。
@@ -117,7 +117,7 @@
   - 執行 `.\gradlew :app:assembleRelease` 產出啟用 R8 與資源壓縮之 `app/build/outputs/apk/release/app-release.apk`。
 - [ ] **GitHub Release（自動）與 Google Drive APK 分發（本地）**：
   - **GitHub Release（`v1.0.0` 起由 GitHub Actions 自動執行）**：無須於本機安裝 `gh` CLI；當兩段式推送將 `vX.Y.0` Tag 推至 `origin` 後，`.github/workflows/release.yml` 會自動執行 `verify-guards.ps1`、`testDebugUnitTest`、從 `CHANGELOG.md` 擷取該版本繁中說明、以 GitHub Secrets 還原簽章建置並發佈附帶 `TotalCheck-vX.Y.0.apk` 之 GitHub Release。
-  - **Google Drive 分發（僅本地 Antigravity 適用）**：將本機產出之簽名 APK 更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至 **`Google Drive 根目錄/文件/`**；該目錄中所有符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，較舊版本移至垃圾桶（Trash）。
+  - **Google Drive 分發（僅本地 Antigravity 適用）**：將本機產出之簽名 APK 更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 並透過 `gdrive` 上傳至 **`Google Drive 根目錄/文件/`**（優先讀取本機未追蹤 `.aistudio-relay.json` 的 `gdriveApkFolderId` 欄位，避免同名資料夾誤判與公開個人 ID）；該目錄中所有符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**，較舊版本移至垃圾桶（Trash）。
 
 ---
 
