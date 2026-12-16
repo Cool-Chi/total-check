@@ -1,0 +1,39 @@
+package com.example.totalcheck.data.common
+
+/**
+ * 全應用程式統一之 [android.app.PendingIntent] 請求碼（RequestCode）位元位移編碼器。
+ *
+ * 高 8 位（bit 24..31）存放不重疊之功能號段 `kind`，低 24 位（bit 0..23）存放實體 ID（如
+ * `appWidgetId`、`reminderId`、`notificationId`），徹底杜絕跨子系統（小工具／鬧鐘排程／通知動作）
+ * 請求碼碰撞覆蓋問題。
+ */
+object PendingIntentRequestCodes {
+    // ---- 小工具子系統（0x01..0x09） ----
+    const val WIDGET_LIST_TEMPLATE = 0x01
+    const val WIDGET_TOGGLE_FILTER = 0x02
+    const val WIDGET_RESET_STAGE = 0x03
+    const val WIDGET_PREV_CHECKLIST = 0x04
+    const val WIDGET_NEXT_CHECKLIST = 0x05
+    const val WIDGET_FORCE_RESET = 0x06
+    const val WIDGET_SHOW_ALL = 0x07
+    const val WIDGET_OPEN_APP = 0x08
+    const val WIDGET_OPEN_APP_ADD = 0x09
+
+    // ---- 提醒與延後鬧鐘子系統（0x10..0x12） ----
+    const val REMINDER_FIRE = 0x10
+    const val REMINDER_SHOW_ALARM = 0x11
+    const val REMINDER_SNOOZE = 0x12
+
+    // ---- 通知欄動作子系統（0x20..0x24） ----
+    const val NOTIF_CONTENT = 0x20
+    const val NOTIF_SNOOZE_ACTION = 0x21
+    const val NOTIF_MARK_ALL_ACTION = 0x22
+    const val NOTIF_MARK_ITEM_ACTION = 0x23
+    const val NOTIF_SNOOZE_OVERLAY_ACTION = 0x24
+
+    fun encode(kind: Int, id: Int): Int =
+        ((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)
+
+    fun encode(kind: Int, id: Long): Int =
+        encode(kind = kind, id = id.toInt())
+}

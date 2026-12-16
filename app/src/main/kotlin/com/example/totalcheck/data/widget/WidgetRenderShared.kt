@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.example.totalcheck.MainActivity
 import com.example.totalcheck.R
+import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 
 internal data class TileSlotIds(
@@ -223,7 +224,7 @@ internal object WidgetRenderShared {
         }
         val resetIntent = buildBroadcastPendingIntent(
             context = context,
-            requestKind = DirectWidgetRenderer.REQ_KIND_RESET_STAGE,
+            requestKind = PendingIntentRequestCodes.WIDGET_RESET_STAGE,
             command = TotalCheckWidgetReceiver.CMD_RESET_STAGE,
             appWidgetId = appWidgetId,
             checklistId = checklistId,
@@ -263,7 +264,7 @@ internal object WidgetRenderShared {
             prevButtonId,
             buildBroadcastPendingIntent(
                 context = context,
-                requestKind = DirectWidgetRenderer.REQ_KIND_PREV_CHECKLIST,
+                requestKind = PendingIntentRequestCodes.WIDGET_PREV_CHECKLIST,
                 command = TotalCheckWidgetReceiver.CMD_SWITCH_CHECKLIST,
                 appWidgetId = appWidgetId,
                 checklistId = checklistId,
@@ -274,7 +275,7 @@ internal object WidgetRenderShared {
             nextButtonId,
             buildBroadcastPendingIntent(
                 context = context,
-                requestKind = DirectWidgetRenderer.REQ_KIND_NEXT_CHECKLIST,
+                requestKind = PendingIntentRequestCodes.WIDGET_NEXT_CHECKLIST,
                 command = TotalCheckWidgetReceiver.CMD_SWITCH_CHECKLIST,
                 appWidgetId = appWidgetId,
                 checklistId = checklistId,
@@ -305,7 +306,7 @@ internal object WidgetRenderShared {
         }
         return PendingIntent.getBroadcast(
             context,
-            DirectWidgetRenderer.encodeRequestCode(requestKind, appWidgetId),
+            PendingIntentRequestCodes.encode(requestKind, appWidgetId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -332,13 +333,13 @@ internal object WidgetRenderShared {
             }
         }
         val requestKind = if (autoFocusInput) {
-            DirectWidgetRenderer.REQ_KIND_OPEN_APP_ADD
+            PendingIntentRequestCodes.WIDGET_OPEN_APP_ADD
         } else {
-            DirectWidgetRenderer.REQ_KIND_OPEN_APP
+            PendingIntentRequestCodes.WIDGET_OPEN_APP
         }
         return PendingIntent.getActivity(
             context,
-            DirectWidgetRenderer.encodeRequestCode(requestKind, appWidgetId),
+            PendingIntentRequestCodes.encode(requestKind, appWidgetId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

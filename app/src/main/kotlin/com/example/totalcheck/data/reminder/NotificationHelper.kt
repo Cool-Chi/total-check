@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.totalcheck.MainActivity
 import com.example.totalcheck.R
+import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.AppLanguageManager
@@ -22,15 +23,6 @@ import com.example.totalcheck.data.preferences.AppLanguageManager
 object NotificationHelper {
 
     const val CHANNEL_ID = "totalcheck_reminders_channel"
-
-    internal const val REQ_KIND_CONTENT = 0x20
-    internal const val REQ_KIND_SNOOZE_ACTION = 0x21
-    internal const val REQ_KIND_MARK_ALL_ACTION = 0x22
-    internal const val REQ_KIND_MARK_ITEM_ACTION = 0x23
-    internal const val REQ_KIND_SNOOZE_OVERLAY_ACTION = 0x24
-
-    internal fun encodeRequestCode(kind: Int, id: Int): Int =
-        ((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)
 
     fun ensureChannel(context: Context) {
         val appContext = context.applicationContext
@@ -96,7 +88,7 @@ object NotificationHelper {
         }
         val snoozePendingIntent = PendingIntent.getBroadcast(
             appContext,
-            encodeRequestCode(REQ_KIND_SNOOZE_ACTION, notificationId),
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.NOTIF_SNOOZE_ACTION, notificationId),
             snoozeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -169,7 +161,7 @@ object NotificationHelper {
                 }
                 val markAllPendingIntent = PendingIntent.getBroadcast(
                     appContext,
-                    encodeRequestCode(REQ_KIND_MARK_ALL_ACTION, notificationId),
+                    PendingIntentRequestCodes.encode(PendingIntentRequestCodes.NOTIF_MARK_ALL_ACTION, notificationId),
                     markAllIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -215,7 +207,7 @@ object NotificationHelper {
                 }
                 val markItemPendingIntent = PendingIntent.getBroadcast(
                     appContext,
-                    encodeRequestCode(REQ_KIND_MARK_ITEM_ACTION, notificationId),
+                    PendingIntentRequestCodes.encode(PendingIntentRequestCodes.NOTIF_MARK_ITEM_ACTION, notificationId),
                     markItemIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -271,7 +263,7 @@ object NotificationHelper {
         }
         return PendingIntent.getActivity(
             context,
-            encodeRequestCode(REQ_KIND_CONTENT, notificationId),
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.NOTIF_CONTENT, notificationId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -299,7 +291,7 @@ object NotificationHelper {
         }
         return PendingIntent.getActivity(
             context,
-            encodeRequestCode(REQ_KIND_SNOOZE_OVERLAY_ACTION, notificationId),
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.NOTIF_SNOOZE_OVERLAY_ACTION, notificationId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

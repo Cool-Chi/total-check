@@ -1,8 +1,8 @@
 package com.example.totalcheck.data.reminder
 
+import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.repository.resolveUnarchiveReminderTransition
-import com.example.totalcheck.data.widget.DirectWidgetRenderer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -403,45 +403,45 @@ class ReminderSchedulerAndFormatterTest {
         val seenCodes = HashSet<Int>()
 
         val widgetKinds = listOf(
-            DirectWidgetRenderer.REQ_KIND_LIST_TEMPLATE,
-            DirectWidgetRenderer.REQ_KIND_TOGGLE_FILTER,
-            DirectWidgetRenderer.REQ_KIND_RESET_STAGE,
-            DirectWidgetRenderer.REQ_KIND_PREV_CHECKLIST,
-            DirectWidgetRenderer.REQ_KIND_NEXT_CHECKLIST,
-            DirectWidgetRenderer.REQ_KIND_FORCE_RESET,
-            DirectWidgetRenderer.REQ_KIND_SHOW_ALL,
-            DirectWidgetRenderer.REQ_KIND_OPEN_APP,
-            DirectWidgetRenderer.REQ_KIND_OPEN_APP_ADD,
+            PendingIntentRequestCodes.WIDGET_LIST_TEMPLATE,
+            PendingIntentRequestCodes.WIDGET_TOGGLE_FILTER,
+            PendingIntentRequestCodes.WIDGET_RESET_STAGE,
+            PendingIntentRequestCodes.WIDGET_PREV_CHECKLIST,
+            PendingIntentRequestCodes.WIDGET_NEXT_CHECKLIST,
+            PendingIntentRequestCodes.WIDGET_FORCE_RESET,
+            PendingIntentRequestCodes.WIDGET_SHOW_ALL,
+            PendingIntentRequestCodes.WIDGET_OPEN_APP,
+            PendingIntentRequestCodes.WIDGET_OPEN_APP_ADD,
         )
         for (kind in widgetKinds) {
             for (id in sampleIds) {
-                val code = DirectWidgetRenderer.encodeRequestCode(kind, id)
+                val code = PendingIntentRequestCodes.encode(kind, id)
                 assertTrue("Collision for widget kind=$kind id=$id code=$code", seenCodes.add(code))
             }
         }
 
         val reminderKinds = listOf(
-            ReminderScheduler.REQ_KIND_FIRE,
-            ReminderScheduler.REQ_KIND_SHOW_ALARM,
-            ReminderScheduler.REQ_KIND_SNOOZE,
+            PendingIntentRequestCodes.REMINDER_FIRE,
+            PendingIntentRequestCodes.REMINDER_SHOW_ALARM,
+            PendingIntentRequestCodes.REMINDER_SNOOZE,
         )
         for (kind in reminderKinds) {
             for (id in sampleIds) {
-                val code = ReminderScheduler.encodeRequestCode(kind, id.toLong())
+                val code = PendingIntentRequestCodes.encode(kind, id.toLong())
                 assertTrue("Collision for reminder kind=$kind id=$id code=$code", seenCodes.add(code))
             }
         }
 
         val notificationKinds = listOf(
-            NotificationHelper.REQ_KIND_CONTENT,
-            NotificationHelper.REQ_KIND_SNOOZE_ACTION,
-            NotificationHelper.REQ_KIND_MARK_ALL_ACTION,
-            NotificationHelper.REQ_KIND_MARK_ITEM_ACTION,
-            NotificationHelper.REQ_KIND_SNOOZE_OVERLAY_ACTION,
+            PendingIntentRequestCodes.NOTIF_CONTENT,
+            PendingIntentRequestCodes.NOTIF_SNOOZE_ACTION,
+            PendingIntentRequestCodes.NOTIF_MARK_ALL_ACTION,
+            PendingIntentRequestCodes.NOTIF_MARK_ITEM_ACTION,
+            PendingIntentRequestCodes.NOTIF_SNOOZE_OVERLAY_ACTION,
         )
         for (kind in notificationKinds) {
             for (id in sampleIds) {
-                val code = NotificationHelper.encodeRequestCode(kind, id)
+                val code = PendingIntentRequestCodes.encode(kind, id)
                 assertTrue("Collision for notification kind=$kind id=$id code=$code", seenCodes.add(code))
             }
         }
@@ -776,5 +776,33 @@ class ReminderSchedulerAndFormatterTest {
             zone = zone,
         )
         assertEquals(BootReminderAction.DisableAndMaybeCatchUp(overdueMillis = 30 * 60_000L), overdueAction)
+    }
+
+    @Test
+    fun scheduleEngine_scheduleSnoozeClampsNonPositiveDelayMinutesToOneMinute() {
+        val zone = ZoneId.of("UTC")
+        val now = LocalDateTime.of(2026, 7, 1, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        val gateway = FakeAlarmGateway(exactAllowed = true)
+        val engine = ReminderScheduleEngine(alarmGateway = gateway, clock = { now }, zoneProvider = { zone })
+        val expectedMinTrigger = now + 60_000L
+
+        engine.scheduleSnooze(
+            reminderId = 10L,
+            checklistId = 1L,
+            itemId = null,
+            onlyIfUnchecked = true,
+            delayMinutes = 0,
+        )
+        engine.scheduleSnooze(
+            reminderId = 11L,
+            checklistId = 1L,
+            itemId = null,
+            onlyIfUnchecked = true,
+            delayMinutes = -5,
+        )
+
+        assertEquals(2, gateway.events.size)
+        assertTrue(gateway.events[0].startsWith("alarmClock:$expectedMinTrigger:cl=1:"))
+        assertTrue(gateway.events[1].startsWith("alarmClock:$expectedMinTrigger:cl=1:"))
     }
 }

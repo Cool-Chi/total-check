@@ -4,7 +4,6 @@ import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.PowerManager
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.repository.ChecklistRepository
@@ -14,7 +13,6 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 internal sealed interface BootReminderAction {
     data class DisableAndMaybeCatchUp(val overdueMillis: Long) : BootReminderAction
@@ -141,21 +139,8 @@ class ReminderBootReceiver : BroadcastReceiver() {
         if (action !in handledActions) return
 
         val appContext = context.applicationContext
-        val pendingResult = goAsync()
-        val wakeLock = runCatching {
-            val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            powerManager?.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                WAKE_LOCK_TAG
-            )?.apply {
-                setReferenceCounted(false)
-                acquire(WAKE_LOCK_TIMEOUT_MS)
-            }
-        }.getOrNull()
-
-        bootScope.launch {
-            try {
-                val db = AppDatabase.getInstance(appContext)
+        withBroadcastWakeLock(context = appContext, scope = bootScope) {
+            val db = AppDatabase.getInstance(appContext)
                 val reminderDao = db.reminderDao()
                 val checklistDao = db.checklistDao()
                 val repository = ChecklistRepository(appContext, checklistDao, reminderDao)
@@ -210,23 +195,13 @@ class ReminderBootReceiver : BroadcastReceiver() {
                         }
                     }
                 }
-                repository.syncWidgetsNow()
-            } finally {
-                runCatching {
-                    if (wakeLock?.isHeld == true) {
-                        wakeLock.release()
-                    }
-                }
-                pendingResult.finish()
-            }
+            repository.syncWidgetsNow()
         }
     }
 
     companion object {
         private const val ACTION_QUICKBOOT_POWERON = "android.intent.action.QUICKBOOT_POWERON"
         private const val OVERDUE_CATCHUP_WINDOW_MS = 12L * 60L * 60L * 1000L
-        private const val WAKE_LOCK_TAG = "totalcheck:reminder_wake"
-        private const val WAKE_LOCK_TIMEOUT_MS = 10_000L
         private val bootExceptionHandler = CoroutineExceptionHandler { _, _ -> }
         private val bootScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + bootExceptionHandler)
     }

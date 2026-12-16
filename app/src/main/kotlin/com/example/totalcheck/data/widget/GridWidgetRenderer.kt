@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import com.example.totalcheck.R
+import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.model.TagCatalog
@@ -386,7 +387,7 @@ internal object GridWidgetRenderer {
         )
         val filterIntent = WidgetRenderShared.buildBroadcastPendingIntent(
             context = context,
-            requestKind = DirectWidgetRenderer.REQ_KIND_TOGGLE_FILTER,
+            requestKind = PendingIntentRequestCodes.WIDGET_TOGGLE_FILTER,
             command = TotalCheckWidgetReceiver.CMD_TOGGLE_FILTER,
             appWidgetId = appWidgetId,
         )
@@ -527,7 +528,7 @@ internal object GridWidgetRenderer {
                     slotIds.btnRecheckId,
                     WidgetRenderShared.buildBroadcastPendingIntent(
                         context = context,
-                        requestKind = DirectWidgetRenderer.REQ_KIND_FORCE_RESET,
+                        requestKind = PendingIntentRequestCodes.WIDGET_FORCE_RESET,
                         command = TotalCheckWidgetReceiver.CMD_FORCE_RESET,
                         appWidgetId = appWidgetId,
                         checklistId = checklist.id,
@@ -544,7 +545,7 @@ internal object GridWidgetRenderer {
                     slotIds.btnShowAllId,
                     WidgetRenderShared.buildBroadcastPendingIntent(
                         context = context,
-                        requestKind = DirectWidgetRenderer.REQ_KIND_SHOW_ALL,
+                        requestKind = PendingIntentRequestCodes.WIDGET_SHOW_ALL,
                         command = TotalCheckWidgetReceiver.CMD_SHOW_ALL,
                         appWidgetId = appWidgetId,
                     )
@@ -568,7 +569,7 @@ internal object GridWidgetRenderer {
                 }
                 val templatePendingIntent = PendingIntent.getBroadcast(
                     context,
-                    DirectWidgetRenderer.encodeRequestCode(DirectWidgetRenderer.REQ_KIND_LIST_TEMPLATE, appWidgetId),
+                    PendingIntentRequestCodes.encode(PendingIntentRequestCodes.WIDGET_LIST_TEMPLATE, appWidgetId),
                     templateIntent,
                     templateFlags,
                 )

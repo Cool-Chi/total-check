@@ -1,5 +1,6 @@
 package com.example.totalcheck.data.repository
 
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.ItemStatusLogDao
 import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.local.ReminderDao
@@ -13,11 +14,6 @@ import kotlinx.coroutines.flow.Flow
 data class UpsertReminderResult(
     val reminder: ReminderEntity,
     val wasRolledOverToTomorrow: Boolean,
-)
-
-data class QuickReminderResult(
-    val saved: ReminderEntity,
-    val previousReminder: ReminderEntity?,
 )
 
 enum class ReminderLongPressOutcome {
@@ -327,33 +323,7 @@ class ReminderRepository(
         )
     }
 
-    suspend fun scheduleQuickReminderIn15Min(
-        checklistId: Long,
-        itemId: Long?,
-    ): QuickReminderResult {
-        val existing = if (itemId == null) {
-            reminderDao.getChecklistLevelReminder(checklistId)
-        } else {
-            reminderDao.getItemLevelReminder(itemId)
-        }
-        val zone = zoneProvider()
-        val targetTime = Instant.ofEpochMilli(clock()).atZone(zone).toLocalTime().plusMinutes(15)
-        val upsertResult = upsertReminder(
-            checklistId = checklistId,
-            itemId = itemId,
-            hour = targetTime.hour,
-            minute = targetTime.minute,
-            repeatDaysBitmask = 0,
-            onlyIfUnchecked = true,
-            targetDateEpochDay = null,
-        )
-        return QuickReminderResult(
-            saved = upsertResult.reminder,
-            previousReminder = existing,
-        )
-    }
-
-    suspend fun undoQuickReminder(
+    private suspend fun undoQuickReminder(
         savedReminderId: Long,
         previousReminder: ReminderEntity?,
     ) {
@@ -398,7 +368,7 @@ class ReminderRepository(
         occurredAt: Long,
     ) {
         if (itemId <= 0L || checklistId <= 0L) return
-        runCatching {
+        runSuspendCatching {
             itemStatusLogDao.insertLog(
                 ItemStatusLogEntity(
                     itemId = itemId,

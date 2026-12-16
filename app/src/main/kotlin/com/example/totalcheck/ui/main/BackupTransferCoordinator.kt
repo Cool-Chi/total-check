@@ -1,5 +1,6 @@
 package com.example.totalcheck.ui.main
 
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
@@ -12,7 +13,7 @@ import com.example.totalcheck.data.parser.ChecklistTransferCodec
 import com.example.totalcheck.data.parser.ClipboardImportPayload
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.ThemeConfig
-import kotlinx.coroutines.CancellationException
+import com.example.totalcheck.data.repository.AppBackupDbChecklistResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,7 @@ internal class BackupTransferCoordinator(
     private val preferences: MainPreferencesPort,
     private val widgetPort: MainWidgetPort,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val checklists: StateFlow<List<ChecklistEntity>>,
     private val itemsByChecklist: StateFlow<Map<Long, List<CheckItemEntity>>>,
     private val archivedItemsByChecklist: StateFlow<Map<Long, List<CheckItemEntity>>>,
@@ -230,134 +232,126 @@ internal class BackupTransferCoordinator(
         onCompleted: (Result<AppBackupImportOutcome>) -> Unit,
     ) {
         overlayStore.enqueueMutation {
-            val result = runCatching {
-                withContext(ioDispatcher) {
-                    val globalTagDefs = payload.globalTags.map { spec ->
-                        TagDefinition(
-                            name = spec.name,
-                            iconKey = spec.iconKey,
-                            scope = TagScope.GLOBAL,
-                        )
-                    }
-                    if (overwriteExisting) {
-                        onOverwriteResetState()
-
-                        val dbResult = repository.importAppBackupOverwrite(
+            val result = runSuspendCatching {
+                val globalTagDefs = payload.globalTags.map { spec ->
+                    TagDefinition(
+                        name = spec.name,
+                        iconKey = spec.iconKey,
+                        scope = TagScope.GLOBAL,
+                    )
+                }
+                if (overwriteExisting) {
+                    val (dbResult, targetChecklistId) = withContext(ioDispatcher) {
+                        val imported = repository.importAppBackupOverwrite(
                             payload = payload,
                             fallbackChecklistName = fallbackChecklistName,
                         )
-
-                        val checklistTagPoolMap = LinkedHashMap<Long, List<TagDefinition>>()
-                        val checklistDisplayConfigMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
-                        for (imported in dbResult.importedChecklists) {
-                            if (imported.entry.checklistTags.isNotEmpty()) {
-                                checklistTagPoolMap[imported.checklistId] = imported.entry.checklistTags.map { spec ->
-                                    TagDefinition(
-                                        name = spec.name,
-                                        iconKey = spec.iconKey,
-                                        scope = TagScope.CHECKLIST,
-                                    )
-                                }
-                            }
-                            val cleanDisplay = imported.entry.displayConfig.normalized()
-                            if (!cleanDisplay.isDefault) {
-                                checklistDisplayConfigMap[imported.checklistId] = cleanDisplay
-                            }
-                        }
+                        val (checklistTagPoolMap, checklistDisplayConfigMap) =
+                            buildChecklistBackupMaps(imported.importedChecklists)
                         preferences.applyFullBackupPreferencesAtomically(
                             backupPrefs = payload.preferences,
                             globalTags = globalTagDefs,
                             checklistTagPools = checklistTagPoolMap,
                             checklistDisplayConfigs = checklistDisplayConfigMap,
                         )
-
-                        payload.preferences?.let { backupPrefs ->
-                            val nextTheme = ThemeConfig(
-                                isDarkMode = backupPrefs.isDarkMode,
-                                useDynamicColor = backupPrefs.useDynamicColor,
-                                customPrimaryArgb = backupPrefs.customPrimaryArgb,
-                                customTertiaryArgb = backupPrefs.customTertiaryArgb,
-                            )
-                            onThemeRestored(nextTheme)
-                            widgetPort.onThemeChanged(nextTheme)
-                        }
-                        widgetPort.notifyDataChanged()
-
-                        val targetChecklistId = dbResult.importedChecklists.firstOrNull()?.checklistId
+                        val resolvedTargetId = imported.importedChecklists.firstOrNull()?.checklistId
                             ?: repository.getAllChecklists().firstOrNull()?.id
+                        imported to resolvedTargetId
+                    }
+
+                    // 資料庫與偏好設定覆寫皆成功後，再切回主執行緒重置篩選／UI 狀態，
+                    // 避免在 IO 執行緒操作非執行緒安全之 HashMap 或於失敗時提前破窗。
+                    withContext(mainDispatcher) {
+                        onOverwriteResetState()
+                        restoreBackupThemeIfPresent(payload.preferences)
                         if (targetChecklistId != null) {
                             onSelectAndScrollChecklist(targetChecklistId)
                         }
+                    }
+                    widgetPort.notifyDataChanged()
 
-                        AppBackupImportOutcome(
-                            checklistCount = dbResult.importedChecklists.size,
-                            activeItemCount = dbResult.activeItemCount,
-                            archivedItemCount = dbResult.archivedItemCount,
-                            reminderCount = dbResult.reminderCount,
-                            globalTagCount = globalTagDefs.size,
-                            isOverwrite = true,
-                        )
-                    } else {
-                        val dbResult = repository.importAppBackupMerge(
+                    AppBackupImportOutcome(
+                        checklistCount = dbResult.importedChecklists.size,
+                        activeItemCount = dbResult.activeItemCount,
+                        archivedItemCount = dbResult.archivedItemCount,
+                        reminderCount = dbResult.reminderCount,
+                        globalTagCount = globalTagDefs.size,
+                        isOverwrite = true,
+                    )
+                } else {
+                    val dbResult = withContext(ioDispatcher) {
+                        val imported = repository.importAppBackupMerge(
                             payload = payload,
                             fallbackChecklistName = fallbackChecklistName,
                         )
-                        val addedTagPoolMap = LinkedHashMap<Long, List<TagDefinition>>()
-                        val addedDisplayConfigMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
-                        for (imported in dbResult.importedChecklists) {
-                            if (imported.entry.checklistTags.isNotEmpty()) {
-                                addedTagPoolMap[imported.checklistId] = imported.entry.checklistTags.map { spec ->
-                                    TagDefinition(
-                                        name = spec.name,
-                                        iconKey = spec.iconKey,
-                                        scope = TagScope.CHECKLIST,
-                                    )
-                                }
-                            }
-                            val cleanDisplay = imported.entry.displayConfig.normalized()
-                            if (!cleanDisplay.isDefault) {
-                                addedDisplayConfigMap[imported.checklistId] = cleanDisplay
-                            }
-                        }
+                        val (addedTagPoolMap, addedDisplayConfigMap) =
+                            buildChecklistBackupMaps(imported.importedChecklists)
                         preferences.applyMergedBackupPreferencesAtomically(
                             backupPrefs = if (applyPreferences) payload.preferences else null,
                             globalTagsToEnsure = globalTagDefs,
                             addedChecklistTagPools = addedTagPoolMap,
                             addedChecklistDisplayConfigs = addedDisplayConfigMap,
                         )
+                        imported
+                    }
+
+                    withContext(mainDispatcher) {
                         if (applyPreferences) {
-                            payload.preferences?.let { backupPrefs ->
-                                val nextTheme = ThemeConfig(
-                                    isDarkMode = backupPrefs.isDarkMode,
-                                    useDynamicColor = backupPrefs.useDynamicColor,
-                                    customPrimaryArgb = backupPrefs.customPrimaryArgb,
-                                    customTertiaryArgb = backupPrefs.customTertiaryArgb,
-                                )
-                                onThemeRestored(nextTheme)
-                                widgetPort.onThemeChanged(nextTheme)
-                            }
+                            restoreBackupThemeIfPresent(payload.preferences)
                         }
-                        widgetPort.notifyDataChanged()
                         val firstImportedId = dbResult.importedChecklists.firstOrNull()?.checklistId
                         if (firstImportedId != null) {
                             onSelectAndScrollChecklist(firstImportedId)
                         }
-
-                        AppBackupImportOutcome(
-                            checklistCount = dbResult.importedChecklists.size,
-                            activeItemCount = dbResult.activeItemCount,
-                            archivedItemCount = dbResult.archivedItemCount,
-                            reminderCount = dbResult.reminderCount,
-                            globalTagCount = globalTagDefs.size,
-                            isOverwrite = false,
-                        )
                     }
+                    widgetPort.notifyDataChanged()
+
+                    AppBackupImportOutcome(
+                        checklistCount = dbResult.importedChecklists.size,
+                        activeItemCount = dbResult.activeItemCount,
+                        archivedItemCount = dbResult.archivedItemCount,
+                        reminderCount = dbResult.reminderCount,
+                        globalTagCount = globalTagDefs.size,
+                        isOverwrite = false,
+                    )
                 }
-            }
-            if (result.exceptionOrNull() is CancellationException) {
-                throw result.exceptionOrNull()!!
             }
             onCompleted(result)
         }
+    }
+
+    private fun buildChecklistBackupMaps(
+        importedChecklists: List<AppBackupDbChecklistResult>,
+    ): Pair<Map<Long, List<TagDefinition>>, Map<Long, ChecklistDisplayConfig>> {
+        val tagPools = LinkedHashMap<Long, List<TagDefinition>>()
+        val displayConfigs = LinkedHashMap<Long, ChecklistDisplayConfig>()
+        for (imported in importedChecklists) {
+            if (imported.entry.checklistTags.isNotEmpty()) {
+                tagPools[imported.checklistId] = imported.entry.checklistTags.map { spec ->
+                    TagDefinition(
+                        name = spec.name,
+                        iconKey = spec.iconKey,
+                        scope = TagScope.CHECKLIST,
+                    )
+                }
+            }
+            val cleanDisplay = imported.entry.displayConfig.normalized()
+            if (!cleanDisplay.isDefault) {
+                displayConfigs[imported.checklistId] = cleanDisplay
+            }
+        }
+        return tagPools to displayConfigs
+    }
+
+    private fun restoreBackupThemeIfPresent(backupPrefs: AppBackupPreferences?) {
+        val prefs = backupPrefs ?: return
+        val nextTheme = ThemeConfig(
+            isDarkMode = prefs.isDarkMode,
+            useDynamicColor = prefs.useDynamicColor,
+            customPrimaryArgb = prefs.customPrimaryArgb,
+            customTertiaryArgb = prefs.customTertiaryArgb,
+        )
+        onThemeRestored(nextTheme)
+        widgetPort.onThemeChanged(nextTheme)
     }
 }

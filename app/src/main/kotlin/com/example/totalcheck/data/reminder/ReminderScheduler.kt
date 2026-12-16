@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import com.example.totalcheck.MainActivity
+import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.local.ReminderEntity
 import java.time.Instant
 import java.time.LocalDate
@@ -96,7 +97,8 @@ class ReminderScheduleEngine(
         onlyIfUnchecked: Boolean,
         delayMinutes: Int = 15,
     ) {
-        val triggerAtMillis = clock() + delayMinutes * 60_000L
+        val safeDelayMinutes = delayMinutes.coerceAtLeast(1)
+        val triggerAtMillis = clock() + safeDelayMinutes * 60_000L
         val stableKey = ReminderScheduler.resolveSnoozeStableKey(
             reminderId = reminderId,
             checklistId = checklistId,
@@ -226,7 +228,7 @@ internal class AndroidAlarmGateway(
         }
         val pi = PendingIntent.getBroadcast(
             appContext,
-            ReminderScheduler.encodeRequestCode(ReminderScheduler.REQ_KIND_SNOOZE, stableKey),
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.REMINDER_SNOOZE, stableKey),
             snoozeIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -246,7 +248,7 @@ internal class AndroidAlarmGateway(
         }
         return PendingIntent.getBroadcast(
             appContext,
-            ReminderScheduler.encodeRequestCode(ReminderScheduler.REQ_KIND_FIRE, reminderId),
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.REMINDER_FIRE, reminderId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -265,7 +267,7 @@ internal class AndroidAlarmGateway(
         }
         return PendingIntent.getBroadcast(
             appContext,
-            ReminderScheduler.encodeRequestCode(ReminderScheduler.REQ_KIND_SNOOZE, target.stableKey),
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.REMINDER_SNOOZE, target.stableKey),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -281,7 +283,7 @@ internal class AndroidAlarmGateway(
             }
             data = Uri.parse("totalcheck://alarm/open/$checklistId")
         }
-        val reqCode = ReminderScheduler.encodeRequestCode(ReminderScheduler.REQ_KIND_SHOW_ALARM, checklistId)
+        val reqCode = PendingIntentRequestCodes.encode(PendingIntentRequestCodes.REMINDER_SHOW_ALARM, checklistId)
         return PendingIntent.getActivity(
             appContext,
             reqCode,
@@ -293,13 +295,7 @@ internal class AndroidAlarmGateway(
 
 object ReminderScheduler {
 
-    internal const val REQ_KIND_FIRE = 0x10
-    internal const val REQ_KIND_SHOW_ALARM = 0x11
-    internal const val REQ_KIND_SNOOZE = 0x12
     private const val MILLIS_PER_DAY = 86_400_000L
-
-    internal fun encodeRequestCode(kind: Int, id: Long): Int =
-        ((kind and 0xFF) shl 24) or (id.toInt() and 0x00FFFFFF)
 
     internal fun resolveSnoozeStableKey(
         reminderId: Long,

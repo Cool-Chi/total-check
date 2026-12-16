@@ -3,14 +3,13 @@ package com.example.totalcheck.data.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.PowerManager
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.repository.ChecklistRepository
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 class ReminderBroadcastReceiver : BroadcastReceiver() {
 
@@ -23,30 +22,17 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
         val onlyIfUnchecked = intent.getBooleanExtra(EXTRA_ONLY_IF_UNCHECKED, true)
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
 
-        val pendingResult = goAsync()
-        val wakeLock = runCatching {
-            val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            powerManager?.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                WAKE_LOCK_TAG
-            )?.apply {
-                setReferenceCounted(false)
-                acquire(WAKE_LOCK_TIMEOUT_MS)
-            }
-        }.getOrNull()
+        withBroadcastWakeLock(context = appContext, scope = receiverScope) {
+            val db = AppDatabase.getInstance(appContext)
+            val reminderDao = db.reminderDao()
+            val checklistDao = db.checklistDao()
+            val repository = ChecklistRepository(appContext, checklistDao, reminderDao)
 
-        receiverScope.launch {
-            try {
-                val db = AppDatabase.getInstance(appContext)
-                val reminderDao = db.reminderDao()
-                val checklistDao = db.checklistDao()
-                val repository = ChecklistRepository(appContext, checklistDao, reminderDao)
-
-                when (action) {
-                    ACTION_FIRE_REMINDER -> {
-                        if (reminderId <= 0L) return@launch
-                        val reminder = reminderDao.getReminderById(reminderId) ?: return@launch
-                        if (!reminder.isEnabled) return@launch
+            when (action) {
+                ACTION_FIRE_REMINDER -> {
+                    if (reminderId <= 0L) return@withBroadcastWakeLock
+                    val reminder = reminderDao.getReminderById(reminderId) ?: return@withBroadcastWakeLock
+                    if (!reminder.isEnabled) return@withBroadcastWakeLock
 
                         val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
                         if (maskedDays == 0) {
@@ -102,7 +88,7 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                         } else {
                             null
                         }
-                        val targetReminder = candidateReminder ?: return@launch
+                        val targetReminder = candidateReminder ?: return@withBroadcastWakeLock
 
                         NotificationHelper.evaluateAndNotifyIfNeeded(
                             context = appContext,
@@ -145,7 +131,6 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                         )
                         if (checklistId > 0L) {
                             repository.checkAllChecklistItems(checklistId)
-                            repository.syncWidgetsNow()
                         }
                     }
 
@@ -159,18 +144,9 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                         )
                         if (itemId != null && itemId > 0L) {
                             repository.setItemChecked(itemId = itemId, isChecked = true)
-                            repository.syncWidgetsNow()
                         }
                     }
                 }
-            } finally {
-                runCatching {
-                    if (wakeLock?.isHeld == true) {
-                        wakeLock.release()
-                    }
-                }
-                pendingResult.finish()
-            }
         }
     }
 
@@ -189,9 +165,7 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
         const val EXTRA_SNOOZE_MINUTES = "extra_snooze_minutes"
 
-        private const val WAKE_LOCK_TAG = "totalcheck:reminder_wake"
-        private const val WAKE_LOCK_TIMEOUT_MS = 10_000L
-
-        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val receiverExceptionHandler = CoroutineExceptionHandler { _, _ -> }
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + receiverExceptionHandler)
     }
 }

@@ -1,6 +1,7 @@
 package com.example.totalcheck.data.repository
 
 import android.content.Context
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistDao
@@ -162,7 +163,7 @@ class ChecklistRepository(
                     occurredAt = now,
                 )
             }
-            runCatching { itemStatusLogDao.insertLogs(logs) }
+            runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
             ids
         }
         if (insertedIds.isNotEmpty()) {
@@ -250,7 +251,7 @@ class ChecklistRepository(
             normalizedReminders.filter { it.isEnabled && (it.itemId == null || it.itemId !in archivedItemIds) }
         }
         for (reminder in remindersToSchedule) {
-            runCatching { reminderPort.scheduleReminder(reminder) }
+            runSuspendCatching { reminderPort.scheduleReminder(reminder) }
         }
         widgetSyncPort.notifyDataChanged()
     }
@@ -395,7 +396,7 @@ class ChecklistRepository(
             }
             if (updatedEntities.isNotEmpty()) {
                 dao.updateItems(updatedEntities)
-                runCatching { itemStatusLogDao.insertLogs(logs) }
+                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
             }
             prevMap
         }
@@ -442,7 +443,7 @@ class ChecklistRepository(
             }
             if (updatedEntities.isNotEmpty()) {
                 dao.updateItems(updatedEntities)
-                runCatching { itemStatusLogDao.insertLogs(logs) }
+                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
             }
             updatedEntities.size
         }
@@ -477,7 +478,7 @@ class ChecklistRepository(
             }
             if (updatedEntities.isNotEmpty()) {
                 dao.updateItems(updatedEntities)
-                runCatching { itemStatusLogDao.insertLogs(logs) }
+                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
                 true
             } else {
                 false
@@ -488,6 +489,11 @@ class ChecklistRepository(
         }
     }
 
+    /**
+     * Restores a recently deleted item snapshot (Undo flow).
+     * Intentionally omits appending a new [ItemStatusLogEntity] entry so Undo recovery
+     * does not fabricate duplicate creation/status history events.
+     */
     suspend fun restoreItem(item: CheckItemEntity) {
         val now = clock()
         dao.insertItem(item.copy(updatedAt = now))
@@ -549,7 +555,7 @@ class ChecklistRepository(
         }
         reminderPort.cancelAlarmsAndNotifications(toCancel)
         toSchedule.forEach { refreshed ->
-            runCatching { reminderPort.scheduleReminder(refreshed) }
+            runSuspendCatching { reminderPort.scheduleReminder(refreshed) }
         }
         widgetSyncPort.notifyDataChanged()
     }
@@ -660,8 +666,28 @@ class ChecklistRepository(
     }
 
     suspend fun toggleItemChecked(itemId: Long) {
-        val existing = dao.getItemById(itemId) ?: return
-        setItemChecked(itemId = itemId, isChecked = !existing.isChecked)
+        val now = clock()
+        val didToggle = transactionRunner.runInTransaction {
+            val existing = dao.getItemById(itemId) ?: return@runInTransaction false
+            val nextChecked = !existing.isChecked
+            dao.updateItemChecked(itemId = itemId, isChecked = nextChecked, updatedAt = now)
+            recordStatusLog(
+                itemId = itemId,
+                checklistId = existing.checklistId,
+                actionType = if (nextChecked) {
+                    ItemStatusLogEntity.ActionType.CHECKED
+                } else {
+                    ItemStatusLogEntity.ActionType.UNCHECKED
+                },
+                previousValue = existing.isChecked.toString(),
+                newValue = nextChecked.toString(),
+                occurredAt = now,
+            )
+            true
+        }
+        if (didToggle) {
+            widgetSyncPort.notifyDataChanged()
+        }
     }
 
     suspend fun resetChecklistItems(checklistId: Long): List<Long> {
@@ -680,7 +706,7 @@ class ChecklistRepository(
                         occurredAt = now,
                     )
                 }
-                runCatching { itemStatusLogDao.insertLogs(logs) }
+                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
             }
             snapshot
         }
@@ -706,7 +732,7 @@ class ChecklistRepository(
                         occurredAt = now,
                     )
                 }
-                runCatching { itemStatusLogDao.insertLogs(logs) }
+                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
             }
         }
         widgetSyncPort.notifyDataChanged()
@@ -730,6 +756,11 @@ class ChecklistRepository(
         }
     }
 
+    /**
+     * Restores previously checked item states after an Undo-reset action.
+     * Intentionally omits appending [ItemStatusLogEntity] rows so rolling back a reset
+     * does not pollute check history with synthetic check events.
+     */
     suspend fun restoreCheckedStates(itemIds: List<Long>) {
         if (itemIds.isEmpty()) return
         dao.restoreCheckedStates(itemIds = itemIds, updatedAt = clock())
@@ -852,16 +883,6 @@ class ChecklistRepository(
     suspend fun undoReminderLongPress(result: ReminderLongPressResult) =
         reminderRepository.undoReminderLongPress(result)
 
-    suspend fun scheduleQuickReminderIn15Min(
-        checklistId: Long,
-        itemId: Long?,
-    ): QuickReminderResult = reminderRepository.scheduleQuickReminderIn15Min(checklistId, itemId)
-
-    suspend fun undoQuickReminder(
-        savedReminderId: Long,
-        previousReminder: ReminderEntity?,
-    ) = reminderRepository.undoQuickReminder(savedReminderId, previousReminder)
-
     suspend fun deleteReminder(reminderId: Long) = reminderRepository.deleteReminder(reminderId)
 
     private suspend fun recordStatusLog(
@@ -873,7 +894,7 @@ class ChecklistRepository(
         occurredAt: Long = clock(),
     ) {
         if (itemId <= 0L || checklistId <= 0L) return
-        runCatching {
+        runSuspendCatching {
             itemStatusLogDao.insertLog(
                 ItemStatusLogEntity(
                     itemId = itemId,

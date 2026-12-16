@@ -17,19 +17,6 @@ import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
  */
 object DirectWidgetRenderer {
 
-    internal const val REQ_KIND_LIST_TEMPLATE = 0x01
-    internal const val REQ_KIND_TOGGLE_FILTER = 0x02
-    internal const val REQ_KIND_RESET_STAGE = 0x03
-    internal const val REQ_KIND_PREV_CHECKLIST = 0x04
-    internal const val REQ_KIND_NEXT_CHECKLIST = 0x05
-    internal const val REQ_KIND_FORCE_RESET = 0x06
-    internal const val REQ_KIND_SHOW_ALL = 0x07
-    internal const val REQ_KIND_OPEN_APP = 0x08
-    internal const val REQ_KIND_OPEN_APP_ADD = 0x09
-
-    internal fun encodeRequestCode(kind: Int, appWidgetId: Int): Int =
-        ((kind and 0xFF) shl 24) or (appWidgetId and 0x00FFFFFF)
-
     internal fun applyColorStateListCompat(
         rv: RemoteViews,
         viewId: Int,
@@ -43,11 +30,6 @@ object DirectWidgetRenderer {
                 tintColorInt?.let { ColorStateList.valueOf(it) },
             )
         }
-    }
-
-    fun renderAll(context: Context) {
-        val snapshot = WidgetSyncManager.snapshotFlow.value ?: return
-        renderAll(context, snapshot, isContentFlip = false, isFilterFlip = false)
     }
 
     fun renderAll(

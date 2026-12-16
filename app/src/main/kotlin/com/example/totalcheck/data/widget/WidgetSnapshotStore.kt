@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
@@ -271,7 +272,7 @@ internal object WidgetSnapshotStore {
         cachedAppContext = appContext
         _snapshotFlow.value?.let { return it }
         // Seed initial data outside the pipeline so any notifyDataChanged cannot re-enter.
-        runCatching {
+        runSuspendCatching {
             val db = AppDatabase.getInstance(appContext)
             val dao = db.checklistDao()
             if (dao.getChecklistCount() == 0) {
@@ -355,7 +356,7 @@ internal object WidgetSnapshotStore {
         pipeline.enqueueRefresh {
             val activeIdsResult = runCatching { getAllActiveWidgetIds(appContext) }
             val activeWidgetIds = activeIdsResult.getOrNull() ?: return@enqueueRefresh null
-            runCatching {
+            runSuspendCatching {
                 UserPreferencesRepository(appContext)
                     .pruneOrphanWidgetPreferences(activeWidgetIds.toSet())
             }
@@ -379,7 +380,7 @@ internal object WidgetSnapshotStore {
         cachedAppContext = appContext
         clearInMemoryWidgetStates(appWidgetIds)
         scope.launch {
-            runCatching {
+            runSuspendCatching {
                 UserPreferencesRepository(appContext).clearWidgetPreferences(appWidgetIds)
             }
         }
@@ -390,7 +391,7 @@ internal object WidgetSnapshotStore {
         val appContext = context.applicationContext
         cachedAppContext = appContext
         clearInMemoryWidgetStates(appWidgetIds)
-        runCatching {
+        runSuspendCatching {
             UserPreferencesRepository(appContext).clearWidgetPreferences(appWidgetIds)
         }
     }

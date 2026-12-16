@@ -1,5 +1,6 @@
 package com.example.totalcheck.data.repository
 
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistDao
 import com.example.totalcheck.data.local.ChecklistEntity
@@ -104,7 +105,7 @@ class ChecklistBackupRepository(
                     )
                 )
             }
-            runCatching { itemStatusLogDao.insertLogs(logs) }
+            runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
         }
 
         var restoredReminderCount = 0
@@ -180,6 +181,45 @@ class ChecklistBackupRepository(
         )
     }
 
+    private suspend fun importBackupEntriesInTx(
+        entries: List<AppBackupChecklistEntry>,
+        fallbackChecklistName: String,
+        now: Long,
+        zone: ZoneId,
+        remindersToScheduleOut: MutableList<ReminderEntity>,
+    ): AppBackupDbImportResult {
+        val results = ArrayList<AppBackupDbChecklistResult>(entries.size)
+        var totalActive = 0
+        var totalArchived = 0
+        var totalReminders = 0
+
+        for (entry in entries) {
+            val outcome = insertFullChecklistInTx(
+                payload = entry.toFullChecklistTransferPayload(),
+                fallbackChecklistName = fallbackChecklistName,
+                now = now,
+                zone = zone,
+                remindersToScheduleOut = remindersToScheduleOut,
+            )
+            results.add(AppBackupDbChecklistResult(checklistId = outcome.checklistId, entry = entry))
+            totalActive += outcome.activeItemCount
+            totalArchived += outcome.archivedItemCount
+            totalReminders += outcome.reminderCount
+        }
+        return AppBackupDbImportResult(
+            importedChecklists = results,
+            activeItemCount = totalActive,
+            archivedItemCount = totalArchived,
+            reminderCount = totalReminders,
+        )
+    }
+
+    private suspend fun scheduleImportedReminders(reminders: List<ReminderEntity>) {
+        for (saved in reminders) {
+            runSuspendCatching { reminderPort.scheduleReminder(saved) }
+        }
+    }
+
     suspend fun importFullChecklist(
         payload: FullChecklistTransferPayload,
         fallbackChecklistName: String,
@@ -196,9 +236,7 @@ class ChecklistBackupRepository(
                 remindersToScheduleOut = remindersToSchedule,
             )
         }
-        for (saved in remindersToSchedule) {
-            runCatching { reminderPort.scheduleReminder(saved) }
-        }
+        scheduleImportedReminders(remindersToSchedule)
         widgetSyncPort.notifyDataChanged()
         return outcome
     }
@@ -211,34 +249,15 @@ class ChecklistBackupRepository(
         val zone = zoneProvider()
         val remindersToSchedule = ArrayList<ReminderEntity>()
         val result = transactionRunner.runInTransaction {
-            val results = ArrayList<AppBackupDbChecklistResult>(payload.checklists.size)
-            var totalActive = 0
-            var totalArchived = 0
-            var totalReminders = 0
-
-            for (entry in payload.checklists) {
-                val outcome = insertFullChecklistInTx(
-                    payload = entry.toFullChecklistTransferPayload(),
-                    fallbackChecklistName = fallbackChecklistName,
-                    now = now,
-                    zone = zone,
-                    remindersToScheduleOut = remindersToSchedule,
-                )
-                results.add(AppBackupDbChecklistResult(checklistId = outcome.checklistId, entry = entry))
-                totalActive += outcome.activeItemCount
-                totalArchived += outcome.archivedItemCount
-                totalReminders += outcome.reminderCount
-            }
-            AppBackupDbImportResult(
-                importedChecklists = results,
-                activeItemCount = totalActive,
-                archivedItemCount = totalArchived,
-                reminderCount = totalReminders,
+            importBackupEntriesInTx(
+                entries = payload.checklists,
+                fallbackChecklistName = fallbackChecklistName,
+                now = now,
+                zone = zone,
+                remindersToScheduleOut = remindersToSchedule,
             )
         }
-        for (saved in remindersToSchedule) {
-            runCatching { reminderPort.scheduleReminder(saved) }
-        }
+        scheduleImportedReminders(remindersToSchedule)
         widgetSyncPort.notifyDataChanged()
         return result
     }
@@ -256,41 +275,23 @@ class ChecklistBackupRepository(
             itemStatusLogDao.deleteAllLogs()
             dao.deleteAllChecklists()
 
-            val results = ArrayList<AppBackupDbChecklistResult>(payload.checklists.size)
-            var totalActive = 0
-            var totalArchived = 0
-            var totalReminders = 0
-
-            for (entry in payload.checklists) {
-                val outcome = insertFullChecklistInTx(
-                    payload = entry.toFullChecklistTransferPayload(),
-                    fallbackChecklistName = fallbackChecklistName,
-                    now = now,
-                    zone = zone,
-                    remindersToScheduleOut = remindersToSchedule,
-                )
-                results.add(AppBackupDbChecklistResult(checklistId = outcome.checklistId, entry = entry))
-                totalActive += outcome.activeItemCount
-                totalArchived += outcome.archivedItemCount
-                totalReminders += outcome.reminderCount
-            }
+            val importResult = importBackupEntriesInTx(
+                entries = payload.checklists,
+                fallbackChecklistName = fallbackChecklistName,
+                now = now,
+                zone = zone,
+                remindersToScheduleOut = remindersToSchedule,
+            )
 
             if (dao.getChecklistCount() == 0) {
                 seedIfEmptyInTx()
             }
 
-            oldReminders to AppBackupDbImportResult(
-                importedChecklists = results,
-                activeItemCount = totalActive,
-                archivedItemCount = totalArchived,
-                reminderCount = totalReminders,
-            )
+            oldReminders to importResult
         }
 
         reminderPort.cancelAlarmsAndNotifications(existingReminders)
-        for (saved in remindersToSchedule) {
-            runCatching { reminderPort.scheduleReminder(saved) }
-        }
+        scheduleImportedReminders(remindersToSchedule)
         widgetSyncPort.notifyDataChanged()
         return result
     }

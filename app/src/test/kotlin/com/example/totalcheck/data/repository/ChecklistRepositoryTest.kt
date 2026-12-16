@@ -1,5 +1,6 @@
 package com.example.totalcheck.data.repository
 
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistDao
 import com.example.totalcheck.data.local.ChecklistEntity
@@ -19,6 +20,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -805,5 +807,46 @@ class ChecklistRepositoryTest {
         assertTrue(oldRem.id in h.ports.cancelledIds)
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("cancel:${oldRem.id}"))
         assertEquals(listOf("Seed List"), h.repo.getAllChecklists().map { it.name })
+    }
+
+    @Test
+    fun runSuspendCatching_rethrowsCancellationAndWrapsRegularFailures() = runBlocking {
+        val ok = runSuspendCatching { 42 }
+        assertTrue(ok.isSuccess)
+        assertEquals(42, ok.getOrNull())
+
+        val failed = runSuspendCatching<Int> { throw IllegalStateException("boom") }
+        assertTrue(failed.isFailure)
+        assertEquals("boom", failed.exceptionOrNull()?.message)
+
+        var cancellationRethrown = false
+        try {
+            runSuspendCatching<Unit> { throw CancellationException("cancelled") }
+        } catch (e: CancellationException) {
+            cancellationRethrown = (e.message == "cancelled")
+        }
+        assertTrue("CancellationException must be rethrown", cancellationRethrown)
+    }
+
+    @Test
+    fun toggleItemChecked_flipsStateAndLogsAtomicallyInsideSingleTransaction() = runBlocking {
+        val h = createHarness()
+        val listId = h.repo.addChecklist("Atomic")
+        val itemId = h.repo.addItem(listId, "Ticket")
+        h.events.clear()
+        h.logDao.logs.clear()
+
+        h.repo.toggleItemChecked(itemId)
+        assertTrue(h.dao.getItemById(itemId)!!.isChecked)
+        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify"), h.events)
+        assertEquals(1, h.logDao.logs.size)
+        assertEquals(ItemStatusLogEntity.ActionType.CHECKED, h.logDao.logs[0].actionType)
+
+        h.events.clear()
+        h.repo.toggleItemChecked(itemId)
+        assertFalse(h.dao.getItemById(itemId)!!.isChecked)
+        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify"), h.events)
+        assertEquals(2, h.logDao.logs.size)
+        assertEquals(ItemStatusLogEntity.ActionType.UNCHECKED, h.logDao.logs[1].actionType)
     }
 }

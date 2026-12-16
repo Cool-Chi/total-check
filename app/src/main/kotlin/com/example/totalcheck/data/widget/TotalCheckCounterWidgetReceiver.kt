@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.os.Bundle
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +72,7 @@ class TotalCheckCounterWidgetReceiver : AppWidgetProvider() {
     }
 
     companion object {
-        private val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val coldExceptionHandler = CoroutineExceptionHandler { _, _ -> }
+        private val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + coldExceptionHandler)
     }
 }

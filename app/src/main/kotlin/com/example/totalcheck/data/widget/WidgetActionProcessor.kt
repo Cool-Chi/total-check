@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.os.SystemClock
 import androidx.room.withTransaction
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
@@ -190,7 +191,7 @@ internal object WidgetActionProcessor {
         WidgetSnapshotStore.cachedAppContext = appContext
         WidgetSnapshotStore.scope.launch {
             try {
-                runCatching { work(appContext) }
+                runSuspendCatching { work(appContext) }
             } finally {
                 pendingResult.finish()
             }
