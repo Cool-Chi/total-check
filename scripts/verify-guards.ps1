@@ -11,7 +11,7 @@
       Guard 5: Room 無損遷移守門（禁見 fallbackToDestructiveMigration）
       Guard 6: Package 分層隔離守門（嚴格 0 豁免：data/ 禁見 ui.* / androidx.compose.*，data/parser/ 禁見 android.*）
       Guard 7: 治理文檔防殘留守門（8 份核心文檔不得出現 cell-studio / CellStudio）
-      Guard 8: 版本號與 CHANGELOG 一致性守門（app/build.gradle.kts、PROJECT_STATE.md、CHANGELOG.md 三方對齊）
+      Guard 8: 版本號與 CHANGELOG 一致性守門（app/build.gradle.kts、PROJECT_STATE.md、CHANGELOG.md [vX.Y.Z]、AGENTS.md 與 6 份 docs/*.md 標頭對齊）
 #>
 [CmdletBinding()]
 param()
@@ -301,8 +301,29 @@ try {
         } else {
             $changelogText = Get-Content -Path $changelogPath -Raw -Encoding UTF8
             $escapedVer = [regex]::Escape($gradleVersionName)
-            if ($changelogText -notmatch "(?m)^##\s+\[$escapedVer\](\s|$)") {
-                $versionErrors.Add("CHANGELOG.md 缺少對應區段 ## [$gradleVersionName]")
+            if ($changelogText -notmatch "(?m)^##\s+\[v$escapedVer\](\s|$)") {
+                $versionErrors.Add("CHANGELOG.md 缺少對應區段 ## [v$gradleVersionName]")
+            }
+        }
+
+        $headerVersionDocs = @(
+            "AGENTS.md",
+            "docs/ARCHITECTURE.md",
+            "docs/COMPONENTS.md",
+            "docs/DATA_CONTRACTS.md",
+            "docs/DECISIONS.md",
+            "docs/DESIGN_SYSTEM.md",
+            "docs/PLAYBOOKS.md"
+        )
+        foreach ($relDoc in $headerVersionDocs) {
+            $docPath = Join-Path $repoRoot $relDoc
+            if (-not (Test-Path $docPath)) {
+                $versionErrors.Add("找不到 $relDoc")
+            } else {
+                $docHeader = (Get-Content -Path $docPath -TotalCount 20 -Encoding UTF8) -join "`n"
+                if ($docHeader -notmatch "基準版本[^\r\n]*v$escapedVer\b") {
+                    $versionErrors.Add("$relDoc 頂部基準版本與 versionName=$gradleVersionName 不一致")
+                }
             }
         }
     }
@@ -311,7 +332,7 @@ try {
         Write-GuardResult "FAIL" "Guard 8 (Version & CHANGELOG Parity)" ($versionErrors -join "; ")
         $hasFail = $true
     } else {
-        Write-GuardResult "PASS" "Guard 8 (Version & CHANGELOG Parity)" "app/build.gradle.kts、PROJECT_STATE.md 與 CHANGELOG.md 版本一致 (v$gradleVersionName)"
+        Write-GuardResult "PASS" "Guard 8 (Version & CHANGELOG Parity)" "Gradle、PROJECT_STATE、CHANGELOG [v$gradleVersionName]、AGENTS 與 6 份 docs 標頭版本一致 (v$gradleVersionName)"
     }
 
     Write-Host ""
