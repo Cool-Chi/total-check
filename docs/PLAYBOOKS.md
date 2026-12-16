@@ -63,12 +63,12 @@
 
 ---
 
-## SOP 4：AI Studio 雙遠端中繼協作 SOP（Opt-in Only）
+## SOP 4：AI Studio 雙遠端中繼協作 SOP
 
-> 僅在使用者明確啟動 AI Studio 跨平台委派時使用；日常本地開發不自動觸發。全面採用全域 `aistudio-plan-relay` Skill（`C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\SKILL.md`）搭配根目錄 `.aistudio-relay.json` 執行，`aistudio` 遠端僅供唯讀拉取，**嚴禁 `git push` 至 `aistudio` 或直接 `git merge`**。
+> 程式碼實作任務預設透過全域 `aistudio-plan-relay` Skill（`C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\SKILL.md`）搭配根目錄 `.aistudio-relay.json` 派發至 AI Studio，`aistudio` 遠端僅供唯讀拉取，**嚴禁 `git push` 至 `aistudio` 或直接 `git merge`**。
 
 - [ ] **前置準備 — 檢查配置與建立系統暫存目錄**：
-  - 確認根目錄 `.aistudio-relay.json`（已納入 `.gitignore` 之本機未追蹤設定檔）已填妥 TotalCheck 專屬 `appUrl` 與 `syncWhitelist`。
+  - 確認根目錄 `.aistudio-relay.json`（已納入 `.gitignore` 之本機未追蹤設定檔）已填妥 TotalCheck 專屬 `appUrl`、`syncWhitelist`（`app/src/`、`docs/`）與 `excludePaths`（本機專屬檔雙重鎖，對齊 `AGENTS.md` §5.3）。
   - 所有 Prompt 與回覆暫存檔統一放置於 `$env:TEMP\totalcheck-relay\`（不汙染專案工作區）。
 - [ ] **Stage 0 — Edge CDP 9222 連線與開啟新對話**：
   - 橋接腳本會透過跨行程鎖自動啟動 Edge（`--remote-debugging-port=9222 --user-data-dir="C:\edge-aistudio"`）並定位 `appUrl` 分頁；介面改版時可先執行 `--health-check`。
@@ -83,7 +83,7 @@
     python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --mode plan --no-sync --prompt-file $env:TEMP\totalcheck-relay\prompt.md --output-file $env:TEMP\totalcheck-relay\reply.md
     ```
   - 若遇到空殼回覆（僅短字元殼層但實際已掛載 QA 面板），以唯讀 CDP 重載該分頁並讀取 `ms-ask-question-curtain` / `.markdown-layout`（切勿點擊 Close 或 Proceed）。
-  - **QA 分流原則**：明確的技術實作邊界由本機 Agent 直接答覆續跑；僅涉及產品行為、UX 或架構取捨歧義時，才以 `<= 150` 字精簡摘要並透過 `/grill-me`（`ask_question`）請使用者拍板。
+  - **自主審核與 QA 分流原則（對齊 `AGENTS.md` §5.2）**：`<Plan Mode>` 產出之計畫書由本機 Agent 直接審核，若無重大缺失且符合規格與紅線即直接放行進入 `<Max Mode>`；明確的技術實作邊界由本機 Agent 直接答覆續跑，僅涉及規格未定案之重大 UI／互動取捨或產品偏好歧義時，才以 `<= 150` 字精簡摘要透過 `/grill-me`（`ask_question`）請使用者拍板；每次向使用者回報 AI Studio 狀態時必附執行時間（`Ran for ...` / `Worked for ...`）。
 - [ ] **Stage 3 — Max Mode 實作與自動 GitHub Sync**：
   - 計畫確認無誤後，切換至 **Max Mode**（預設 `4 Neon`，若觸達每日配額則切換備援模型如 `4 Hydrogen` 續跑）送出核准指令檔（嚴禁直接點擊 Plan 卡片 `Proceed`）：
     ```powershell
@@ -91,7 +91,7 @@
     ```
   - 若回傳 Exit Code `10`（長任務逾時、Diff 尚在計算或配額中斷導致未自動存檔），先確認 AI Studio applet 已存檔並關閉殘留遮罩，再補跑 `--sync-only --no-wait-push` 確認 `currently in sync`。
 - [ ] **Stage 4 — `aistudio/main` 差異白名單唯讀拉取與本地總驗證**：
-  - 先執行 `git fetch aistudio` 並以 `git diff --name-status <前次基線>..aistudio/main` 逐檔核對本輪實際異動，**僅拉取本次白名單異動檔案**（嚴禁覆蓋未異動的本機專屬修補、`app/build.gradle.kts`、`app/compose_stability.conf`、`scripts/verify-guards.ps1`、`keystore.properties` 或帶入任何 Web 污染檔）。
+  - 先執行 `git fetch aistudio` 並以 `git diff --name-status <前次基線>..aistudio/main` 逐檔核對本輪實際異動，**僅拉取本次白名單異動檔案**（嚴禁覆蓋未異動的本機專屬檔：`AGENTS.md`、`PROJECT_STATE.md`、`CHANGELOG.md`、`app/build.gradle.kts`、`app/compose_stability.conf`、`scripts/verify-guards.ps1`、`keystore.properties`、`.github/` 或帶入任何 Web 污染檔；收尾 Phase 改由本機依 AI Studio 回覆末段數據包統一更新 `PROJECT_STATE.md`）。
   - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`）與原子提交。
 
 ---
