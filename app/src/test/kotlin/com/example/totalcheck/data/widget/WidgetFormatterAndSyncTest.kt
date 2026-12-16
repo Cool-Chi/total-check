@@ -5,9 +5,9 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.SoundSettings
-import com.example.totalcheck.ui.main.SoundEffectCatalog
-import com.example.totalcheck.ui.main.SoundEffectGroup
-import com.example.totalcheck.ui.main.SoundEffectId
+import com.example.totalcheck.ui.main.tactile.SoundEffectCatalog
+import com.example.totalcheck.ui.main.tactile.SoundEffectGroup
+import com.example.totalcheck.ui.main.tactile.SoundEffectId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
