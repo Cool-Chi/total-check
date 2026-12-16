@@ -177,4 +177,129 @@ class ThemeColorMathTest {
         assertEquals(8, ThemeColorMath.TERTIARY_PRESETS.size)
         assertEquals(ThemeColorMath.DEFAULT_TERTIARY_DARK_ARGB, ThemeColorMath.TERTIARY_PRESETS.first())
     }
+
+    @Test
+    fun hexFormattingAndParsing_handlesExtremesMixedCaseAndRejectsMalformedVariants() {
+        assertEquals("#000000", ThemeColorMath.formatHex(0x00000000))
+        assertEquals("000000", ThemeColorMath.formatHexDigitsOnly(0xFF000000.toInt()))
+        assertEquals("#FFFFFF", ThemeColorMath.formatHex(0xFFFFFFFF.toInt()))
+        assertEquals("00000F", ThemeColorMath.formatHexDigitsOnly(0x0000000F))
+
+        assertEquals(0xFF000000.toInt(), ThemeColorMath.parseHexOrNull("#000000"))
+        assertEquals(0xFFFFFFFF.toInt(), ThemeColorMath.parseHexOrNull("ffffff"))
+        assertEquals(0xFFA1B2C3.toInt(), ThemeColorMath.parseHexOrNull("# a1B2c3 "))
+
+        assertNull(ThemeColorMath.parseHexOrNull("##38BDF8"))
+        assertNull(ThemeColorMath.parseHexOrNull("38BDF"))
+        assertNull(ThemeColorMath.parseHexOrNull("38BDF89"))
+        assertNull(ThemeColorMath.parseHexOrNull("#38BD_8"))
+        assertNull(ThemeColorMath.parseHexOrNull("0x38BDF8"))
+    }
+
+    @Test
+    fun hsvConversion_coversAllSixHueSectorsAndClampsOutOfRangeChannels() {
+        // Explicit 6 hue sectors: 0° Red, 60° Yellow, 120° Green, 180° Cyan, 240° Blue, 300° Magenta
+        assertEquals(0xFFFF0000.toInt(), ThemeColorMath.hsvToArgb(0f, 1f, 1f))
+        assertEquals(0xFFFFFF00.toInt(), ThemeColorMath.hsvToArgb(60f, 1f, 1f))
+        assertEquals(0xFF00FF00.toInt(), ThemeColorMath.hsvToArgb(120f, 1f, 1f))
+        assertEquals(0xFF00FFFF.toInt(), ThemeColorMath.hsvToArgb(180f, 1f, 1f))
+        assertEquals(0xFF0000FF.toInt(), ThemeColorMath.hsvToArgb(240f, 1f, 1f))
+        assertEquals(0xFFFF00FF.toInt(), ThemeColorMath.hsvToArgb(300f, 1f, 1f))
+
+        // Saturation and value clamping
+        assertEquals(0xFF000000.toInt(), ThemeColorMath.hsvToArgb(120f, 0.5f, -0.5f))
+        assertEquals(0xFFFFFFFF.toInt(), ThemeColorMath.hsvToArgb(120f, -0.5f, 1.5f))
+        assertEquals(0xFF00FF00.toInt(), ThemeColorMath.hsvToArgb(120f, 2.0f, 2.0f))
+        assertEquals(0xFFFF0000.toInt(), ThemeColorMath.hsvToArgb(Float.NEGATIVE_INFINITY, 1f, 1f))
+
+        // Mid-sector round-trip precision for every 30 degrees
+        for (deg in 0 until 360 step 30) {
+            val argb = ThemeColorMath.hsvToArgb(deg.toFloat(), 0.75f, 0.85f)
+            val hsv = ThemeColorMath.argbToHsv(argb)
+            val restored = ThemeColorMath.hsvToArgb(hsv[0], hsv[1], hsv[2])
+            assertTrue(abs(((argb shr 16) and 0xFF) - ((restored shr 16) and 0xFF)) <= 1)
+            assertTrue(abs(((argb shr 8) and 0xFF) - ((restored shr 8) and 0xFF)) <= 1)
+            assertTrue(abs((argb and 0xFF) - (restored and 0xFF)) <= 1)
+        }
+    }
+
+    @Test
+    fun hslRoundTripAndEnsureContrast_adjustsLightnessTowardTargetContrast() {
+        val samples = listOf(
+            0xFF38BDF8.toInt(),
+            0xFFF59E0B.toInt(),
+            0xFFEC4899.toInt(),
+            0xFF10B981.toInt(),
+            0xFF6366F1.toInt(),
+            0xFF000000.toInt(),
+            0xFFFFFFFF.toInt(),
+        )
+        for (color in samples) {
+            val hsl = ThemeColorMath.argbToHsl(color)
+            val restored = ThemeColorMath.hslToArgb(hsl[0], hsl[1], hsl[2])
+            assertTrue(abs(((color shr 16) and 0xFF) - ((restored shr 16) and 0xFF)) <= 1)
+            assertTrue(abs(((color shr 8) and 0xFF) - ((restored shr 8) and 0xFF)) <= 1)
+            assertTrue(abs((color and 0xFF) - (restored and 0xFF)) <= 1)
+        }
+
+        // High-luminance yellow on light surface must darken until WCAG >= 4.2
+        val adjustedLight = ThemeColorMath.ensureContrast(
+            hue = 60f,
+            saturation = 1f,
+            seedLightness = 0.5f,
+            darkTheme = false,
+            surfaceRefArgb = CorePaletteArgb.LIGHT_SURFACE_CONTAINER_HIGH,
+        )
+        assertTrue(
+            ThemeColorMath.contrastRatio(adjustedLight, CorePaletteArgb.LIGHT_SURFACE_CONTAINER_HIGH) >=
+                ThemeColorMath.MIN_ACCENT_CONTRAST
+        )
+
+        // Deep blue on dark surface must lighten until WCAG >= 4.2
+        val adjustedDark = ThemeColorMath.ensureContrast(
+            hue = 240f,
+            saturation = 1f,
+            seedLightness = 0.15f,
+            darkTheme = true,
+            surfaceRefArgb = CorePaletteArgb.DARK_SURFACE_CONTAINER_HIGH,
+        )
+        assertTrue(
+            ThemeColorMath.contrastRatio(adjustedDark, CorePaletteArgb.DARK_SURFACE_CONTAINER_HIGH) >=
+                ThemeColorMath.MIN_ACCENT_CONTRAST
+        )
+    }
+
+    @Test
+    fun deriveOnAccentAndAccentPalette_enforcesWcagFloorForNeonAndUltraDarkSeeds() {
+        // Bright neon cyan prefers dark onAccent; deep indigo prefers white onAccent
+        val onBrightCyan = ThemeColorMath.deriveOnAccent(hue = 180f, saturation = 1f, accentArgb = 0xFF00FFFF.toInt())
+        assertTrue(ThemeColorMath.relativeLuminance(onBrightCyan) < 0.1)
+        assertTrue(ThemeColorMath.contrastRatio(onBrightCyan, 0xFF00FFFF.toInt()) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
+
+        val onDeepIndigo = ThemeColorMath.deriveOnAccent(hue = 240f, saturation = 0.9f, accentArgb = 0xFF1E1B4B.toInt())
+        assertEquals(0xFFFFFFFF.toInt(), onDeepIndigo)
+
+        // Ultra-dark and neon chromatic seeds in both modes stay strictly WCAG-compliant
+        val edgeSeeds = listOf(
+            0xFF050505.toInt(),
+            0xFFFAFAFA.toInt(),
+            0xFF39FF14.toInt(), // Neon green
+            0xFFFF007F.toInt(), // Neon magenta
+            0xFF191970.toInt(), // Midnight blue
+            0xFFFFFA00.toInt(), // Neon yellow
+        )
+        for (seed in edgeSeeds) {
+            for (darkTheme in listOf(true, false)) {
+                val surfaceRef = if (darkTheme) {
+                    CorePaletteArgb.DARK_SURFACE_CONTAINER_HIGH
+                } else {
+                    CorePaletteArgb.LIGHT_SURFACE_CONTAINER_HIGH
+                }
+                val palette = ThemeColorMath.deriveAccentPalette(seed, darkTheme)
+                assertTrue(ThemeColorMath.contrastRatio(palette.accent, surfaceRef) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
+                assertTrue(ThemeColorMath.contrastRatio(palette.onAccent, palette.accent) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
+                assertTrue(ThemeColorMath.contrastRatio(palette.onContainer, palette.container) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
+            }
+        }
+    }
 }

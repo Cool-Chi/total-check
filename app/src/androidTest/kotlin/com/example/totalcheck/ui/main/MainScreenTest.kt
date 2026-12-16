@@ -1,26 +1,64 @@
 package com.example.totalcheck.ui.main
 
-import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import org.junit.Before
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import com.example.totalcheck.MainActivity
 import org.junit.Rule
 import org.junit.Test
 
-/** UI tests for [com.example.totalcheck.ui.main.MainScreen]. */
+/**
+ * Real Compose instrumentation smoke tests launching [MainActivity] and asserting that the
+ * primary TotalCheck component tree (aligned with `docs/COMPONENTS.md` official `testTag`s)
+ * renders cleanly after cold-start Room/DataStore initialization and the 700ms skeleton hold.
+ */
 class MainScreenTest {
 
-  @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<MainActivity>()
 
-  @Before
-  fun setup() {
-    composeTestRule.setContent { MainScreen(FAKE_DATA) }
-  }
+    private fun waitForMainShellReady() {
+        composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+            composeTestRule
+                .onAllNodesWithTag("capsule_progress_module", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+    }
 
-  @Test
-  fun firstItem_exists() {
-    FAKE_DATA.forEach { composeTestRule.onNodeWithText("Hello $it!").assertExists() }
-  }
+    @Test
+    fun mainActivity_coldStartRendersCoreWorkspaceWithoutCrash() {
+        waitForMainShellReady()
+
+        composeTestRule.onNodeWithTag("header_brand_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("global_settings_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("theme_toggle_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("add_checklist_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("capsule_progress_module").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_input_text_field").assertIsDisplayed()
+    }
+
+    @Test
+    fun mainActivity_opensAndClosesGlobalSettingsModalOverlay() {
+        waitForMainShellReady()
+
+        composeTestRule.onNodeWithTag("global_settings_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule
+                .onAllNodesWithTag("global_settings_modal_sheet", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("global_settings_modal_sheet").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("close_global_settings_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule
+                .onAllNodesWithTag("global_settings_modal_sheet", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+    }
 }
-
-private val FAKE_DATA = listOf("Sample1", "Sample2", "Sample3")

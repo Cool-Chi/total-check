@@ -7,6 +7,14 @@ import com.example.totalcheck.data.local.ItemStatusLogDao
 import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.local.ReminderDao
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.parser.AppBackupChecklistEntry
+import com.example.totalcheck.data.parser.AppBackupPayload
+import com.example.totalcheck.data.parser.FullChecklistTransferPayload
+import com.example.totalcheck.data.parser.TransferItemSpec
+import com.example.totalcheck.data.parser.TransferReminderSpec
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.reminder.ReminderFormatter
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -18,12 +26,15 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure JVM tests exercising [ChecklistRepository] through its extracted DI ports
- * ([TransactionRunner], [ReminderPort], [WidgetSyncPort]) without Robolectric or Android runtime.
+ * Pure JVM tests exercising [ChecklistRepository], [ReminderRepository], and
+ * [ChecklistBackupRepository] through their extracted DI ports
+ * ([TransactionRunner], [ReminderPort], [WidgetSyncPort], [SeedContentProvider])
+ * with fixed clocks and explicit [ZoneId]s.
  */
 class ChecklistRepositoryTest {
 
@@ -336,15 +347,17 @@ class ChecklistRepositoryTest {
         }
     }
 
-    @Test
-    fun addItem_prependsInPlaceAndNotifiesWidgetAfterTransactionCommit() = runBlocking {
+    private fun createHarness(
+        initialNowMillis: Long = 1_770_000_000_000L,
+        zone: ZoneId = ZoneId.of("UTC"),
+        seedProvider: SeedContentProvider = EmptySeedContentProvider,
+    ): Harness {
         val dao = FakeChecklistDao()
         val reminderDao = FakeReminderDao()
         val logDao = FakeLogDao()
         val events = ArrayList<String>()
         val ports = RecordingPorts(events)
-        var now = 1_770_000_000_000L
-
+        val clockBox = longArrayOf(initialNowMillis)
         val repo = ChecklistRepository(
             dao = dao,
             reminderDao = reminderDao,
@@ -352,58 +365,62 @@ class ChecklistRepositoryTest {
             transactionRunner = ports.transactionRunner,
             reminderPort = ports.reminderPort,
             widgetSyncPort = ports.widgetSyncPort,
-            clock = { now },
-            zoneProvider = { ZoneId.of("UTC") },
+            seedContentProvider = seedProvider,
+            clock = { clockBox[0] },
+            zoneProvider = { zone },
         )
+        return Harness(repo, dao, reminderDao, logDao, ports, events, clockBox)
+    }
 
-        val listId = repo.addChecklist("Carry-on")
-        events.clear()
+    private data class Harness(
+        val repo: ChecklistRepository,
+        val dao: FakeChecklistDao,
+        val reminderDao: FakeReminderDao,
+        val logDao: FakeLogDao,
+        val ports: RecordingPorts,
+        val events: MutableList<String>,
+        val clockBox: LongArray,
+    )
 
-        val firstId = repo.addItem(listId, "Passport")
-        now += 1_000L
-        val secondId = repo.addItem(listId, "Keys")
+    @Test
+    fun addItem_prependsInPlaceAndNotifiesWidgetAfterTransactionCommit() = runBlocking {
+        val h = createHarness(initialNowMillis = 1_770_000_000_000L)
 
-        val items = repo.getItemsByChecklist(listId)
+        val listId = h.repo.addChecklist("Carry-on")
+        h.events.clear()
+
+        val firstId = h.repo.addItem(listId, "Passport")
+        h.clockBox[0] += 1_000L
+        val secondId = h.repo.addItem(listId, "Keys")
+
+        val items = h.repo.getItemsByChecklist(listId)
         assertEquals(listOf(secondId, firstId), items.map { it.id })
         assertTrue(items[0].sortOrder < items[1].sortOrder)
         assertEquals(
             listOf("tx_begin", "tx_commit", "widget_notify", "tx_begin", "tx_commit", "widget_notify"),
-            events,
+            h.events,
         )
 
-        // Checking an item must never alter its in-place ordering
-        repo.setItemChecked(secondId, true)
-        val afterCheck = repo.getItemsByChecklist(listId)
+        // Checking an item must never alter its in-place ordering (ADR-01)
+        h.repo.setItemChecked(secondId, true)
+        val afterCheck = h.repo.getItemsByChecklist(listId)
         assertEquals(listOf(secondId, firstId), afterCheck.map { it.id })
         assertTrue(afterCheck[0].isChecked)
-        assertTrue(logDao.logs.any { it.itemId == secondId && it.actionType == ItemStatusLogEntity.ActionType.CHECKED })
+        assertTrue(h.logDao.logs.any { it.itemId == secondId && it.actionType == ItemStatusLogEntity.ActionType.CHECKED })
     }
 
     @Test
     fun deleteAndRestoreChecklistSnapshot_cancelsAlarmsPostCommitAndExpiresStaleOneTimeReminder() = runBlocking {
-        val dao = FakeChecklistDao()
-        val reminderDao = FakeReminderDao()
-        val logDao = FakeLogDao()
-        val events = ArrayList<String>()
-        val ports = RecordingPorts(events)
         val zone = ZoneId.of("Asia/Taipei")
         val day1 = LocalDate.of(2026, 6, 10)
-        var now = ZonedDateTime.of(day1, LocalTime.of(9, 0), zone).toInstant().toEpochMilli()
-
-        val repo = ChecklistRepository(
-            dao = dao,
-            reminderDao = reminderDao,
-            itemStatusLogDao = logDao,
-            transactionRunner = ports.transactionRunner,
-            reminderPort = ports.reminderPort,
-            widgetSyncPort = ports.widgetSyncPort,
-            clock = { now },
-            zoneProvider = { zone },
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(day1, LocalTime.of(9, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
         )
 
-        val listId = repo.addChecklist("Trip")
-        val itemId = repo.addItem(listId, "Charger")
-        val oneTime = repo.upsertReminder(
+        val listId = h.repo.addChecklist("Trip")
+        val itemId = h.repo.addItem(listId, "Charger")
+        val oneTime = h.repo.upsertReminder(
             checklistId = listId,
             itemId = itemId,
             hour = 10,
@@ -413,51 +430,40 @@ class ChecklistRepositoryTest {
             targetDateEpochDay = day1.toEpochDay(),
         ).reminder
 
-        val checklist = dao.getChecklistById(listId)!!
-        events.clear()
-        val snapshot = repo.deleteChecklistWithSnapshot(checklist)
+        val checklist = h.dao.getChecklistById(listId)!!
+        h.events.clear()
+        val snapshot = h.repo.deleteChecklistWithSnapshot(checklist)
 
         assertEquals(1, snapshot.items.size)
         assertEquals(1, snapshot.reminders.size)
-        assertTrue(events.indexOf("tx_commit") < events.indexOf("cancel:${oneTime.id}"))
-        assertTrue(events.indexOf("cancel:${oneTime.id}") < events.indexOf("widget_notify"))
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("cancel:${oneTime.id}"))
+        assertTrue(h.events.indexOf("cancel:${oneTime.id}") < h.events.indexOf("widget_notify"))
 
         // Advance clock past the one-time specific-date reminder before restoring
-        now = ZonedDateTime.of(day1, LocalTime.of(12, 0), zone).toInstant().toEpochMilli()
-        ports.scheduled.clear()
-        repo.restoreChecklistWithSnapshot(snapshot)
+        h.clockBox[0] = ZonedDateTime.of(day1, LocalTime.of(12, 0), zone).toInstant().toEpochMilli()
+        h.ports.scheduled.clear()
+        h.repo.restoreChecklistWithSnapshot(snapshot)
 
-        val restoredReminder = reminderDao.getReminderById(oneTime.id)
+        val restoredReminder = h.reminderDao.getReminderById(oneTime.id)
         assertNotNull(restoredReminder)
         assertFalse(restoredReminder!!.isEnabled)
-        assertTrue(ports.scheduled.isEmpty())
+        assertTrue(h.ports.scheduled.isEmpty())
     }
 
     @Test
     fun migrateItem_stripsIncompatibleTagsAndUpdatesReminderChecklistId() = runBlocking {
-        val dao = FakeChecklistDao()
-        val reminderDao = FakeReminderDao()
-        val logDao = FakeLogDao()
-        val ports = RecordingPorts(ArrayList())
         val zone = ZoneId.of("UTC")
-        val now = ZonedDateTime.of(LocalDate.of(2026, 6, 10), LocalTime.of(8, 0), zone).toInstant().toEpochMilli()
-
-        val repo = ChecklistRepository(
-            dao = dao,
-            reminderDao = reminderDao,
-            itemStatusLogDao = logDao,
-            transactionRunner = ports.transactionRunner,
-            reminderPort = ports.reminderPort,
-            widgetSyncPort = ports.widgetSyncPort,
-            clock = { now },
-            zoneProvider = { zone },
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(LocalDate.of(2026, 6, 10), LocalTime.of(8, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
         )
 
-        val sourceList = repo.addChecklist("Source")
-        val targetList = repo.addChecklist("Target")
-        val itemId = repo.addItem(sourceList, "Adapter")
-        repo.updateItemTags(itemId, "shared,#list:only_source")
-        val rem = repo.upsertReminder(
+        val sourceList = h.repo.addChecklist("Source")
+        val targetList = h.repo.addChecklist("Target")
+        val itemId = h.repo.addItem(sourceList, "Adapter")
+        val initialSerializedTags = TagCatalog.serializeItemTags(listOf("shared", "#list:only_source"))
+        h.repo.updateItemTags(itemId, initialSerializedTags)
+        val rem = h.repo.upsertReminder(
             checklistId = sourceList,
             itemId = itemId,
             hour = 11,
@@ -466,8 +472,8 @@ class ChecklistRepositoryTest {
             onlyIfUnchecked = true,
         ).reminder
 
-        val item = dao.getItemById(itemId)!!
-        val undoSnapshot = repo.migrateItem(
+        val item = h.dao.getItemById(itemId)!!
+        val undoSnapshot = h.repo.migrateItem(
             item = item,
             targetChecklistId = targetList,
             updatedLabel = "Travel Adapter",
@@ -476,10 +482,328 @@ class ChecklistRepositoryTest {
 
         assertNotNull(undoSnapshot)
         assertEquals(1, undoSnapshot!!.removedTagCount)
-        val migrated = dao.getItemById(itemId)!!
+        val migrated = h.dao.getItemById(itemId)!!
         assertEquals(targetList, migrated.checklistId)
         assertEquals("Travel Adapter", migrated.label)
         assertEquals("shared", migrated.tags)
-        assertEquals(targetList, reminderDao.getReminderById(rem.id)?.checklistId)
+        assertEquals(targetList, h.reminderDao.getReminderById(rem.id)?.checklistId)
+
+        // Undo migration restores original checklist, label, tags, and reminder checklistId
+        h.repo.undoMigrateItem(undoSnapshot)
+        val undone = h.dao.getItemById(itemId)!!
+        assertEquals(sourceList, undone.checklistId)
+        assertEquals("Adapter", undone.label)
+        assertEquals(initialSerializedTags, undone.tags)
+        assertEquals(sourceList, h.reminderDao.getReminderById(rem.id)?.checklistId)
+    }
+
+    @Test
+    fun renameTagAcrossItems_respectsGlobalAndChecklistScopesAndDeduplicates() = runBlocking {
+        val h = createHarness()
+        val list1 = h.repo.addChecklist("List1")
+        val list2 = h.repo.addChecklist("List2")
+        val item1 = h.repo.addItem(list1, "Item1")
+        val item2 = h.repo.addItem(list2, "Item2")
+        val item3 = h.repo.addItem(list1, "Item3")
+
+        h.repo.updateItemTags(item1, TagCatalog.serializeItemTags(listOf("重要", "#list:電池")))
+        h.repo.updateItemTags(item2, TagCatalog.serializeItemTags(listOf("重要", "#list:電池")))
+        h.repo.updateItemTags(item3, TagCatalog.serializeItemTags(listOf("重要", "優先")))
+
+        // Checklist-scoped rename only modifies items in list1
+        val localUpdated = h.repo.renameTagAcrossItems("#list:電池", "#list:電源", checklistId = list1)
+        assertEquals(1, localUpdated)
+        assertEquals("重要,#list:電源", h.dao.getItemById(item1)!!.tags)
+        assertEquals("重要,#list:電池", h.dao.getItemById(item2)!!.tags)
+
+        // Global rename updates across all checklists and deduplicates when target already exists
+        val globalUpdated = h.repo.renameTagAcrossItems("重要", "優先", checklistId = null)
+        assertEquals(3, globalUpdated)
+        assertEquals("優先,#list:電源", h.dao.getItemById(item1)!!.tags)
+        assertEquals("優先,#list:電池", h.dao.getItemById(item2)!!.tags)
+        assertEquals("優先", h.dao.getItemById(item3)!!.tags)
+    }
+
+    @Test
+    fun stripTagFromAllItems_andRestoreItemTagsSnapshot_roundTripsCleanly() = runBlocking {
+        val h = createHarness()
+        val list1 = h.repo.addChecklist("L1")
+        val list2 = h.repo.addChecklist("L2")
+        val i1 = h.repo.addItem(list1, "A")
+        val i2 = h.repo.addItem(list2, "B")
+        h.repo.updateItemTags(i1, "重要,#list:專屬")
+        h.repo.updateItemTags(i2, "重要")
+
+        val strippedSnapshot = h.repo.stripTagFromAllItems("重要", checklistId = null)
+        assertEquals(mapOf(i1 to "重要,#list:專屬", i2 to "重要"), strippedSnapshot)
+        assertEquals("#list:專屬", h.dao.getItemById(i1)!!.tags)
+        assertEquals("", h.dao.getItemById(i2)!!.tags)
+
+        h.repo.restoreItemTagsSnapshot(strippedSnapshot)
+        assertEquals("重要,#list:專屬", h.dao.getItemById(i1)!!.tags)
+        assertEquals("重要", h.dao.getItemById(i2)!!.tags)
+    }
+
+    @Test
+    fun archiveAndUnarchiveItem_cancelsAlarmsAndDisablesExpiredSpecificDateWhileReschedulingFutureAndPeriodic() = runBlocking {
+        val zone = ZoneId.of("Asia/Taipei")
+        val day1 = LocalDate.of(2026, 10, 1)
+        val day5 = LocalDate.of(2026, 10, 5)
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(day1, LocalTime.of(8, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
+        )
+
+        val listId = h.repo.addChecklist("Pack")
+        val itemId = h.repo.addItem(listId, "Passport")
+
+        val specificDateRem = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = itemId,
+            hour = 9,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            onlyIfUnchecked = true,
+            scheduleKind = ReminderEntity.KIND_REMINDER,
+            targetDateEpochDay = day1.toEpochDay(),
+        ).reminder
+        val periodicAutoRestore = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = itemId,
+            hour = 23,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
+            onlyIfUnchecked = false,
+            scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+        ).reminder
+
+        h.events.clear()
+        h.ports.cancelledIds.clear()
+        h.repo.archiveItem(h.dao.getItemById(itemId)!!)
+        assertTrue(h.dao.getItemById(itemId)!!.isArchived)
+        assertTrue(specificDateRem.id in h.ports.cancelledIds)
+        assertTrue(periodicAutoRestore.id in h.ports.cancelledIds)
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("cancel:${specificDateRem.id}"))
+
+        // Advance clock to day5 (past day1 specific-date reminder) and unarchive
+        h.clockBox[0] = ZonedDateTime.of(day5, LocalTime.of(10, 0), zone).toInstant().toEpochMilli()
+        h.ports.scheduled.clear()
+        h.ports.cancelledIds.clear()
+        h.repo.unarchiveItem(h.dao.getItemById(itemId)!!)
+
+        assertFalse(h.dao.getItemById(itemId)!!.isArchived)
+        val afterSpecific = h.reminderDao.getReminderById(specificDateRem.id)!!
+        assertFalse(afterSpecific.isEnabled)
+        assertNull(afterSpecific.targetDateEpochDay)
+        assertTrue(specificDateRem.id in h.ports.cancelledIds)
+
+        val afterPeriodic = h.reminderDao.getReminderById(periodicAutoRestore.id)!!
+        assertTrue(afterPeriodic.isEnabled)
+        assertTrue(afterPeriodic.triggerEpochMillis > h.clockBox[0])
+        assertEquals(listOf(periodicAutoRestore.id), h.ports.scheduled.map { it.id })
+    }
+
+    @Test
+    fun handleReminderLongPress_cyclesQuick15mSkipOnceCancelAndSupportsUndo() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val baseNow = ZonedDateTime.of(LocalDate.of(2026, 7, 10), LocalTime.of(9, 0), zone).toInstant().toEpochMilli()
+        val h = createHarness(initialNowMillis = baseNow, zone = zone)
+        val listId = h.repo.addChecklist("Morning")
+
+        // 1. No existing reminder -> SET_QUICK_15M at 09:15
+        val quick = h.repo.handleReminderLongPress(checklistId = listId, itemId = null)
+        assertEquals(ReminderLongPressOutcome.SET_QUICK_15M, quick.outcome)
+        assertEquals(9, quick.reminder!!.hour)
+        assertEquals(15, quick.reminder.minute)
+
+        // 2. Long press on active one-time reminder -> CANCELLED
+        val cancelOneTime = h.repo.handleReminderLongPress(checklistId = listId, itemId = null)
+        assertEquals(ReminderLongPressOutcome.CANCELLED, cancelOneTime.outcome)
+        assertNull(h.reminderDao.getChecklistLevelReminder(listId))
+
+        // 3. Periodic reminder -> first long press skips once, second cancels, undo restores skipped state
+        val daily = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = null,
+            hour = 10,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
+            onlyIfUnchecked = true,
+        ).reminder
+
+        val skipResult = h.repo.handleReminderLongPress(checklistId = listId, itemId = null)
+        assertEquals(ReminderLongPressOutcome.SKIPPED_PERIODIC_ONCE, skipResult.outcome)
+        assertTrue(skipResult.reminder!!.triggerEpochMillis > daily.triggerEpochMillis)
+
+        val cancelSkipped = h.repo.handleReminderLongPress(checklistId = listId, itemId = null)
+        assertEquals(ReminderLongPressOutcome.CANCELLED, cancelSkipped.outcome)
+        assertNull(h.reminderDao.getReminderById(daily.id))
+
+        h.repo.undoReminderLongPress(cancelSkipped)
+        val restored = h.reminderDao.getReminderById(daily.id)
+        assertNotNull(restored)
+        assertEquals(skipResult.reminder.triggerEpochMillis, restored!!.triggerEpochMillis)
+    }
+
+    @Test
+    fun applyAutoRestoreForItem_unchecksActiveCheckedItemAndSkipsUncheckedOrArchived() = runBlocking {
+        val h = createHarness()
+        val listId = h.repo.addChecklist("Daily")
+        val checkedId = h.repo.addItem(listId, "Keys")
+        val uncheckedId = h.repo.addItem(listId, "Wallet")
+        val archivedId = h.repo.addItem(listId, "Old Badge")
+
+        h.repo.setItemChecked(checkedId, true)
+        h.repo.setItemChecked(archivedId, true)
+        h.repo.archiveItem(h.dao.getItemById(archivedId)!!)
+
+        assertTrue(h.repo.applyAutoRestoreForItem(checkedId))
+        assertFalse(h.dao.getItemById(checkedId)!!.isChecked)
+        assertTrue(h.logDao.logs.any { it.itemId == checkedId && it.actionType == ItemStatusLogEntity.ActionType.AUTO_RESTORED })
+
+        assertFalse(h.repo.applyAutoRestoreForItem(uncheckedId))
+        assertFalse(h.repo.applyAutoRestoreForItem(archivedId))
+        assertFalse(h.repo.applyAutoRestoreForItem(999L))
+    }
+
+    @Test
+    fun reorderAndResetWithUndo_preservesOrderAndRestoresCheckedStates() = runBlocking {
+        val h = createHarness()
+        val list1 = h.repo.addChecklist("First")
+        val list2 = h.repo.addChecklist("Second")
+        h.repo.reorderChecklists(listOf(list2, list1), h.repo.getAllChecklists())
+        assertEquals(listOf(list2, list1), h.repo.getAllChecklists().map { it.id })
+
+        val a = h.repo.addItem(list1, "A")
+        val b = h.repo.addItem(list1, "B")
+        val c = h.repo.addItem(list1, "C")
+        h.repo.reorderChecklistItems(listOf(a, c, b), h.repo.getItemsByChecklist(list1))
+        assertEquals(listOf(a, c, b), h.repo.getItemsByChecklist(list1).map { it.id })
+
+        h.repo.setItemChecked(a, true)
+        h.repo.setItemChecked(b, true)
+        val checkedSnapshot = h.repo.resetChecklistItems(list1)
+        assertEquals(setOf(a, b), checkedSnapshot.toSet())
+        assertTrue(h.repo.getItemsByChecklist(list1).none { it.isChecked })
+
+        h.repo.restoreCheckedStates(checkedSnapshot)
+        assertTrue(h.dao.getItemById(a)!!.isChecked)
+        assertTrue(h.dao.getItemById(b)!!.isChecked)
+        assertFalse(h.dao.getItemById(c)!!.isChecked)
+    }
+
+    @Test
+    fun importFullChecklist_disablesExpiredSpecificDateReminderAndSchedulesFuturePostCommit() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 8, 10)
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(today, LocalTime.of(12, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
+        )
+
+        val payload = FullChecklistTransferPayload(
+            checklistName = "  ",
+            items = listOf(
+                TransferItemSpec(localId = 1, label = "Tent", isChecked = false, sortOrder = 0),
+                TransferItemSpec(localId = 2, label = "Old Pegs", isChecked = false, sortOrder = 1, isArchived = true),
+            ),
+            checklistTags = emptyList(),
+            referencedGlobalTags = emptyList(),
+            reminders = listOf(
+                TransferReminderSpec(
+                    itemLocalId = 1,
+                    hour = 8,
+                    minute = 0,
+                    repeatDaysBitmask = 0,
+                    targetDateEpochDay = today.minusDays(1).toEpochDay(),
+                    isEnabled = true,
+                ),
+                TransferReminderSpec(
+                    itemLocalId = null,
+                    hour = 9,
+                    minute = 30,
+                    repeatDaysBitmask = 0,
+                    targetDateEpochDay = today.plusDays(2).toEpochDay(),
+                    isEnabled = true,
+                ),
+            ),
+        )
+
+        h.events.clear()
+        val outcome = h.repo.importFullChecklist(payload, fallbackChecklistName = "Imported")
+        assertEquals("Imported", outcome.checklistName)
+        assertEquals(1, outcome.activeItemCount)
+        assertEquals(1, outcome.archivedItemCount)
+        assertEquals(2, outcome.reminderCount)
+
+        val allReminders = h.reminderDao.getAllReminders()
+        val expiredRem = allReminders.first { it.itemId != null }
+        val futureRem = allReminders.first { it.itemId == null }
+        assertFalse(expiredRem.isEnabled)
+        assertNull(expiredRem.targetDateEpochDay)
+        assertTrue(futureRem.isEnabled)
+        assertEquals(listOf(futureRem.id), h.ports.scheduled.map { it.id })
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("schedule:${futureRem.id}"))
+    }
+
+    @Test
+    fun importAppBackupOverwriteAndMerge_cancelsOldAlarmsAndSeedsWhenOverwriteIsEmpty() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val seedProvider = object : SeedContentProvider {
+            override fun loadSeedChecklists(): List<SeedChecklistData> = listOf(
+                SeedChecklistData(name = "Seed List", itemLabels = listOf("Phone", "Keys"))
+            )
+        }
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(LocalDate.of(2026, 9, 1), LocalTime.of(9, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
+            seedProvider = seedProvider,
+        )
+
+        val existingListId = h.repo.addChecklist("Old List")
+        val oldRem = h.repo.upsertReminder(
+            checklistId = existingListId,
+            itemId = null,
+            hour = 10,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
+            onlyIfUnchecked = true,
+        ).reminder
+
+        // Merge keeps existing list and appends backup entry
+        val mergePayload = AppBackupPayload(
+            exportedAtMillis = 1_760_000_000_000L,
+            schemaVersion = 1,
+            preferences = null,
+            globalTags = emptyList(),
+            checklists = listOf(
+                AppBackupChecklistEntry(
+                    name = "Merged List",
+                    sortOrder = 0,
+                    displayConfig = ChecklistDisplayConfig(),
+                    checklistTags = emptyList(),
+                    items = listOf(TransferItemSpec(localId = 1, label = "Water")),
+                    reminders = emptyList(),
+                )
+            ),
+        )
+        val mergeResult = h.repo.importAppBackupMerge(mergePayload, fallbackChecklistName = "Fallback")
+        assertEquals(1, mergeResult.importedChecklists.size)
+        assertEquals(2, h.repo.getAllChecklists().size)
+
+        // Overwrite with empty checklists cancels old alarms post-commit and triggers fallback seeding
+        h.events.clear()
+        h.ports.cancelledIds.clear()
+        val emptyOverwrite = AppBackupPayload(
+            exportedAtMillis = 1_760_000_000_000L,
+            schemaVersion = 1,
+            preferences = null,
+            globalTags = emptyList(),
+            checklists = emptyList(),
+        )
+        h.repo.importAppBackupOverwrite(emptyOverwrite, fallbackChecklistName = "Fallback")
+        assertTrue(oldRem.id in h.ports.cancelledIds)
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("cancel:${oldRem.id}"))
+        assertEquals(listOf("Seed List"), h.repo.getAllChecklists().map { it.name })
     }
 }

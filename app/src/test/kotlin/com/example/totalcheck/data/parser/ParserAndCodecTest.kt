@@ -1,0 +1,541 @@
+package com.example.totalcheck.data.parser
+
+import com.example.totalcheck.data.local.CheckItemEntity
+import com.example.totalcheck.data.local.ChecklistEntity
+import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
+import com.example.totalcheck.data.preferences.AppLanguage
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.SoundSettings
+import com.example.totalcheck.data.reminder.ReminderFormatter
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pure JVM tests covering [ChecklistTextParser], [ChecklistTransferCodec], [AppBackupCodec],
+ * and associated preference/display config codecs with zero wall-clock or Android dependencies.
+ */
+class ParserAndCodecTest {
+
+    @Test
+    fun textParser_parsesSingleLineAndMultiLineMarkdownFormats() {
+        val singleLine = ChecklistTextParser.parse("隨身包：錢包、鑰匙、手機")
+        assertEquals("隨身包", singleLine.title)
+        assertEquals(listOf("錢包", "鑰匙", "手機"), singleLine.items.map { it.label })
+        assertTrue(singleLine.items.none { it.isChecked })
+
+        val markdown = """
+            # 露營裝備
+            - [ ] 帳篷
+            - [x] 睡袋
+            * 手電筒
+        """.trimIndent()
+        val parsedMd = ChecklistTextParser.parse(markdown)
+        assertEquals("露營裝備", parsedMd.title)
+        assertEquals(3, parsedMd.items.size)
+        assertFalse(parsedMd.items[0].isChecked)
+        assertTrue(parsedMd.items[1].isChecked)
+        assertEquals("睡袋", parsedMd.items[1].label)
+    }
+
+    @Test
+    fun displayConfigAndAppLanguage_normalizesAndResolvesFallbacks() {
+        val rawConfig = ChecklistDisplayConfig(
+            uncheckedLabel = "  待買  ",
+            checkedLabel = "已買\n換行",
+            remainingPrefix = "",
+            allDoneLabel = "   ",
+            quickInputPlaceholder = "新增採買品項..."
+        ).normalized()
+
+        assertFalse(rawConfig.isDefault)
+        assertEquals("待買", rawConfig.resolveUncheckedLabel("待備"))
+        assertEquals("已買 換", rawConfig.resolveCheckedLabel("已備"))
+        assertEquals("尚缺", rawConfig.resolveRemainingPrefix("尚缺"))
+        assertEquals("已備齊", rawConfig.resolveAllDoneLabel("已備齊"))
+        assertEquals("新增採買品項...", rawConfig.resolveQuickInputPlaceholder("輸入項目"))
+
+        assertEquals(AppLanguage.ZH_HANT, AppLanguage.fromStorageCode("zh-Hant"))
+        assertEquals(AppLanguage.EN, AppLanguage.fromStorageCode("en"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.fromStorageCode("unknown"))
+    }
+
+    @Test
+    fun transferCodec_formatsAndParsesIsoTargetDateSafely() {
+        val christmas = LocalDate.of(2026, 12, 25)
+        val leapDay = LocalDate.of(2028, 2, 29)
+
+        val christmasIso = ChecklistTransferCodec.formatTargetDateIso(christmas.toEpochDay())
+        assertEquals("2026-12-25", christmasIso)
+        assertEquals(christmas.toEpochDay(), ChecklistTransferCodec.parseTargetDateIso(christmasIso))
+        assertEquals(christmas.toEpochDay(), ChecklistTransferCodec.parseTargetDateIso("  2026-12-25  "))
+
+        val leapIso = ChecklistTransferCodec.formatTargetDateIso(leapDay.toEpochDay())
+        assertEquals("2028-02-29", leapIso)
+        assertEquals(leapDay.toEpochDay(), ChecklistTransferCodec.parseTargetDateIso(leapIso))
+
+        // Invalid, blank, or missing targetDate values safely fall back to null
+        assertNull(ChecklistTransferCodec.parseTargetDateIso(null))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso(""))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso("   "))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso("2026-02-30"))
+        assertNull(ChecklistTransferCodec.parseTargetDateIso("not-a-date"))
+
+        // Backward-compatible default on TransferReminderSpec
+        val legacySpec = TransferReminderSpec(hour = 8, minute = 0)
+        assertNull(legacySpec.targetDateEpochDay)
+        val specificDateSpec = TransferReminderSpec(
+            hour = 22,
+            minute = 0,
+            scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+            targetDateEpochDay = christmas.toEpochDay()
+        )
+        assertEquals(christmas.toEpochDay(), specificDateSpec.targetDateEpochDay)
+        assertEquals(ReminderEntity.KIND_AUTO_RESTORE, specificDateSpec.scheduleKind)
+    }
+
+    @Test
+    fun hapticSettings_gatesGroupsByMasterAndPreservesSubFlags() {
+        val defaults = HapticSettings()
+        assertTrue(defaults.masterEnabled)
+        assertTrue(defaults.effectiveUiClicks)
+        assertTrue(defaults.effectiveListAndDrag)
+        assertTrue(defaults.effectiveHoldAndWheel)
+
+        val partial = HapticSettings(
+            masterEnabled = true,
+            uiClicksEnabled = true,
+            listAndDragEnabled = false,
+            holdAndWheelEnabled = true
+        )
+        assertTrue(partial.effectiveUiClicks)
+        assertFalse(partial.effectiveListAndDrag)
+        assertTrue(partial.effectiveHoldAndWheel)
+
+        // Turning master OFF disables all effective groups while preserving sub-flag selections
+        val masterOff = partial.copy(masterEnabled = false)
+        assertFalse(masterOff.effectiveUiClicks)
+        assertFalse(masterOff.effectiveListAndDrag)
+        assertFalse(masterOff.effectiveHoldAndWheel)
+        assertTrue(masterOff.uiClicksEnabled)
+        assertFalse(masterOff.listAndDragEnabled)
+        assertTrue(masterOff.holdAndWheelEnabled)
+
+        // Backward-compatible default haptics on AppBackupPreferences
+        val legacyPrefs = AppBackupPreferences(
+            isDarkMode = true,
+            useDynamicColor = false,
+            appLanguage = AppLanguage.SYSTEM
+        )
+        assertEquals(HapticSettings(), legacyPrefs.haptics)
+    }
+
+    @Test
+    fun appBackupCodec_roundTripsSoundsAndIgnoresLegacyHapticIntensity() {
+        val checklist = ChecklistEntity(id = 1L, name = "出門清單", sortOrder = 0)
+        val item = CheckItemEntity(id = 10L, checklistId = 1L, label = "鑰匙", isChecked = false, sortOrder = 0)
+        val customSounds = SoundSettings(
+            masterEnabled = true,
+            uiClicksEnabled = false,
+            listAndDragEnabled = true,
+            holdAndWheelEnabled = false
+        )
+        val json = AppBackupCodec.buildAppBackupJson(
+            preferences = AppBackupPreferences(
+                isDarkMode = true,
+                useDynamicColor = false,
+                appLanguage = AppLanguage.ZH_HANT,
+                haptics = HapticSettings(masterEnabled = true, uiClicksEnabled = true, listAndDragEnabled = false, holdAndWheelEnabled = true),
+                sounds = customSounds
+            ),
+            globalTags = emptyList(),
+            checklists = listOf(checklist),
+            allItems = listOf(item),
+            allReminders = emptyList(),
+            checklistTagPools = emptyMap(),
+            checklistDisplayConfigs = emptyMap(),
+            exportedAtMillis = 1_760_000_000_000L
+        )
+        assertFalse(json.contains("\"intensity\""))
+
+        val parsed = AppBackupCodec.parseAppBackupJson(json)
+        assertTrue(parsed is AppBackupParseResult.Success)
+        val prefs = (parsed as AppBackupParseResult.Success).payload.preferences!!
+        assertEquals(customSounds, prefs.sounds)
+        assertFalse(prefs.haptics.listAndDragEnabled)
+
+        // Legacy backup with haptics.intensity and without sounds section
+        val legacyJson = """
+            {
+              "format": "totalcheck.app_backup.v1",
+              "schemaVersion": 1,
+              "exportedAt": 1700000000000,
+              "preferences": {
+                "isDarkMode": false,
+                "useDynamicColor": true,
+                "appLanguage": "en",
+                "haptics": {
+                  "masterEnabled": true,
+                  "uiClicksEnabled": false,
+                  "listAndDragEnabled": true,
+                  "holdAndWheelEnabled": false,
+                  "intensity": "firm"
+                }
+              },
+              "globalTags": [],
+              "checklists": [
+                {
+                  "name": "Legacy",
+                  "sortOrder": 0,
+                  "checklistTags": [],
+                  "items": [{"localId": 1, "label": "Phone", "isChecked": false, "sortOrder": 0, "isArchived": false, "tags": []}],
+                  "reminders": []
+                }
+              ]
+            }
+        """.trimIndent()
+        val legacyParsed = AppBackupCodec.parseAppBackupJson(legacyJson)
+        assertTrue(legacyParsed is AppBackupParseResult.Success)
+        val legacyPrefs = (legacyParsed as AppBackupParseResult.Success).payload.preferences!!
+        assertEquals(
+            HapticSettings(
+                masterEnabled = true,
+                uiClicksEnabled = false,
+                listAndDragEnabled = true,
+                holdAndWheelEnabled = false
+            ),
+            legacyPrefs.haptics
+        )
+        assertEquals(SoundSettings(), legacyPrefs.sounds)
+    }
+
+    @Test
+    fun textParser_handlesEmptyRulesTwoLineHeaderAndBracketedArray() {
+        val emptyDraft = ChecklistTextParser.parse("\uFEFF   \n---\n***\n[\n]")
+        assertEquals(ImportFormatMode.EMPTY, emptyDraft.detectedMode)
+        assertTrue(emptyDraft.items.isEmpty())
+
+        val twoLine = ChecklistTextParser.parse("【出國文件】：\n護照, 機票, 簽證")
+        assertEquals(ImportFormatMode.SINGLE_LINE, twoLine.detectedMode)
+        assertEquals("出國文件", twoLine.title)
+        assertEquals(listOf("護照", "機票", "簽證"), twoLine.items.map { it.label })
+
+        val bracketed = ChecklistTextParser.parse("""["耳機", "行動電源", "充電線"]""")
+        assertEquals(ImportFormatMode.SINGLE_LINE, bracketed.detectedMode)
+        assertEquals(listOf("耳機", "行動電源", "充電線"), bracketed.items.map { it.label })
+    }
+
+    @Test
+    fun textParser_parsesCsvTsvAndMarkdownTablesWithCheckedStates() {
+        val csv = """
+            label,status
+            "護照",true
+            雨傘,false
+            行動電源,已備
+            耳機,0
+        """.trimIndent()
+        val parsedCsv = ChecklistTextParser.parse(csv)
+        assertEquals(ImportFormatMode.MULTILINE_MARKDOWN, parsedCsv.detectedMode)
+        assertEquals(
+            listOf(
+                ParsedItemDraft("護照", true),
+                ParsedItemDraft("雨傘", false),
+                ParsedItemDraft("行動電源", true),
+                ParsedItemDraft("耳機", false),
+            ),
+            parsedCsv.items
+        )
+
+        val table = """
+            | 項目 | 狀態 |
+            | --- | --- |
+            | 帳篷 | 已備 |
+            | 睡墊 | 待備 |
+        """.trimIndent()
+        val parsedTable = ChecklistTextParser.parse(table)
+        assertEquals(
+            listOf(
+                ParsedItemDraft("帳篷", true),
+                ParsedItemDraft("睡墊", false),
+            ),
+            parsedTable.items
+        )
+    }
+
+    @Test
+    fun textParser_preservesUrlColonsAndCleansStrikethroughAndBoldFormatting() {
+        val urlLine = ChecklistTextParser.parse("https://example.com/checklist")
+        assertEquals("", urlLine.title)
+        assertEquals(listOf("https://example.com/checklist"), urlLine.items.map { it.label })
+
+        val styled = """
+            # 行前檢查
+            - [x] ~~**機票**~~
+            - [ ] **護照**
+            1. AA Battery
+        """.trimIndent()
+        val parsed = ChecklistTextParser.parse(styled)
+        assertEquals("行前檢查", parsed.title)
+        assertEquals(
+            listOf(
+                ParsedItemDraft("機票", true),
+                ParsedItemDraft("護照", false),
+                ParsedItemDraft("AA Battery", false),
+            ),
+            parsed.items
+        )
+    }
+
+    @Test
+    fun transferCodec_roundTripsFullChecklistJsonWithTagsRemindersAndDisplayConfig() {
+        val targetDay = LocalDate.of(2026, 12, 25).toEpochDay()
+        val checklist = ChecklistEntity(id = 7L, name = "露營裝備", sortOrder = 0)
+        val items = listOf(
+            CheckItemEntity(
+                id = 101L,
+                checklistId = 7L,
+                label = "帳篷",
+                isChecked = true,
+                sortOrder = 0,
+                isArchived = false,
+                tags = TagCatalog.serializeItemTags(listOf("重要", "#list:營地")),
+                note = "四人帳",
+                quantity = 2,
+                priority = 1,
+            ),
+            CheckItemEntity(
+                id = 102L,
+                checklistId = 7L,
+                label = "舊冰桶",
+                isChecked = false,
+                sortOrder = 1,
+                isArchived = true,
+                tags = "",
+            ),
+        )
+        val reminders = listOf(
+            ReminderEntity(
+                id = 1L,
+                checklistId = 7L,
+                itemId = null,
+                hour = 7,
+                minute = 30,
+                repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+                onlyIfUnchecked = true,
+                isEnabled = true,
+                scheduleKind = ReminderEntity.KIND_REMINDER,
+            ),
+            ReminderEntity(
+                id = 2L,
+                checklistId = 7L,
+                itemId = 101L,
+                hour = 22,
+                minute = 0,
+                repeatDaysBitmask = 0,
+                targetDateEpochDay = targetDay,
+                onlyIfUnchecked = false,
+                isEnabled = true,
+                scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+            ),
+            // Foreign checklist reminder must be excluded
+            ReminderEntity(
+                id = 3L,
+                checklistId = 99L,
+                itemId = null,
+                hour = 8,
+                minute = 0,
+                isEnabled = true,
+            ),
+        )
+        val displayConfig = ChecklistDisplayConfig(
+            uncheckedLabel = "待裝",
+            checkedLabel = "已裝",
+            remainingPrefix = "還差",
+            allDoneLabel = "全裝好",
+        )
+
+        val json = ChecklistTransferCodec.buildFullChecklistJson(
+            checklist = checklist,
+            allItems = items,
+            checklistTags = listOf(TagDefinition("營地", "tent", TagScope.CHECKLIST)),
+            globalTagPool = listOf(
+                TagDefinition("重要", "bolt", TagScope.GLOBAL),
+                TagDefinition("未引用", "home", TagScope.GLOBAL),
+            ),
+            reminders = reminders,
+            displayConfig = displayConfig,
+            exportedAtMillis = 1_760_000_000_000L,
+        )
+
+        val parsed = ChecklistTransferCodec.parseClipboardPayload(json)
+        assertTrue(parsed is ClipboardImportPayload.FullChecklistJson)
+        val payload = (parsed as ClipboardImportPayload.FullChecklistJson).payload
+
+        assertEquals("露營裝備", payload.checklistName)
+        assertEquals(2, payload.items.size)
+        assertEquals("帳篷", payload.items[0].label)
+        assertTrue(payload.items[0].isChecked)
+        assertEquals(listOf("重要", "#list:營地"), payload.items[0].tags)
+        assertEquals("四人帳", payload.items[0].note)
+        assertEquals(2, payload.items[0].quantity)
+        assertEquals(1, payload.items[0].priority)
+        assertTrue(payload.items[1].isArchived)
+
+        assertEquals(listOf(TransferTagSpec("營地", "tent")), payload.checklistTags)
+        // Only referenced global tags are included
+        assertEquals(listOf(TransferTagSpec("重要", "bolt")), payload.referencedGlobalTags)
+        assertEquals(displayConfig.normalized(), payload.displayConfig)
+
+        assertEquals(2, payload.reminders.size)
+        assertNull(payload.reminders[0].itemLocalId)
+        assertEquals(ReminderFormatter.WEEKDAYS_MASK, payload.reminders[0].repeatDaysBitmask)
+        assertEquals(1, payload.reminders[1].itemLocalId)
+        assertEquals(ReminderEntity.KIND_AUTO_RESTORE, payload.reminders[1].scheduleKind)
+        assertEquals(targetDay, payload.reminders[1].targetDateEpochDay)
+    }
+
+    @Test
+    fun transferCodec_rejectsCorruptedTotalCheckJsonAndSanitizesMarkdownAndFileName() {
+        assertEquals(ClipboardImportPayload.Empty, ChecklistTransferCodec.parseClipboardPayload("  \uFEFF  "))
+
+        val malformed = """{ "format": "totalcheck.checklist.v1", "items": [broken """
+        assertTrue(ChecklistTransferCodec.parseClipboardPayload(malformed) is ClipboardImportPayload.InvalidJson)
+
+        val missingItems = """{ "format": "totalcheck.checklist.v1", "checklist": { "name": "Test" } }"""
+        assertTrue(ChecklistTransferCodec.parseClipboardPayload(missingItems) is ClipboardImportPayload.InvalidJson)
+
+        val plainFallback = ChecklistTransferCodec.parseClipboardPayload("錢包、鑰匙")
+        assertTrue(plainFallback is ClipboardImportPayload.PlainTextItems)
+        assertEquals(listOf("錢包", "鑰匙"), (plainFallback as ClipboardImportPayload.PlainTextItems).items.map { it.label })
+
+        val markdown = ChecklistTransferCodec.buildItemsMarkdownText(
+            checklistName = "日常",
+            activeItems = listOf(
+                CheckItemEntity(id = 1L, checklistId = 1L, label = "鑰匙", isChecked = true, sortOrder = 1),
+                CheckItemEntity(id = 2L, checklistId = 1L, label = "錢包", isChecked = false, sortOrder = 0),
+            )
+        )
+        assertEquals("# 日常\n- [ ] 錢包\n- [x] 鑰匙", markdown)
+
+        assertEquals("旅行_清單.json", ChecklistTransferCodec.suggestExportFileName("  旅行/清單:*?  "))
+        assertEquals("totalcheck_checklist.json", ChecklistTransferCodec.suggestExportFileName("///...   "))
+    }
+
+    @Test
+    fun appBackupCodec_roundTripsCustomColorsTagsDisplayConfigsAndExcludesVoiceSettings() {
+        val targetDay = LocalDate.of(2026, 11, 30).toEpochDay()
+        val checklists = listOf(
+            ChecklistEntity(id = 2L, name = "第二清單", sortOrder = 1),
+            ChecklistEntity(id = 1L, name = "第一清單", sortOrder = 0),
+        )
+        val items = listOf(
+            CheckItemEntity(id = 10L, checklistId = 1L, label = "證件", isChecked = true, sortOrder = 0, tags = "重要,#list:專屬"),
+            CheckItemEntity(id = 11L, checklistId = 1L, label = "舊票根", isChecked = false, sortOrder = 1, isArchived = true),
+            CheckItemEntity(id = 20L, checklistId = 2L, label = "水壺", isChecked = false, sortOrder = 0),
+        )
+        val reminders = listOf(
+            ReminderEntity(
+                id = 5L,
+                checklistId = 1L,
+                itemId = 10L,
+                hour = 9,
+                minute = 15,
+                repeatDaysBitmask = 0,
+                targetDateEpochDay = targetDay,
+                isEnabled = true,
+            )
+        )
+        val displayConfig = ChecklistDisplayConfig(uncheckedLabel = "缺", checkedLabel = "有")
+        val json = AppBackupCodec.buildAppBackupJson(
+            preferences = AppBackupPreferences(
+                isDarkMode = false,
+                useDynamicColor = false,
+                appLanguage = AppLanguage.EN,
+                customPrimaryArgb = 0xFF10B981.toInt(),
+                customTertiaryArgb = 0xFFEF4444.toInt(),
+            ),
+            globalTags = listOf(TagDefinition("重要", "star", TagScope.GLOBAL)),
+            checklists = checklists,
+            allItems = items,
+            allReminders = reminders,
+            checklistTagPools = mapOf(1L to listOf(TagDefinition("專屬", "key", TagScope.CHECKLIST))),
+            checklistDisplayConfigs = mapOf(1L to displayConfig),
+            exportedAtMillis = 1_765_000_000_000L,
+        )
+
+        // ADR-04: Offline voice settings are device-bound and MUST NOT be persisted in backup JSON
+        assertFalse(json.contains("voice", ignoreCase = true))
+        assertFalse(json.contains("speech", ignoreCase = true))
+
+        val parsed = AppBackupCodec.parseAppBackupJson(json)
+        assertTrue(parsed is AppBackupParseResult.Success)
+        val payload = (parsed as AppBackupParseResult.Success).payload
+
+        assertEquals(1_765_000_000_000L, payload.exportedAtMillis)
+        assertEquals(2, payload.checklistCount)
+        assertEquals(2, payload.activeItemCount)
+        assertEquals(1, payload.archivedItemCount)
+        assertEquals(1, payload.reminderCount)
+        assertEquals(1, payload.globalTagCount)
+        assertEquals("第一清單", payload.checklists[0].name)
+        assertEquals("第二清單", payload.checklists[1].name)
+        assertEquals(displayConfig.normalized(), payload.checklists[0].displayConfig)
+
+        val prefs = payload.preferences!!
+        assertFalse(prefs.isDarkMode)
+        assertEquals(AppLanguage.EN, prefs.appLanguage)
+        assertEquals(0xFF10B981.toInt(), prefs.customPrimaryArgb)
+        assertEquals(0xFFEF4444.toInt(), prefs.customTertiaryArgb)
+    }
+
+    @Test
+    fun appBackupCodec_detectsSingleChecklistFormatAndRejectsEmptyOrMalformedJson() {
+        assertEquals(AppBackupParseResult.Empty, AppBackupCodec.parseAppBackupJson("   "))
+        assertTrue(AppBackupCodec.parseAppBackupJson("{invalid") is AppBackupParseResult.Invalid)
+        assertTrue(AppBackupCodec.parseAppBackupJson("""{"unrelated": true}""") is AppBackupParseResult.Invalid)
+        assertTrue(
+            AppBackupCodec.parseAppBackupJson(
+                """{"format": "totalcheck.app_backup.v1", "globalTags": []}"""
+            ) is AppBackupParseResult.Invalid
+        )
+
+        val singleChecklistJson = """
+            {
+              "format": "totalcheck.checklist.v1",
+              "schemaVersion": 1,
+              "checklist": {"name": "單清單"},
+              "items": []
+            }
+        """.trimIndent()
+        assertEquals(
+            AppBackupParseResult.SingleChecklistFormatDetected,
+            AppBackupCodec.parseAppBackupJson(singleChecklistJson)
+        )
+    }
+
+    @Test
+    fun displayConfigJsonCodec_roundTripsAndHandlesNullOrCorruptInput() {
+        val custom = ChecklistDisplayConfig(
+            uncheckedLabel = "待做",
+            checkedLabel = "完成",
+            remainingPrefix = "剩餘",
+            allDoneLabel = "全部完成",
+            quickInputPlaceholder = "新增待辦..."
+        ).normalized()
+
+        val encoded = ChecklistDisplayConfig.serializeMap(mapOf(1L to custom, 2L to ChecklistDisplayConfig(), -1L to custom))
+        val decoded = ChecklistDisplayConfig.deserializeMap(encoded)
+        assertEquals(mapOf(1L to custom), decoded)
+
+        assertEquals(ChecklistDisplayConfig(), ChecklistDisplayConfig.fromJsonObject(null))
+        assertTrue(ChecklistDisplayConfig.deserializeMap(null).isEmpty())
+        assertTrue(ChecklistDisplayConfig.deserializeMap("not-json").isEmpty())
+    }
+}
