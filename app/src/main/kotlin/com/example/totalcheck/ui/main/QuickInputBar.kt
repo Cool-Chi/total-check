@@ -3,6 +3,7 @@ package com.example.totalcheck.ui.main
 import android.Manifest
 import android.app.Activity
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -142,7 +143,7 @@ internal fun QuickInputBarHost(
     appLanguage: AppLanguage,
     offlineSpeechAvailability: OfflineSpeechAvailability,
     voiceInputSettings: VoiceInputSettings,
-    speechSupportByKey: Map<String, EngineSupportSnapshot> = emptyMap(),
+    speechSupportByKey: ImmutableMap<String, EngineSupportSnapshot> = ImmutableMap(emptyMap()),
     isVoiceInputBlocked: Boolean,
     onVoiceMessage: (Int) -> Unit,
     onSpeechDiagnosticError: (SpeechDiagnosticError) -> Unit = {},
@@ -199,7 +200,7 @@ private fun QuickInputBar(
     appLanguage: AppLanguage,
     offlineSpeechAvailability: OfflineSpeechAvailability,
     voiceInputSettings: VoiceInputSettings,
-    speechSupportByKey: Map<String, EngineSupportSnapshot>,
+    speechSupportByKey: ImmutableMap<String, EngineSupportSnapshot>,
     isVoiceInputBlocked: Boolean,
     onVoiceMessage: (Int) -> Unit,
     onSpeechDiagnosticError: (SpeechDiagnosticError) -> Unit,
@@ -244,7 +245,7 @@ private fun QuickInputBar(
     val currentAppLanguage by rememberUpdatedState(appLanguage)
     val currentOfflineSpeechAvailability by rememberUpdatedState(offlineSpeechAvailability)
     val currentVoiceInputSettings by rememberUpdatedState(voiceInputSettings)
-    val currentSpeechSupportByKey by rememberUpdatedState(speechSupportByKey)
+    val currentSpeechSupportByKey by rememberUpdatedState(speechSupportByKey.map)
     val currentIsVoiceInputBlocked by rememberUpdatedState(isVoiceInputBlocked)
     val currentOnSpeechDiagnosticError by rememberUpdatedState(onSpeechDiagnosticError)
     val currentOnSpeechDiagnosticSuccess by rememberUpdatedState(onSpeechDiagnosticSuccess)
@@ -869,8 +870,8 @@ private fun QuickInputBar(
                                             tactileHaptics.performErrorShake()
                                             currentOnSpeechDiagnosticError(
                                                 SpeechDiagnosticError(
-                                                    errorCode = android.speech.SpeechRecognizer.ERROR_CLIENT,
-                                                    errorName = speechErrorCodeName(android.speech.SpeechRecognizer.ERROR_CLIENT),
+                                                    errorCode = SpeechRecognizer.ERROR_CLIENT,
+                                                    errorName = speechErrorCodeName(SpeechRecognizer.ERROR_CLIENT),
                                                     engineLabel = "ACTION_RECOGNIZE_SPEECH",
                                                     attemptedLanguage = matchedTag
                                                 )

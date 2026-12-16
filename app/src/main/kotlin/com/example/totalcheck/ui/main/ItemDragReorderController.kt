@@ -523,10 +523,10 @@ internal fun Modifier.itemDragReorderGesture(
 @Composable
 internal fun FloatingDraggedItemOverlay(
     controller: ItemDragReorderController,
-    itemRemindersById: Map<Long, ReminderEntity>,
-    itemAutoRestoresById: Map<Long, ReminderEntity>,
+    itemRemindersById: ImmutableMap<Long, ReminderEntity>,
+    itemAutoRestoresById: ImmutableMap<Long, ReminderEntity>,
     displayConfig: ChecklistDisplayConfig,
-    mergedAvailableTags: List<TagDefinition>
+    mergedAvailableTags: ImmutableList<TagDefinition>
 ) {
     val draggedItem = remember(controller.draggedItemId, controller.workingItems) {
         val id = controller.draggedItemId ?: return@remember null
@@ -538,10 +538,10 @@ internal fun FloatingDraggedItemOverlay(
             onToggle = {},
             isEditing = false,
             isFloatingDragged = !controller.isSettlingDrop,
-            hasAutoRestore = itemAutoRestoresById[draggedItem.id]?.isEnabled == true,
+            hasAutoRestore = itemAutoRestoresById.map[draggedItem.id]?.isEnabled == true,
             displayConfig = displayConfig,
             tagPool = mergedAvailableTags,
-            activeItemReminder = itemRemindersById[draggedItem.id],
+            activeItemReminder = itemRemindersById.map[draggedItem.id],
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)

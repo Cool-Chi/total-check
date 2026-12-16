@@ -936,24 +936,26 @@ class MainViewModelAndStateTest {
                     uptimeMillisProvider = { testScheduler.currentTime },
                 )
 
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.workspaceState.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.isStartupLoading.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.checklists.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.itemsByChecklist.collect() }
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.themeState.collect() }
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.settingsState.collect() }
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.reminderState.collect() }
 
                 runCurrent()
                 // Still holding skeleton before 700ms elapses
-                assertTrue(vm.workspaceState.value.isStartupLoading)
+                assertTrue(vm.isStartupLoading.value)
 
                 advanceTimeBy(699L)
                 runCurrent()
-                assertTrue(vm.workspaceState.value.isStartupLoading)
+                assertTrue(vm.isStartupLoading.value)
 
                 advanceTimeBy(1L)
                 runCurrent()
-                assertFalse(vm.workspaceState.value.isStartupLoading)
-                assertEquals(listOf(checklist), vm.workspaceState.value.checklists)
-                assertEquals(listOf(item), vm.workspaceState.value.itemsByChecklist[1L])
+                assertFalse(vm.isStartupLoading.value)
+                assertEquals(listOf(checklist), vm.checklists.value)
+                assertEquals(listOf(item), vm.itemsByChecklist.value[1L])
                 assertFalse(vm.themeState.value.isDarkMode)
                 assertTrue(vm.themeState.value.useDynamicColor)
                 assertEquals(listOf(reminder), vm.reminderState.value.reminders)
@@ -1029,7 +1031,9 @@ class MainViewModelAndStateTest {
                     ioDispatcher = dispatcher,
                     uptimeMillisProvider = { testScheduler.currentTime },
                 )
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.workspaceState.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.checklists.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.isStartupLoading.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filterState.collect() }
                 advanceTimeBy(700L)
                 runCurrent()
 

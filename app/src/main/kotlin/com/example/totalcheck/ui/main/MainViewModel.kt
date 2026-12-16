@@ -72,7 +72,7 @@ class MainViewModel(
         defaultDispatcher = defaultDispatcher,
     )
 
-    val reminders: StateFlow<List<ReminderEntity>> = repository.observeAllReminders()
+    private val reminders: StateFlow<List<ReminderEntity>> = repository.observeAllReminders()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -94,22 +94,6 @@ class MainViewModel(
 
     private val _themeConfig = MutableStateFlow<ThemeConfig?>(null)
     val themeConfig: StateFlow<ThemeConfig?> = _themeConfig.asStateFlow()
-
-    val isDarkMode: StateFlow<Boolean> = themeConfig
-        .map { it?.isDarkMode ?: true }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = true,
-        )
-
-    val useDynamicColor: StateFlow<Boolean> = themeConfig
-        .map { it?.useDynamicColor ?: false }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = false,
-        )
 
     val appLanguage: StateFlow<AppLanguage> = preferences.appLanguage
         .stateIn(
@@ -205,29 +189,7 @@ class MainViewModel(
         },
     )
 
-    // ---- Fine-grained domain StateFlow slices (coexisting with legacy flows) ----
-
-    val workspaceState: StateFlow<MainWorkspaceState> = combine(
-        combine(checklists, itemsByChecklist, archivedItemsByChecklist) { lists, active, archived ->
-            Triple(lists, active, archived)
-        },
-        combine(selectedChecklistId, filterState, isStartupLoading) { selectedId, filter, loading ->
-            Triple(selectedId, filter, loading)
-        },
-    ) { data, ui ->
-        MainWorkspaceState(
-            checklists = data.first,
-            itemsByChecklist = data.second,
-            archivedItemsByChecklist = data.third,
-            selectedChecklistId = ui.first,
-            filterState = ui.second,
-            isStartupLoading = ui.third,
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MainWorkspaceState(),
-    )
+    // ---- Fine-grained domain StateFlow slices ----
 
     val themeState: StateFlow<MainThemeState> = themeConfig
         .map { cfg ->

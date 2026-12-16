@@ -136,11 +136,8 @@ internal fun ChecklistPageContent(
     onExportChecklistJsonFile: (Long) -> Unit
 ) {
     val items = stableItems.items
-    val archivedItems = stableArchivedItems.items
-    val globalTagPool = stableGlobalTagPool.items
-    val checklistTagPool = stableChecklistTagPool.items
-    val mergedAvailableTags = remember(globalTagPool, checklistTagPool) {
-        globalTagPool + checklistTagPool
+    val stableMergedAvailableTags = remember(stableGlobalTagPool, stableChecklistTagPool) {
+        ImmutableList(stableGlobalTagPool.items + stableChecklistTagPool.items)
     }
     val showUncheckedOnly = filterState.showUncheckedOnly
     val itemRemindersById = stableItemRemindersById.map
@@ -152,6 +149,8 @@ internal fun ChecklistPageContent(
     val scope = rememberCoroutineScope()
 
     val currentChecklist by rememberUpdatedState(checklist)
+    val currentChecklistReminder by rememberUpdatedState(checklistReminder)
+    val currentFilterState by rememberUpdatedState(filterState)
     val currentItemsState = rememberUpdatedState(items)
     val currentItemRemindersById by rememberUpdatedState(itemRemindersById)
     val currentItemAutoRestoresById by rememberUpdatedState(itemAutoRestoresById)
@@ -160,6 +159,7 @@ internal fun ChecklistPageContent(
     val currentEditingItemIdState = rememberUpdatedState(editingItemId)
     val currentIsActivePageProvider by rememberUpdatedState(isActivePageProvider)
     val currentOnCommitActiveInlineEdit by rememberUpdatedState(onCommitActiveInlineEdit)
+    val currentOnCancelEdit by rememberUpdatedState(onCancelEdit)
     val currentOnStartEdit by rememberUpdatedState(onStartEdit)
     val currentOnEditDraftChanged by rememberUpdatedState(onEditDraftChanged)
     val currentOnConfirmEdit by rememberUpdatedState(onConfirmEdit)
@@ -167,6 +167,7 @@ internal fun ChecklistPageContent(
     val currentOnClearEditingIfMatches by rememberUpdatedState(onClearEditingIfMatches)
     val currentOnOpenModal by rememberUpdatedState(onOpenModal)
     val currentOnReminderLongPress by rememberUpdatedState(onReminderLongPress)
+    val currentOnExportChecklistJsonFile by rememberUpdatedState(onExportChecklistJsonFile)
 
     val pageCollapseProvider: () -> Float = remember(
         checklist.id,
@@ -327,6 +328,224 @@ internal fun ChecklistPageContent(
         { dragController.magneticAttractor.weightState.floatValue }
     }
 
+    // 穩定化資訊卡（UI-11）事件回呼：避免單一項目勾選重組 ChecklistPageContent 時重建 Lambda 導致資訊卡整卡重組
+    val onUpdateDisplayConfigStable = remember(checklist.id, viewModel) {
+        { updated: ChecklistDisplayConfig ->
+            viewModel.updateChecklistDisplayConfig(checklist.id, updated)
+        }
+    }
+    val onResetDisplayConfigStable = remember(checklist.id, viewModel) {
+        {
+            viewModel.resetChecklistDisplayConfig(checklist.id)
+        }
+    }
+    val onToggleFilterStable = remember(viewModel) {
+        {
+            viewModel.toggleFilterUncheckedOnly()
+        }
+    }
+    val onLongClickFilterStable = remember(checklist.id, tactileHaptics) {
+        {
+            tactileHaptics.performHoldChargeComplete()
+            currentOnOpenModal(
+                ChecklistModalContent.SelectFilterTag(
+                    activeTagToken = currentFilterState.effectiveSelectedTagsForChecklist(checklist.id).firstOrNull(),
+                    checklistId = checklist.id
+                ),
+                null
+            )
+        }
+    }
+    val onResetChecklistStable = remember(checklist.id, viewModel, feedbackCoordinator, stagingJobs) {
+        {
+            currentOnCancelEdit()
+            stagingJobs.values.forEach { it.cancel() }
+            stagingJobs.clear()
+            stagingCheckedItemIds = emptySet()
+            val checkedInOrder = currentItemsState.value.filter { it.isChecked }.map { it.id }
+            if (!isReducedMotionState.value && checkedInOrder.isNotEmpty()) {
+                val delays = checkedInOrder.mapIndexed { idx, id ->
+                    id to (20 + idx * 35).coerceAtMost(560)
+                }.toMap()
+                resetWave = ResetWaveState(
+                    waveKey = resetWave.waveKey + 1,
+                    delaysByItemId = delays,
+                    triggeredAtUptimeMs = SystemClock.uptimeMillis()
+                )
+            } else {
+                resetWave = ResetWaveState(waveKey = resetWave.waveKey + 1)
+            }
+            val checklistName = currentChecklist.name
+            viewModel.resetChecklist(checklist.id) { checkedSnapshot ->
+                feedbackCoordinator.showUndoable(
+                    R.string.snackbar_reset_checklist,
+                    checklistName
+                ) {
+                    viewModel.restoreCheckedStates(checkedSnapshot)
+                }
+            }
+        }
+    }
+    val onUnarchiveItemStable = remember(viewModel, feedbackCoordinator) {
+        { archivedItem: CheckItemEntity ->
+            viewModel.unarchiveItem(archivedItem) {
+                feedbackCoordinator.showMessage(
+                    R.string.snackbar_unarchived_item,
+                    archivedItem.label
+                )
+            }
+        }
+    }
+    val onDeleteArchivedItemForeverStable = remember(viewModel, feedbackCoordinator) {
+        { archivedItem: CheckItemEntity ->
+            viewModel.deleteItem(archivedItem) {
+                feedbackCoordinator.showMessage(
+                    R.string.snackbar_deleted_archived_item,
+                    archivedItem.label
+                )
+            }
+        }
+    }
+    val onCreateTagInPoolStable = remember(checklist.id, viewModel, feedbackCoordinator) {
+        { name: String, iconKey: String, tagScope: TagScope ->
+            viewModel.createTagInPool(
+                name = name,
+                iconKey = iconKey,
+                scope = tagScope,
+                checklistId = if (tagScope == TagScope.CHECKLIST) checklist.id else null
+            ) { created ->
+                feedbackCoordinator.showMessage(
+                    R.string.snackbar_created_pool_tag,
+                    created.name
+                )
+            }
+        }
+    }
+    val onUpdateTagInPoolStable = remember(checklist.id, viewModel, feedbackCoordinator) {
+        { originalTag: TagDefinition, newName: String, newIconKey: String ->
+            viewModel.updateTagInPool(
+                originalTag = originalTag,
+                newName = newName,
+                newIconKey = newIconKey,
+                checklistId = if (originalTag.scope == TagScope.CHECKLIST) checklist.id else null
+            ) { outcome ->
+                feedbackCoordinator.showTagUpdateOutcome(outcome)
+            }
+        }
+    }
+    val onDeleteTagFromPoolStable = remember(checklist.id, viewModel, feedbackCoordinator) {
+        { tagDef: TagDefinition ->
+            viewModel.deleteTagFromPool(
+                tag = tagDef,
+                checklistId = if (tagDef.scope == TagScope.CHECKLIST) checklist.id else null
+            ) { snapshot ->
+                feedbackCoordinator.showUndoable(
+                    R.string.snackbar_deleted_pool_tag,
+                    snapshot.tag.name
+                ) {
+                    viewModel.restoreDeletedTag(snapshot)
+                }
+            }
+        }
+    }
+    val onImportFromClipboardStable = remember(checklist.id, context, viewModel, feedbackCoordinator) {
+        { onCreatedNewChecklist: () -> Unit ->
+            val rawClipboard = ClipboardHelper.getText(context)
+            val fallbackName = context.getString(R.string.transfer_default_imported_list_name)
+            viewModel.importFromClipboardText(
+                targetChecklistId = checklist.id,
+                rawText = rawClipboard,
+                fallbackChecklistName = fallbackName
+            ) { outcome ->
+                feedbackCoordinator.showClipboardImportOutcome(
+                    outcome = outcome,
+                    onCreatedNewChecklist = onCreatedNewChecklist,
+                    onUndoAppended = { insertedIds ->
+                        viewModel.undoBulkImportedItems(insertedIds)
+                    }
+                )
+            }
+        }
+    }
+    val onExportTextToClipboardStable = remember(checklist.id, context, viewModel, feedbackCoordinator) {
+        {
+            val text = viewModel.buildChecklistTextExport(checklist.id)
+            if (text != null) {
+                ClipboardHelper.setText(context, text)
+                feedbackCoordinator.showMessage(R.string.snackbar_transfer_copied_text)
+            }
+        }
+    }
+    val onExportJsonToClipboardStable = remember(checklist.id, context, viewModel, feedbackCoordinator) {
+        {
+            val export = viewModel.buildChecklistFullJsonExport(checklist.id)
+            if (export != null) {
+                ClipboardHelper.setText(context, export.second)
+                feedbackCoordinator.showMessage(R.string.snackbar_transfer_copied_json)
+            }
+        }
+    }
+    val onExportJsonToFileStable = remember(checklist.id) {
+        {
+            currentOnExportChecklistJsonFile(checklist.id)
+        }
+    }
+    val onOpenChecklistReminderStable = remember(checklist.id, reminderButtonFocusRequester) {
+        {
+            currentOnOpenModal(
+                ChecklistModalContent.ConfigureReminder(
+                    checklist = currentChecklist,
+                    item = null,
+                    existingReminder = currentChecklistReminder,
+                ),
+                reminderButtonFocusRequester
+            )
+        }
+    }
+    val onQuickChecklistReminder15mStable = remember(checklist.id) {
+        {
+            currentOnReminderLongPress(
+                checklist.id,
+                null,
+                currentChecklistReminder?.isEnabled == true
+            )
+        }
+    }
+    val onRenameChecklistStable = remember(checklist.id, renameButtonFocusRequester) {
+        {
+            currentOnOpenModal(
+                ChecklistModalContent.RenameChecklist(currentChecklist),
+                renameButtonFocusRequester
+            )
+        }
+    }
+    val onLongClickRenameChecklistStable = remember(checklist.id, tactileHaptics, viewModel, renameButtonFocusRequester) {
+        {
+            tactileHaptics.performHoldChargeComplete()
+            val currentTheme = viewModel.themeConfig.value
+            currentOnOpenModal(
+                ChecklistModalContent.CustomizeThemeColors(
+                    isDarkMode = currentTheme?.isDarkMode ?: true,
+                    useDynamicColor = currentTheme?.useDynamicColor ?: false,
+                    initialPrimaryArgb = currentTheme?.customPrimaryArgb,
+                    initialTertiaryArgb = currentTheme?.customTertiaryArgb,
+                ),
+                renameButtonFocusRequester
+            )
+        }
+    }
+    val onDeleteChecklistStable = remember(checklist.id, deleteButtonFocusRequester) {
+        {
+            currentOnOpenModal(
+                ChecklistModalContent.DeleteChecklistConfirm(
+                    checklist = currentChecklist,
+                    itemCount = currentItemsState.value.size
+                ),
+                deleteButtonFocusRequester
+            )
+        }
+    }
+
     Layout(
         modifier = Modifier
             .fillMaxSize()
@@ -338,200 +557,33 @@ internal fun ChecklistPageContent(
                 totalCount = totalCount,
                 progressProvider = progressProvider,
                 filterState = filterState,
-                globalTagPool = globalTagPool,
-                checklistTagPool = checklistTagPool,
+                globalTagPool = stableGlobalTagPool,
+                checklistTagPool = stableChecklistTagPool,
                 displayConfig = displayConfig,
-                onUpdateDisplayConfig = { updated ->
-                    viewModel.updateChecklistDisplayConfig(checklist.id, updated)
-                },
-                onResetDisplayConfig = {
-                    viewModel.resetChecklistDisplayConfig(checklist.id)
-                },
-                onToggleFilter = { viewModel.toggleFilterUncheckedOnly() },
-                onLongClickFilter = {
-                    tactileHaptics.performHoldChargeComplete()
-                    onOpenModal(
-                        ChecklistModalContent.SelectFilterTag(
-                            activeTagToken = filterState.effectiveSelectedTagsForChecklist(checklist.id).firstOrNull(),
-                            checklistId = checklist.id
-                        ),
-                        null
-                    )
-                },
-                onReset = {
-                    onCancelEdit()
-                    stagingJobs.values.forEach { it.cancel() }
-                    stagingJobs.clear()
-                    stagingCheckedItemIds = emptySet()
-                    val checkedInOrder = currentItemsState.value.filter { it.isChecked }.map { it.id }
-                    if (!isReducedMotion && checkedInOrder.isNotEmpty()) {
-                        val delays = checkedInOrder.mapIndexed { idx, id ->
-                            id to (20 + idx * 35).coerceAtMost(560)
-                        }.toMap()
-                        resetWave = ResetWaveState(
-                            waveKey = resetWave.waveKey + 1,
-                            delaysByItemId = delays,
-                            triggeredAtUptimeMs = SystemClock.uptimeMillis()
-                        )
-                    } else {
-                        resetWave = ResetWaveState(waveKey = resetWave.waveKey + 1)
-                    }
-                    viewModel.resetChecklist(checklist.id) { checkedSnapshot ->
-                        feedbackCoordinator.showUndoable(
-                            R.string.snackbar_reset_checklist,
-                            checklist.name
-                        ) {
-                            viewModel.restoreCheckedStates(checkedSnapshot)
-                        }
-                    }
-                },
+                onUpdateDisplayConfig = onUpdateDisplayConfigStable,
+                onResetDisplayConfig = onResetDisplayConfigStable,
+                onToggleFilter = onToggleFilterStable,
+                onLongClickFilter = onLongClickFilterStable,
+                onReset = onResetChecklistStable,
                 canDeleteChecklist = canDeleteChecklist,
                 archivedCount = archivedItemsCount,
-                archivedItems = archivedItems,
-                onUnarchiveItem = { archivedItem ->
-                    viewModel.unarchiveItem(archivedItem) {
-                        feedbackCoordinator.showMessage(
-                            R.string.snackbar_unarchived_item,
-                            archivedItem.label
-                        )
-                    }
-                },
-                onDeleteArchivedItemForever = { archivedItem ->
-                    viewModel.deleteItem(archivedItem) {
-                        feedbackCoordinator.showMessage(
-                            R.string.snackbar_deleted_archived_item,
-                            archivedItem.label
-                        )
-                    }
-                },
-                onCreateTagInPool = { name, iconKey, tagScope ->
-                    viewModel.createTagInPool(
-                        name = name,
-                        iconKey = iconKey,
-                        scope = tagScope,
-                        checklistId = if (tagScope == TagScope.CHECKLIST) checklist.id else null
-                    ) { created ->
-                        feedbackCoordinator.showMessage(
-                            R.string.snackbar_created_pool_tag,
-                            created.name
-                        )
-                    }
-                },
-                onUpdateTagInPool = { originalTag, newName, newIconKey ->
-                    viewModel.updateTagInPool(
-                        originalTag = originalTag,
-                        newName = newName,
-                        newIconKey = newIconKey,
-                        checklistId = if (originalTag.scope == TagScope.CHECKLIST) checklist.id else null
-                    ) { outcome ->
-                        when (outcome) {
-                            is MainViewModel.UpdateTagOutcome.Updated -> {
-                                feedbackCoordinator.showMessage(
-                                    R.string.snackbar_updated_pool_tag,
-                                    outcome.tag.name
-                                )
-                            }
-                            MainViewModel.UpdateTagOutcome.DuplicateName -> {
-                                feedbackCoordinator.showMessage(R.string.tag_edit_duplicate_name_error)
-                            }
-                            MainViewModel.UpdateTagOutcome.NoChange -> Unit
-                        }
-                    }
-                },
-                onDeleteTagFromPool = { tagDef ->
-                    viewModel.deleteTagFromPool(
-                        tag = tagDef,
-                        checklistId = if (tagDef.scope == TagScope.CHECKLIST) checklist.id else null
-                    ) { snapshot ->
-                        feedbackCoordinator.showUndoable(
-                            R.string.snackbar_deleted_pool_tag,
-                            snapshot.tag.name
-                        ) {
-                            viewModel.restoreDeletedTag(snapshot)
-                        }
-                    }
-                },
-                onImportFromClipboard = { onCreatedNewChecklist ->
-                    val rawClipboard = ClipboardHelper.getText(context)
-                    val fallbackName = context.getString(R.string.transfer_default_imported_list_name)
-                    viewModel.importFromClipboardText(
-                        targetChecklistId = checklist.id,
-                        rawText = rawClipboard,
-                        fallbackChecklistName = fallbackName
-                    ) { outcome ->
-                        feedbackCoordinator.showClipboardImportOutcome(
-                            outcome = outcome,
-                            onCreatedNewChecklist = onCreatedNewChecklist,
-                            onUndoAppended = { insertedIds ->
-                                viewModel.undoBulkImportedItems(insertedIds)
-                            }
-                        )
-                    }
-                },
-                onExportTextToClipboard = {
-                    val text = viewModel.buildChecklistTextExport(checklist.id)
-                    if (text != null) {
-                        ClipboardHelper.setText(context, text)
-                        feedbackCoordinator.showMessage(R.string.snackbar_transfer_copied_text)
-                    }
-                },
-                onExportJsonToClipboard = {
-                    val export = viewModel.buildChecklistFullJsonExport(checklist.id)
-                    if (export != null) {
-                        ClipboardHelper.setText(context, export.second)
-                        feedbackCoordinator.showMessage(R.string.snackbar_transfer_copied_json)
-                    }
-                },
-                onExportJsonToFile = {
-                    onExportChecklistJsonFile(checklist.id)
-                },
+                archivedItems = stableArchivedItems,
+                onUnarchiveItem = onUnarchiveItemStable,
+                onDeleteArchivedItemForever = onDeleteArchivedItemForeverStable,
+                onCreateTagInPool = onCreateTagInPoolStable,
+                onUpdateTagInPool = onUpdateTagInPoolStable,
+                onDeleteTagFromPool = onDeleteTagFromPoolStable,
+                onImportFromClipboard = onImportFromClipboardStable,
+                onExportTextToClipboard = onExportTextToClipboardStable,
+                onExportJsonToClipboard = onExportJsonToClipboardStable,
+                onExportJsonToFile = onExportJsonToFileStable,
                 activeChecklistReminder = checklistReminder,
                 hasAnyActiveItemReminder = hasAnyActiveItemReminder,
-                onOpenChecklistReminder = {
-                    onOpenModal(
-                        ChecklistModalContent.ConfigureReminder(
-                            checklist = checklist,
-                            item = null,
-                            existingReminder = checklistReminder,
-                        ),
-                        reminderButtonFocusRequester
-                    )
-                },
-                onQuickChecklistReminder15m = {
-                    onReminderLongPress(
-                        checklist.id,
-                        null,
-                        checklistReminder?.isEnabled == true
-                    )
-                },
-                onRenameChecklist = {
-                    onOpenModal(
-                        ChecklistModalContent.RenameChecklist(checklist),
-                        renameButtonFocusRequester
-                    )
-                },
-                onLongClickRenameChecklist = {
-                    tactileHaptics.performHoldChargeComplete()
-                    val currentTheme = viewModel.themeConfig.value
-                    onOpenModal(
-                        ChecklistModalContent.CustomizeThemeColors(
-                            isDarkMode = currentTheme?.isDarkMode ?: true,
-                            useDynamicColor = currentTheme?.useDynamicColor ?: false,
-                            initialPrimaryArgb = currentTheme?.customPrimaryArgb,
-                            initialTertiaryArgb = currentTheme?.customTertiaryArgb,
-                        ),
-                        renameButtonFocusRequester
-                    )
-                },
-                onDeleteChecklist = {
-                    onOpenModal(
-                        ChecklistModalContent.DeleteChecklistConfirm(
-                            checklist = checklist,
-                            itemCount = currentItemsState.value.size
-                        ),
-                        deleteButtonFocusRequester
-                    )
-                },
+                onOpenChecklistReminder = onOpenChecklistReminderStable,
+                onQuickChecklistReminder15m = onQuickChecklistReminder15mStable,
+                onRenameChecklist = onRenameChecklistStable,
+                onLongClickRenameChecklist = onLongClickRenameChecklistStable,
+                onDeleteChecklist = onDeleteChecklistStable,
                 onSettingsPanelOpenChanged = onSettingsPanelOpenChanged,
                 onSettingsTextInputFocusChanged = onSettingsTextInputFocusChanged,
                 reminderButtonFocusRequester = reminderButtonFocusRequester,
@@ -821,7 +873,7 @@ internal fun ChecklistPageContent(
                             editFocusProgressProvider = editFocusProgressProvider,
                             hasAutoRestore = itemAutoRestore?.isEnabled == true,
                             displayConfig = displayConfig,
-                            tagPool = mergedAvailableTags,
+                            tagPool = stableMergedAvailableTags,
                             activeItemReminder = itemReminder,
                             onOpenItemReminder = onOpenItemReminder,
                             onQuickItemReminder15m = onQuickItemReminder15m,
@@ -851,10 +903,10 @@ internal fun ChecklistPageContent(
 
                 FloatingDraggedItemOverlay(
                     controller = dragController,
-                    itemRemindersById = itemRemindersById,
-                    itemAutoRestoresById = itemAutoRestoresById,
+                    itemRemindersById = stableItemRemindersById,
+                    itemAutoRestoresById = stableItemAutoRestoresById,
                     displayConfig = displayConfig,
-                    mergedAvailableTags = mergedAvailableTags
+                    mergedAvailableTags = stableMergedAvailableTags
                 )
             }
         }

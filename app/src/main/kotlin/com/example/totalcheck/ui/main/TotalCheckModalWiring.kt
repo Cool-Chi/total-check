@@ -67,6 +67,10 @@ internal fun TotalCheckQuickInputWiring(
         ?.let { checklistDisplayConfigs[it]?.quickInputPlaceholder }
         .orEmpty()
 
+    val stableSpeechSupportByKey = remember(offlineSpeechDiagnostics.supportByKey) {
+        ImmutableMap(offlineSpeechDiagnostics.supportByKey)
+    }
+
     QuickInputBarHost(
         activeChecklistId = activeChecklistId,
         activeChecklistIndex = activeChecklistIndex,
@@ -95,7 +99,7 @@ internal fun TotalCheckQuickInputWiring(
         appLanguage = appLanguage,
         offlineSpeechAvailability = offlineSpeechAvailability,
         voiceInputSettings = voiceInputSettings,
-        speechSupportByKey = offlineSpeechDiagnostics.supportByKey,
+        speechSupportByKey = stableSpeechSupportByKey,
         isVoiceInputBlocked = coordinator.editingItemId != null ||
             coordinator.isModalOpen ||
             coordinator.isGlobalSettingsOpen,
@@ -150,6 +154,11 @@ internal fun TotalCheckScopedModalWiring(
     } else {
         emptyMap()
     }
+
+    val stableTagPool = remember(tagPool) { ImmutableList(tagPool) }
+    val stableChecklistTagPools = remember(checklistTagPools) { ImmutableMap(checklistTagPools) }
+    val stableAllChecklists = remember(allChecklists) { ImmutableList(allChecklists) }
+    val stableItemsByChecklist = remember(itemsByChecklist) { ImmutableMap(itemsByChecklist) }
 
     val feedbackCoordinator = coordinator.feedbackCoordinator
     ScopedModalHost(
@@ -238,8 +247,8 @@ internal fun TotalCheckScopedModalWiring(
         onNotificationPermissionDenied = {
             feedbackCoordinator.showMessage(R.string.snackbar_notif_permission_denied)
         },
-        globalTagPool = tagPool,
-        checklistTagPools = checklistTagPools,
+        globalTagPool = stableTagPool,
+        checklistTagPools = stableChecklistTagPools,
         onSaveItemTags = { checklistId, itemId, previousTags, tags ->
             coordinator.closeModal(restoreFocus = true)
             viewModel.updateItemTags(checklistId, itemId, previousTags, tags)
@@ -248,8 +257,8 @@ internal fun TotalCheckScopedModalWiring(
             coordinator.closeModal(restoreFocus = true)
             viewModel.selectFilterTag(selectedTagToken, checklistId)
         },
-        allChecklists = allChecklists,
-        itemsByChecklist = itemsByChecklist,
+        allChecklists = stableAllChecklists,
+        itemsByChecklist = stableItemsByChecklist,
         onConfirmMigrateItem = { item, targetChecklistId, updatedLabel ->
             coordinator.closeModal(restoreFocus = false)
             viewModel.migrateItem(
@@ -430,18 +439,7 @@ internal fun TotalCheckGlobalSettingsWiring(
                 newName = newName,
                 newIconKey = newIconKey
             ) { outcome ->
-                when (outcome) {
-                    is MainViewModel.UpdateTagOutcome.Updated -> {
-                        feedbackCoordinator.showGlobalMessage(
-                            R.string.snackbar_updated_pool_tag,
-                            outcome.tag.name
-                        )
-                    }
-                    MainViewModel.UpdateTagOutcome.DuplicateName -> {
-                        feedbackCoordinator.showGlobalMessage(R.string.tag_edit_duplicate_name_error)
-                    }
-                    MainViewModel.UpdateTagOutcome.NoChange -> Unit
-                }
+                feedbackCoordinator.showTagUpdateOutcome(outcome, inGlobalOverlay = true)
             }
         },
         onDeleteGlobalTag = { tagDef ->

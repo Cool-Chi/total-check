@@ -30,17 +30,7 @@ import com.example.totalcheck.data.repository.UpsertReminderResult
 import com.example.totalcheck.data.widget.WidgetSyncManager
 import kotlinx.coroutines.flow.Flow
 
-// ---- Fine-grained immutable domain state slices (coexist with legacy StateFlows) ----
-
-@Immutable
-data class MainWorkspaceState(
-    val checklists: List<ChecklistEntity> = emptyList(),
-    val itemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
-    val archivedItemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
-    val selectedChecklistId: Long? = null,
-    val filterState: ChecklistFilterState = ChecklistFilterState(),
-    val isStartupLoading: Boolean = true,
-)
+// ---- Fine-grained immutable domain state slices ----
 
 @Immutable
 data class MainThemeState(

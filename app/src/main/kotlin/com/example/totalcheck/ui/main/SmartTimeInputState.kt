@@ -1,14 +1,18 @@
 package com.example.totalcheck.ui.main
 
+import androidx.compose.runtime.Immutable
+
 /**
- * 純 Kotlin 4 格時間直輸狀態機（零 Compose / Android 依賴，支援純 JVM 單元測試）。
+ * 4 格時間直輸狀態機（零 Android 框架依賴，支援純 JVM 單元測試，並以 @Immutable 保障 Compose 可跳過性）。
  */
+@Immutable
 internal data class TimeSlotState(
     val digit: Char? = null,
     val isAutoZero: Boolean = false,
     val entrySeq: Int = 0
 )
 
+@Immutable
 internal data class SmartTimeInputState(
     val slots: List<TimeSlotState> = List(4) { TimeSlotState() },
     val activeSlotIndex: Int = 0,

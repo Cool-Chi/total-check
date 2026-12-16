@@ -104,7 +104,7 @@ fun CapsuleCheckItemRow(
     isFloatingDragged: Boolean = false,
     hasAutoRestore: Boolean = false,
     displayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig(),
-    tagPool: List<TagDefinition> = emptyList(),
+    tagPool: ImmutableList<TagDefinition> = ImmutableList(emptyList()),
     activeItemReminder: ReminderEntity? = null,
     onOpenItemReminder: () -> Unit = {},
     onQuickItemReminder15m: () -> Unit = {},
@@ -162,7 +162,7 @@ fun CapsuleCheckItemRow(
     }
 
     val resolvedTags = remember(item.tags, tagPool) {
-        TagCatalog.resolveItemTagDefinitions(item.tags, tagPool)
+        TagCatalog.resolveItemTagDefinitions(item.tags, tagPool.items)
     }
     var isShowingTagsFace by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(isEditing) {

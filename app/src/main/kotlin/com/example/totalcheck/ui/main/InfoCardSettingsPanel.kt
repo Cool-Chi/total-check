@@ -135,13 +135,13 @@ internal fun InfoCardSettingsPanelContent(
     checklistId: Long,
     initialCardIndex: Int,
     onActiveCardIndexChanged: (Int) -> Unit,
-    checklistTagPool: List<TagDefinition>,
+    checklistTagPool: ImmutableList<TagDefinition>,
     onCreateTagInPool: (name: String, iconKey: String, scope: TagScope) -> Unit,
     onUpdateTagInPool: (originalTag: TagDefinition, newName: String, newIconKey: String) -> Unit = { _, _, _ -> },
     onDeleteTagFromPool: (TagDefinition) -> Unit,
     totalItemCount: Int,
     archivedCount: Int,
-    archivedItems: List<CheckItemEntity>,
+    archivedItems: ImmutableList<CheckItemEntity>,
     onUnarchiveItem: (CheckItemEntity) -> Unit,
     onDeleteArchivedItemForever: (CheckItemEntity) -> Unit,
     onImportFromClipboard: () -> Unit,
@@ -210,7 +210,7 @@ internal fun InfoCardSettingsPanelContent(
 
     LaunchedEffect(checklistTagPool, editingChecklistTag) {
         val currentEdit = editingChecklistTag
-        if (currentEdit != null && checklistTagPool.none { it.name == currentEdit.name }) {
+        if (currentEdit != null && checklistTagPool.items.none { it.name == currentEdit.name }) {
             editingChecklistTag = null
             checklistNewTagName = ""
             checklistSelectedIconKey = TagCatalog.DEFAULT_ICON_KEY
@@ -384,7 +384,7 @@ internal fun InfoCardSettingsPanelContent(
                         scope = TagScope.CHECKLIST,
                         title = stringResource(R.string.info_settings_card_checklist_title),
                         headerIcon = Icons.Outlined.LocalOffer,
-                        tags = checklistTagPool,
+                        tags = checklistTagPool.items,
                         newTagName = checklistNewTagName,
                         onNewTagNameChange = { checklistNewTagName = it },
                         selectedIconKey = checklistSelectedIconKey,
@@ -440,7 +440,7 @@ internal fun InfoCardSettingsPanelContent(
 
                     1 -> ArchivedItemsSettingsCard(
                         archivedCount = archivedCount,
-                        archivedItems = archivedItems,
+                        archivedItems = archivedItems.items,
                         onUnarchiveItem = onUnarchiveItem,
                         onDeleteArchivedItemForever = onDeleteArchivedItemForever,
                         cardTestTag = "settings_card_archived_items"
