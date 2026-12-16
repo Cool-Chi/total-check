@@ -10,20 +10,11 @@ import com.example.totalcheck.data.local.ItemStatusLogDao
 import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.local.ReminderDao
 import com.example.totalcheck.data.local.ReminderEntity
-import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.parser.FullChecklistTransferPayload
 import com.example.totalcheck.data.parser.ParsedItemDraft
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
-
-data class MigratedItemUndoSnapshot(
-    val originalItem: CheckItemEntity,
-    val targetChecklistId: Long,
-    val targetChecklistName: String,
-    val updatedLabel: String,
-    val removedTagCount: Int,
-)
 
 data class DeletedChecklistDbSnapshot(
     val checklist: ChecklistEntity,
@@ -33,9 +24,8 @@ data class DeletedChecklistDbSnapshot(
 
 /**
  * Core aggregate repository for checklists, items, in-place ordering, archive/migration,
- * and tag synchronization. Delegates backup transfer and reminder CRUD to focused
- * sub-repositories ([backupRepository] and [reminderRepository]) while preserving a
- * single compatible facade for callers.
+ * and tag synchronization. Delegates backup transfer, reminder CRUD, batch tag syncing,
+ * and initial seeding to focused collaborators while preserving a single compatible facade.
  */
 class ChecklistRepository(
     private val dao: ChecklistDao,
@@ -50,6 +40,28 @@ class ChecklistRepository(
     backupRepository: ChecklistBackupRepository? = null,
     reminderRepository: ReminderRepository? = null,
 ) {
+    private val seeder = DefaultChecklistSeeder(
+        dao = dao,
+        seedContentProvider = seedContentProvider,
+    )
+
+    private val tagSyncHelper = TagSyncHelper(
+        dao = dao,
+        itemStatusLogDao = itemStatusLogDao,
+        transactionRunner = transactionRunner,
+        widgetSyncPort = widgetSyncPort,
+        clock = clock,
+    )
+
+    private val itemStatusHelper = ItemStatusMutationHelper(
+        dao = dao,
+        reminderDao = reminderDao,
+        itemStatusLogDao = itemStatusLogDao,
+        transactionRunner = transactionRunner,
+        widgetSyncPort = widgetSyncPort,
+        clock = clock,
+    )
+
     val backupRepository: ChecklistBackupRepository = backupRepository ?: ChecklistBackupRepository(
         dao = dao,
         reminderDao = reminderDao,
@@ -57,7 +69,7 @@ class ChecklistRepository(
         transactionRunner = transactionRunner,
         reminderPort = reminderPort,
         widgetSyncPort = widgetSyncPort,
-        seedIfEmptyInTx = ::seedInitialDataInTx,
+        seedIfEmptyInTx = seeder::seedInitialDataInTx,
         clock = clock,
         zoneProvider = zoneProvider,
     )
@@ -367,127 +379,16 @@ class ChecklistRepository(
     suspend fun stripTagFromAllItems(
         tagToken: String,
         checklistId: Long? = null,
-    ): Map<Long, String> {
-        val cleanTarget = TagCatalog.sanitizeTagToken(tagToken)
-        if (cleanTarget.isEmpty()) return emptyMap()
-        val now = clock()
-        val previousTagsByItemId = transactionRunner.runInTransaction {
-            val targetItems = if (checklistId != null) dao.getItemsByChecklist(checklistId) else dao.getAllItems()
-            val prevMap = LinkedHashMap<Long, String>()
-            val updatedEntities = ArrayList<CheckItemEntity>()
-            val logs = ArrayList<ItemStatusLogEntity>()
-            for (item in targetItems) {
-                val currentTags = TagCatalog.parseItemTags(item.tags)
-                if (cleanTarget in currentTags) {
-                    prevMap[item.id] = item.tags
-                    val nextSerialized = TagCatalog.serializeItemTags(currentTags.filterNot { it == cleanTarget })
-                    updatedEntities.add(item.copy(tags = nextSerialized, updatedAt = now))
-                    logs.add(
-                        ItemStatusLogEntity(
-                            itemId = item.id,
-                            checklistId = item.checklistId,
-                            actionType = ItemStatusLogEntity.ActionType.TAGS_UPDATED,
-                            previousValue = item.tags,
-                            newValue = nextSerialized,
-                            occurredAt = now,
-                        )
-                    )
-                }
-            }
-            if (updatedEntities.isNotEmpty()) {
-                dao.updateItems(updatedEntities)
-                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
-            }
-            prevMap
-        }
-        if (previousTagsByItemId.isNotEmpty()) {
-            widgetSyncPort.notifyDataChanged()
-        }
-        return previousTagsByItemId
-    }
+    ): Map<Long, String> = tagSyncHelper.stripTagFromAllItems(tagToken, checklistId)
 
     suspend fun renameTagAcrossItems(
         oldTagToken: String,
         newTagToken: String,
         checklistId: Long? = null,
-    ): Int {
-        val cleanOld = TagCatalog.sanitizeTagToken(oldTagToken)
-        val cleanNew = TagCatalog.sanitizeTagToken(newTagToken)
-        if (cleanOld.isEmpty() || cleanNew.isEmpty() || cleanOld == cleanNew) return 0
-        val now = clock()
-        val updatedCount = transactionRunner.runInTransaction {
-            val targetItems = if (checklistId != null) dao.getItemsByChecklist(checklistId) else dao.getAllItems()
-            val updatedEntities = ArrayList<CheckItemEntity>()
-            val logs = ArrayList<ItemStatusLogEntity>()
-            for (item in targetItems) {
-                val currentTags = TagCatalog.parseItemTags(item.tags)
-                if (cleanOld in currentTags) {
-                    val replacedTags = currentTags
-                        .map { token -> if (token == cleanOld) cleanNew else token }
-                        .distinct()
-                    val nextSerialized = TagCatalog.serializeItemTags(replacedTags)
-                    if (nextSerialized != item.tags) {
-                        updatedEntities.add(item.copy(tags = nextSerialized, updatedAt = now))
-                        logs.add(
-                            ItemStatusLogEntity(
-                                itemId = item.id,
-                                checklistId = item.checklistId,
-                                actionType = ItemStatusLogEntity.ActionType.TAGS_UPDATED,
-                                previousValue = item.tags,
-                                newValue = nextSerialized,
-                                occurredAt = now,
-                            )
-                        )
-                    }
-                }
-            }
-            if (updatedEntities.isNotEmpty()) {
-                dao.updateItems(updatedEntities)
-                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
-            }
-            updatedEntities.size
-        }
-        if (updatedCount > 0) {
-            widgetSyncPort.notifyDataChanged()
-        }
-        return updatedCount
-    }
+    ): Int = tagSyncHelper.renameTagAcrossItems(oldTagToken, newTagToken, checklistId)
 
-    suspend fun restoreItemTagsSnapshot(previousTagsByItemId: Map<Long, String>) {
-        if (previousTagsByItemId.isEmpty()) return
-        val now = clock()
-        val didUpdate = transactionRunner.runInTransaction {
-            val allItems = dao.getAllItems().associateBy { it.id }
-            val updatedEntities = ArrayList<CheckItemEntity>()
-            val logs = ArrayList<ItemStatusLogEntity>()
-            for ((itemId, previousSerialized) in previousTagsByItemId) {
-                val existing = allItems[itemId] ?: continue
-                if (existing.tags != previousSerialized) {
-                    updatedEntities.add(existing.copy(tags = previousSerialized, updatedAt = now))
-                    logs.add(
-                        ItemStatusLogEntity(
-                            itemId = existing.id,
-                            checklistId = existing.checklistId,
-                            actionType = ItemStatusLogEntity.ActionType.TAGS_UPDATED,
-                            previousValue = existing.tags,
-                            newValue = previousSerialized,
-                            occurredAt = now,
-                        )
-                    )
-                }
-            }
-            if (updatedEntities.isNotEmpty()) {
-                dao.updateItems(updatedEntities)
-                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
-                true
-            } else {
-                false
-            }
-        }
-        if (didUpdate) {
-            widgetSyncPort.notifyDataChanged()
-        }
-    }
+    suspend fun restoreItemTagsSnapshot(previousTagsByItemId: Map<Long, String>) =
+        tagSyncHelper.restoreItemTagsSnapshot(previousTagsByItemId)
 
     /**
      * Restores a recently deleted item snapshot (Undo flow).
@@ -575,257 +476,53 @@ class ChecklistRepository(
         targetChecklistId: Long,
         updatedLabel: String,
         allowedTargetTagTokens: Set<String>,
-    ): MigratedItemUndoSnapshot? {
-        if (item.checklistId == targetChecklistId) return null
-        val now = clock()
-        val snapshot = transactionRunner.runInTransaction {
-            val targetChecklist = dao.getChecklistById(targetChecklistId) ?: return@runInTransaction null
-            val latest = dao.getItemById(item.id) ?: item
-            if (latest.checklistId == targetChecklistId) return@runInTransaction null
+    ): MigratedItemUndoSnapshot? = itemStatusHelper.migrateItem(
+        item = item,
+        targetChecklistId = targetChecklistId,
+        updatedLabel = updatedLabel,
+        allowedTargetTagTokens = allowedTargetTagTokens,
+    )
 
-            val effectiveLabel = updatedLabel.trim().ifEmpty { latest.label }
-            val originalTags = TagCatalog.parseItemTags(latest.tags)
-            val compatibleTags = originalTags.filter { it in allowedTargetTagTokens }
-            val removedTagCount = (originalTags.size - compatibleTags.size).coerceAtLeast(0)
-            val serializedTags = TagCatalog.serializeItemTags(compatibleTags)
-            val nextSortOrder = (dao.getMaxItemSortOrder(targetChecklistId) ?: -1) + 1
+    suspend fun undoMigrateItem(snapshot: MigratedItemUndoSnapshot) =
+        itemStatusHelper.undoMigrateItem(snapshot)
 
-            dao.updateItem(
-                latest.copy(
-                    checklistId = targetChecklistId,
-                    label = effectiveLabel,
-                    sortOrder = nextSortOrder,
-                    tags = serializedTags,
-                    updatedAt = now,
-                )
-            )
-            reminderDao.updateChecklistIdForItem(itemId = latest.id, checklistId = targetChecklistId)
-            recordStatusLog(
-                itemId = latest.id,
-                checklistId = targetChecklistId,
-                actionType = ItemStatusLogEntity.ActionType.MIGRATED,
-                previousValue = latest.checklistId.toString(),
-                newValue = targetChecklistId.toString(),
-                occurredAt = now,
-            )
-            MigratedItemUndoSnapshot(
-                originalItem = latest,
-                targetChecklistId = targetChecklistId,
-                targetChecklistName = targetChecklist.name,
-                updatedLabel = effectiveLabel,
-                removedTagCount = removedTagCount,
-            )
-        } ?: return null
-        widgetSyncPort.notifyDataChanged()
-        return snapshot
-    }
+    suspend fun setItemChecked(itemId: Long, isChecked: Boolean) =
+        itemStatusHelper.setItemChecked(itemId, isChecked)
 
-    suspend fun undoMigrateItem(snapshot: MigratedItemUndoSnapshot) {
-        val original = snapshot.originalItem
-        val now = clock()
-        val didUndo = transactionRunner.runInTransaction {
-            dao.getChecklistById(original.checklistId) ?: return@runInTransaction false
-            dao.updateItem(original.copy(updatedAt = now))
-            reminderDao.updateChecklistIdForItem(itemId = original.id, checklistId = original.checklistId)
-            recordStatusLog(
-                itemId = original.id,
-                checklistId = original.checklistId,
-                actionType = ItemStatusLogEntity.ActionType.MIGRATED,
-                previousValue = snapshot.targetChecklistId.toString(),
-                newValue = original.checklistId.toString(),
-                occurredAt = now,
-            )
-            true
-        }
-        if (didUndo) {
-            widgetSyncPort.notifyDataChanged()
-        }
-    }
+    suspend fun toggleItemChecked(itemId: Long) =
+        itemStatusHelper.toggleItemChecked(itemId)
 
-    suspend fun setItemChecked(itemId: Long, isChecked: Boolean) {
-        val now = clock()
-        transactionRunner.runInTransaction {
-            val existing = dao.getItemById(itemId)
-            dao.updateItemChecked(itemId = itemId, isChecked = isChecked, updatedAt = now)
-            if (existing != null && existing.isChecked != isChecked) {
-                recordStatusLog(
-                    itemId = itemId,
-                    checklistId = existing.checklistId,
-                    actionType = if (isChecked) {
-                        ItemStatusLogEntity.ActionType.CHECKED
-                    } else {
-                        ItemStatusLogEntity.ActionType.UNCHECKED
-                    },
-                    previousValue = existing.isChecked.toString(),
-                    newValue = isChecked.toString(),
-                    occurredAt = now,
-                )
-            }
-        }
-        widgetSyncPort.notifyDataChanged()
-    }
+    suspend fun resetChecklistItems(checklistId: Long): List<Long> =
+        itemStatusHelper.resetChecklistItems(checklistId)
 
-    suspend fun toggleItemChecked(itemId: Long) {
-        val now = clock()
-        val didToggle = transactionRunner.runInTransaction {
-            val existing = dao.getItemById(itemId) ?: return@runInTransaction false
-            val nextChecked = !existing.isChecked
-            dao.updateItemChecked(itemId = itemId, isChecked = nextChecked, updatedAt = now)
-            recordStatusLog(
-                itemId = itemId,
-                checklistId = existing.checklistId,
-                actionType = if (nextChecked) {
-                    ItemStatusLogEntity.ActionType.CHECKED
-                } else {
-                    ItemStatusLogEntity.ActionType.UNCHECKED
-                },
-                previousValue = existing.isChecked.toString(),
-                newValue = nextChecked.toString(),
-                occurredAt = now,
-            )
-            true
-        }
-        if (didToggle) {
-            widgetSyncPort.notifyDataChanged()
-        }
-    }
+    suspend fun checkAllChecklistItems(checklistId: Long) =
+        itemStatusHelper.checkAllChecklistItems(checklistId)
 
-    suspend fun resetChecklistItems(checklistId: Long): List<Long> {
-        val now = clock()
-        val checkedSnapshot = transactionRunner.runInTransaction {
-            val snapshot = dao.getCheckedItemIds(checklistId)
-            dao.resetChecklistItems(checklistId = checklistId, updatedAt = now)
-            if (snapshot.isNotEmpty()) {
-                val logs = snapshot.map { id ->
-                    ItemStatusLogEntity(
-                        itemId = id,
-                        checklistId = checklistId,
-                        actionType = ItemStatusLogEntity.ActionType.RESET,
-                        previousValue = "true",
-                        newValue = "false",
-                        occurredAt = now,
-                    )
-                }
-                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
-            }
-            snapshot
-        }
-        widgetSyncPort.notifyDataChanged()
-        return checkedSnapshot
-    }
-
-    suspend fun checkAllChecklistItems(checklistId: Long) {
-        val now = clock()
-        transactionRunner.runInTransaction {
-            val uncheckedIds = dao.getItemsByChecklist(checklistId)
-                .filter { !it.isArchived && !it.isChecked }
-                .map { it.id }
-            dao.checkAllChecklistItems(checklistId = checklistId, updatedAt = now)
-            if (uncheckedIds.isNotEmpty()) {
-                val logs = uncheckedIds.map { id ->
-                    ItemStatusLogEntity(
-                        itemId = id,
-                        checklistId = checklistId,
-                        actionType = ItemStatusLogEntity.ActionType.CHECKED,
-                        previousValue = "false",
-                        newValue = "true",
-                        occurredAt = now,
-                    )
-                }
-                runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
-            }
-        }
-        widgetSyncPort.notifyDataChanged()
-    }
-
-    suspend fun applyAutoRestoreForItem(itemId: Long): Boolean {
-        val now = clock()
-        return transactionRunner.runInTransaction {
-            val item = dao.getItemById(itemId) ?: return@runInTransaction false
-            if (item.isArchived || !item.isChecked) return@runInTransaction false
-            dao.updateItemChecked(itemId = item.id, isChecked = false, updatedAt = now)
-            recordStatusLog(
-                itemId = item.id,
-                checklistId = item.checklistId,
-                actionType = ItemStatusLogEntity.ActionType.AUTO_RESTORED,
-                previousValue = "true",
-                newValue = "false",
-                occurredAt = now,
-            )
-            true
-        }
-    }
+    suspend fun applyAutoRestoreForItem(itemId: Long): Boolean =
+        itemStatusHelper.applyAutoRestoreForItem(itemId)
 
     /**
      * Restores previously checked item states after an Undo-reset action.
      * Intentionally omits appending [ItemStatusLogEntity] rows so rolling back a reset
      * does not pollute check history with synthetic check events.
      */
-    suspend fun restoreCheckedStates(itemIds: List<Long>) {
-        if (itemIds.isEmpty()) return
-        dao.restoreCheckedStates(itemIds = itemIds, updatedAt = clock())
-        widgetSyncPort.notifyDataChanged()
-    }
+    suspend fun restoreCheckedStates(itemIds: List<Long>) =
+        itemStatusHelper.restoreCheckedStates(itemIds)
 
     suspend fun reorderChecklistItems(
         fullOrderedIds: List<Long>,
         currentItems: List<CheckItemEntity>,
-    ) {
-        if (fullOrderedIds.isEmpty() || currentItems.isEmpty()) return
-        val checklistId = currentItems.first().checklistId
-        val didUpdate = transactionRunner.runInTransaction {
-            val freshItems = dao.getItemsByChecklist(checklistId).ifEmpty { currentItems }
-            val byId = freshItems.associateBy { it.id }
-            val updated = fullOrderedIds.mapIndexedNotNull { index, id ->
-                val entity = byId[id] ?: return@mapIndexedNotNull null
-                if (entity.sortOrder != index) entity.copy(sortOrder = index) else null
-            }
-            if (updated.isNotEmpty()) {
-                dao.updateItems(updated)
-                true
-            } else {
-                false
-            }
-        }
-        if (didUpdate) {
-            widgetSyncPort.notifyDataChanged()
-        }
-    }
+    ) = itemStatusHelper.reorderChecklistItems(fullOrderedIds, currentItems)
 
     suspend fun syncWidgetsNow() {
         widgetSyncPort.notifyDataChangedNow()
     }
 
-    internal suspend fun seedInitialDataInTx(): Boolean {
-        if (dao.getChecklistCount() > 0) return false
-        val seedLists = seedContentProvider.loadSeedChecklists()
-        if (seedLists.isEmpty()) return false
-
-        val allItems = ArrayList<CheckItemEntity>()
-        seedLists.forEachIndexed { listIndex, seed ->
-            val checklistId = dao.insertChecklist(
-                ChecklistEntity(name = seed.name, sortOrder = listIndex)
-            )
-            seed.itemLabels.forEachIndexed { idx, label ->
-                allItems.add(
-                    CheckItemEntity(
-                        checklistId = checklistId,
-                        label = label,
-                        isChecked = idx >= 4,
-                        sortOrder = idx,
-                    )
-                )
-            }
-        }
-        if (allItems.isNotEmpty()) {
-            dao.insertItems(allItems)
-        }
-        return true
-    }
+    internal suspend fun seedInitialDataInTx(): Boolean = seeder.seedInitialDataInTx()
 
     suspend fun seedInitialDataIfNeeded() {
         val didSeed = transactionRunner.runInTransaction {
-            seedInitialDataInTx()
+            seeder.seedInitialDataInTx()
         }
         if (didSeed) {
             widgetSyncPort.notifyDataChanged()
@@ -892,19 +589,12 @@ class ChecklistRepository(
         previousValue: String = "",
         newValue: String = "",
         occurredAt: Long = clock(),
-    ) {
-        if (itemId <= 0L || checklistId <= 0L) return
-        runSuspendCatching {
-            itemStatusLogDao.insertLog(
-                ItemStatusLogEntity(
-                    itemId = itemId,
-                    checklistId = checklistId,
-                    actionType = actionType,
-                    previousValue = previousValue,
-                    newValue = newValue,
-                    occurredAt = occurredAt,
-                )
-            )
-        }
-    }
+    ) = itemStatusHelper.recordStatusLog(
+        itemId = itemId,
+        checklistId = checklistId,
+        actionType = actionType,
+        previousValue = previousValue,
+        newValue = newValue,
+        occurredAt = occurredAt,
+    )
 }

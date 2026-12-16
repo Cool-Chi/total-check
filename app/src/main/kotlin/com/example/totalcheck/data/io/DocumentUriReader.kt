@@ -18,13 +18,41 @@ object DocumentUriReader {
     const val MAX_IMPORT_BYTES: Long = 2L * 1024L * 1024L // 2 MB safety ceiling
     private const val MAX_IMPORT_CHARS: Int = 2 * 1024 * 1024
 
+    /**
+     * Pure Kotlin stream reader enforcing both UTF-8 byte ceiling and decoded character ceiling
+     * so unit tests can directly verify exact boundary behavior without Android ContentResolver.
+     */
+    internal fun readUtf8StreamWithLimit(
+        input: InputStream,
+        maxBytes: Int = MAX_IMPORT_BYTES.toInt(),
+    ): Result<String> {
+        val safeMaxBytes = maxBytes.coerceAtLeast(1).toLong()
+        val safeMaxChars = safeMaxBytes.coerceAtMost(MAX_IMPORT_CHARS.toLong()).toInt()
+        return runCatching {
+            val boundedStream = BoundedCountingInputStream(input, safeMaxBytes)
+            val reader = InputStreamReader(boundedStream, Charsets.UTF_8)
+            val sb = StringBuilder()
+            val buffer = CharArray(8192)
+            var totalChars = 0
+            while (true) {
+                val read = reader.read(buffer)
+                if (read < 0) break
+                totalChars += read
+                if (totalChars > safeMaxChars) {
+                    throw MaxBytesExceededException()
+                }
+                sb.append(buffer, 0, read)
+            }
+            sb.toString()
+        }
+    }
+
     fun readUtf8Document(
         context: Context,
         uri: Uri,
         maxBytes: Long = MAX_IMPORT_BYTES
     ): LoadedUriDocument? {
-        val safeMaxBytes = maxBytes.coerceAtLeast(1L)
-        val safeMaxChars = safeMaxBytes.coerceAtMost(MAX_IMPORT_CHARS.toLong()).toInt()
+        val safeMaxBytes = maxBytes.coerceIn(1L, Int.MAX_VALUE.toLong())
 
         var displayName: String? = null
         var declaredSize: Long = -1L
@@ -56,21 +84,10 @@ object DocumentUriReader {
 
         val content = runCatching {
             context.contentResolver.openInputStream(uri)?.use { rawStream ->
-                val boundedStream = BoundedCountingInputStream(rawStream, safeMaxBytes)
-                val reader = InputStreamReader(boundedStream, Charsets.UTF_8)
-                val sb = StringBuilder()
-                val buffer = CharArray(8192)
-                var totalChars = 0
-                while (true) {
-                    val read = reader.read(buffer)
-                    if (read < 0) break
-                    totalChars += read
-                    if (totalChars > safeMaxChars) {
-                        return@use null
-                    }
-                    sb.append(buffer, 0, read)
-                }
-                sb.toString()
+                readUtf8StreamWithLimit(
+                    input = rawStream,
+                    maxBytes = safeMaxBytes.toInt(),
+                ).getOrNull()
             }
         }.getOrNull() ?: return null
 
@@ -87,7 +104,7 @@ object DocumentUriReader {
         )
     }
 
-    private class MaxBytesExceededException : IOException("Document exceeds maximum allowed bytes")
+    internal class MaxBytesExceededException : IOException("Document exceeds maximum allowed bytes")
 
     private class BoundedCountingInputStream(
         private val delegate: InputStream,
