@@ -224,7 +224,6 @@
     <string name="dialog_filter_tag_subtitle">Long-press the filter icon anytime to switch tags; combines with unchecked-only filter.</string>
     <string name="filter_tag_all_items">All Items (No Tag Filter)</string>
     <string name="a11y_open_info_card_settings">Open info card settings panel</string>
-    <string name="a11y_edit_card_layout_reserved">Customize info card layout (coming soon)</string>
     <string name="info_settings_card_global_title">Global Tags</string>
     <string name="info_settings_card_checklist_title">List Tags</string>
     <string name="info_settings_card_archived_title">Archived Items</string>
@@ -252,7 +251,6 @@
     <string name="snackbar_deleted_pool_tag">Deleted tag \"%1$s\" and removed it from items</string>
     <string name="snackbar_created_pool_tag">Created tag \"%1$s\"</string>
     <string name="snackbar_updated_pool_tag">Updated tag \"%1$s\"</string>
-    <string name="snackbar_edit_card_layout_reserved">Info card layout customization will be available in an upcoming update</string>
     <string name="snackbar_quick_tag_added">Applied tag \"%1$s\"</string>
     <string name="snackbar_quick_tag_removed">Removed tag \"%1$s\"</string>
     <string name="snackbar_quick_tag_limit_reached">Maximum of 2 tags per item reached</string>

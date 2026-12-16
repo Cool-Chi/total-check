@@ -1,13 +1,11 @@
 package com.example.totalcheck.data.preferences
 
-import androidx.compose.runtime.Immutable
 import org.json.JSONObject
 
 /**
  * 單一清單的自訂顯示與狀態語意設定。
  * 所有欄位留空（`""`）即代表沿用 App 預設字串資源（例如「待備」、「已備」、「尚缺」、「已備齊」與預設輸入提示）。
  */
-@Immutable
 data class ChecklistDisplayConfig(
     val uncheckedLabel: String = "",
     val checkedLabel: String = "",

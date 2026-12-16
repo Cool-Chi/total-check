@@ -1,0 +1,509 @@
+package com.example.totalcheck.ui.main
+
+import com.example.totalcheck.data.local.CheckItemEntity
+import com.example.totalcheck.data.local.ChecklistEntity
+import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.model.TagScope
+import com.example.totalcheck.data.preferences.AppLanguage
+import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.ThemeConfig
+import com.example.totalcheck.testutil.FakeMainNotificationPort
+import com.example.totalcheck.testutil.FakeMainPreferencesPort
+import com.example.totalcheck.testutil.FakeMainRepositoryPort
+import com.example.totalcheck.testutil.FakeMainWidgetPort
+import com.example.totalcheck.ui.main.reminder.SmartTimeInputState
+import com.example.totalcheck.ui.main.reminder.applySmartBackspace
+import com.example.totalcheck.ui.main.reminder.applySmartDigit
+import com.example.totalcheck.ui.main.reminder.resolveSmartTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pure JVM coroutine tests covering [SmartTimeInputState], [ChecklistFilterState],
+ * [TagFilterCoordinator], and [MainViewModel] state slices with deterministic virtual time.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModelAndStateTest {
+
+    // ---- SmartTimeInputState (4-slot direct entry) tests ----
+
+    @Test
+    fun smartTimeInput_autoPadsSingleHourDigitGreaterThanTwoAndSingleMinuteDigitGreaterThanFive() {
+        val state = SmartTimeInputState()
+        val (s1, rej1) = applySmartDigit(state, '7')
+        assertFalse(rej1)
+        assertEquals(2, s1.activeSlotIndex)
+        assertTrue(s1.slots[0].isAutoZero)
+        assertEquals('0', s1.slots[0].digit)
+        assertEquals('7', s1.slots[1].digit)
+
+        val (s2, rej2) = applySmartDigit(s1, '8')
+        assertFalse(rej2)
+        assertTrue(s2.isComplete)
+        assertTrue(s2.slots[2].isAutoZero)
+        assertEquals('0', s2.slots[2].digit)
+        assertEquals('8', s2.slots[3].digit)
+        assertEquals(7 to 8, resolveSmartTime(s2))
+    }
+
+    @Test
+    fun smartTimeInput_rejectsInvalidHour24To29AndAccepts20To23() {
+        val (s1, _) = applySmartDigit(SmartTimeInputState(), '2')
+        assertEquals(1, s1.activeSlotIndex)
+
+        for (invalid in '4'..'9') {
+            val (next, rejected) = applySmartDigit(s1, invalid)
+            assertTrue("Expected digit $invalid after '2' to be rejected", rejected)
+            assertEquals(s1, next)
+        }
+
+        val (s2, rej2) = applySmartDigit(s1, '3')
+        assertFalse(rej2)
+        val (s3, rej3) = applySmartDigit(s2, '5')
+        assertFalse(rej3)
+        val (s4, rej4) = applySmartDigit(s3, '9')
+        assertFalse(rej4)
+        assertTrue(s4.isComplete)
+        assertEquals(23 to 59, resolveSmartTime(s4))
+
+        // Non-digit or extra input past slot 4 is safely ignored without rejection flag
+        val (ignored, rejIgnored) = applySmartDigit(s4, '1')
+        assertFalse(rejIgnored)
+        assertEquals(s4, ignored)
+    }
+
+    @Test
+    fun smartTimeInput_backspaceClearsAutoZeroPairsAndNormalSlotsCleanly() {
+        // Auto-zero hour (07) + auto-zero minute (09)
+        var state = SmartTimeInputState()
+        state = applySmartDigit(state, '7').first
+        state = applySmartDigit(state, '9').first
+        assertEquals(4, state.activeSlotIndex)
+
+        // First backspace clears both auto-zero minute slots back to index 2
+        state = applySmartBackspace(state)
+        assertEquals(2, state.activeSlotIndex)
+        assertNull(state.slots[2].digit)
+        assertNull(state.slots[3].digit)
+
+        // Second backspace clears both auto-zero hour slots back to index 0
+        state = applySmartBackspace(state)
+        assertEquals(0, state.activeSlotIndex)
+        assertFalse(state.hasAnyDigit)
+
+        // Normal 4-digit entry 14:35 backspaces one slot at a time
+        var manual = SmartTimeInputState()
+        for (ch in "1435") manual = applySmartDigit(manual, ch).first
+        assertEquals(14 to 35, resolveSmartTime(manual))
+        manual = applySmartBackspace(manual)
+        assertEquals(3, manual.activeSlotIndex)
+        assertEquals(14 to 30, resolveSmartTime(manual))
+        manual = applySmartBackspace(manual)
+        assertEquals(2, manual.activeSlotIndex)
+        assertEquals(14 to 0, resolveSmartTime(manual))
+    }
+
+    @Test
+    fun smartTimeInput_resolveSmartTimeHandlesEmptyAndPartialInputs() {
+        assertNull(resolveSmartTime(SmartTimeInputState()))
+
+        val oneHourDigit = applySmartDigit(SmartTimeInputState(), '2').first
+        assertEquals(2 to 0, resolveSmartTime(oneHourDigit))
+
+        val twoHourOneMinute = applySmartDigit(
+            applySmartDigit(oneHourDigit, '1').first,
+            '4',
+        ).first
+        assertEquals(21 to 40, resolveSmartTime(twoHourOneMinute))
+    }
+
+    // ---- ChecklistFilterState tests ----
+
+    @Test
+    fun checklistFilterState_isolatesChecklistScopedTagsAndHonorsStagingAndArchived() {
+        val checklistToken = TagCatalog.encodeTagToken("電池", TagScope.CHECKLIST)
+        val filterForList1 = ChecklistFilterState(
+            showUncheckedOnly = false,
+            selectedTags = setOf(checklistToken),
+            selectedTagChecklistId = 1L,
+        )
+        val itemOnList1 = CheckItemEntity(id = 10L, checklistId = 1L, label = "AA 電池", tags = checklistToken)
+        val itemOnList2 = CheckItemEntity(id = 20L, checklistId = 2L, label = "AA 電池", tags = checklistToken)
+
+        assertTrue(filterForList1.isActiveForChecklist(1L))
+        assertFalse(filterForList1.isActiveForChecklist(2L))
+        assertTrue(filterForList1.matches(itemOnList1))
+        assertTrue(filterForList1.matches(itemOnList2))
+
+        // Archived items never match, while stagingCheckedIds keeps freshly checked items visible during grace window
+        val checkedItem = CheckItemEntity(id = 30L, checklistId = 1L, label = "鑰匙", isChecked = true)
+        val archivedItem = CheckItemEntity(id = 31L, checklistId = 1L, label = "舊票", isChecked = false, isArchived = true)
+        val uncheckedOnly = ChecklistFilterState(showUncheckedOnly = true)
+        assertFalse(uncheckedOnly.matches(checkedItem))
+        assertTrue(uncheckedOnly.matches(checkedItem, stagingCheckedIds = setOf(30L)))
+        assertFalse(uncheckedOnly.matches(archivedItem))
+    }
+
+    @Test
+    fun checklistFilterState_combinesSearchQueryCategoriesAndGlobalTagsCaseInsensitively() {
+        val filter = ChecklistFilterState(
+            showUncheckedOnly = true,
+            selectedCategories = setOf("tech"),
+            selectedTags = setOf("重要"),
+            searchQuery = "  usb  ",
+        )
+        val match = CheckItemEntity(
+            id = 1L,
+            checklistId = 1L,
+            label = "USB-C Charger",
+            isChecked = false,
+            category = "tech",
+            tags = "重要,#list:出差",
+        )
+        val wrongQuery = match.copy(id = 2L, label = "Lightning Cable")
+        val wrongCategory = match.copy(id = 3L, category = "clothing")
+        val wrongTag = match.copy(id = 4L, tags = "#list:出差")
+
+        assertTrue(filter.isActive)
+        assertTrue(filter.matches(match))
+        assertFalse(filter.matches(wrongQuery))
+        assertFalse(filter.matches(wrongCategory))
+        assertFalse(filter.matches(wrongTag))
+    }
+
+    // ---- TagFilterCoordinator tests ----
+
+    @Test
+    fun tagFilterCoordinator_updateTagInPoolRollsBackWhenPreferencesRejectsOrThrows() = runTest(UnconfinedTestDispatcher()) {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val originalTag = TagDefinition("重要", "star", TagScope.GLOBAL)
+        val item = CheckItemEntity(id = 1L, checklistId = 1L, label = "Passport", tags = "重要")
+        val repo = FakeMainRepositoryPort(
+            initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Trip", sortOrder = 0)),
+            initialItems = listOf(item),
+        )
+        val prefs = FakeMainPreferencesPort(initialTags = listOf(originalTag))
+        val store = OptimisticOverlayStore(backgroundScope, repo, dispatcher, SharingStarted.Eagerly)
+        val coordinator = TagFilterCoordinator(
+            scope = backgroundScope,
+            overlayStore = store,
+            repository = repo,
+            preferences = prefs,
+            tagPool = prefs.tagPoolFlow,
+            checklistTagPools = prefs.checklistTagPoolsFlow,
+            selectedChecklistIdProvider = { 1L },
+            sharingStarted = SharingStarted.Eagerly,
+        )
+        advanceUntilIdle()
+        coordinator.selectFilterTag("重要")
+
+        // Case 1: Preferences returns false (race-condition duplicate) -> optimistic filter & item tags roll back
+        prefs.onUpdateTagInPool = { _, _ -> false }
+        var outcome1: UpdateTagOutcome? = null
+        coordinator.updateTagInPool(originalTag, newName = "必帶", newIconKey = "bolt") { outcome1 = it }
+        advanceUntilIdle()
+        assertEquals(UpdateTagOutcome.DuplicateName, outcome1)
+        assertEquals(setOf("重要"), coordinator.filterState.value.selectedTags)
+        assertEquals("重要", store.itemsByChecklist.value[1L]!!.first().tags)
+
+        // Case 2: Preferences throws IOException -> rolls back cleanly to NoChange
+        prefs.onUpdateTagInPool = { _, _ -> throw IllegalStateException("datastore write failed") }
+        var outcome2: UpdateTagOutcome? = null
+        coordinator.updateTagInPool(originalTag, newName = "必帶", newIconKey = "bolt") { outcome2 = it }
+        advanceUntilIdle()
+        assertEquals(UpdateTagOutcome.NoChange, outcome2)
+        assertEquals(setOf("重要"), coordinator.filterState.value.selectedTags)
+        assertEquals("重要", store.itemsByChecklist.value[1L]!!.first().tags)
+        store.closeAndJoin()
+    }
+
+    @Test
+    fun tagFilterCoordinator_updateTagInPoolCompensatesPreferencesWhenDbRenameFails() = runTest(UnconfinedTestDispatcher()) {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val originalTag = TagDefinition("重要", "star", TagScope.GLOBAL)
+        val item = CheckItemEntity(id = 1L, checklistId = 1L, label = "Keys", tags = "重要")
+        val repo = FakeMainRepositoryPort(
+            initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Daily", sortOrder = 0)),
+            initialItems = listOf(item),
+        )
+        repo.onRenameTagAcrossItems = { _, _, _ -> throw IllegalStateException("sqlite locked") }
+        val prefs = FakeMainPreferencesPort(initialTags = listOf(originalTag))
+        val store = OptimisticOverlayStore(backgroundScope, repo, dispatcher, SharingStarted.Eagerly)
+        val coordinator = TagFilterCoordinator(
+            scope = backgroundScope,
+            overlayStore = store,
+            repository = repo,
+            preferences = prefs,
+            tagPool = prefs.tagPoolFlow,
+            checklistTagPools = prefs.checklistTagPoolsFlow,
+            selectedChecklistIdProvider = { 1L },
+            sharingStarted = SharingStarted.Eagerly,
+        )
+        advanceUntilIdle()
+        coordinator.selectFilterTag("重要")
+
+        var outcome: UpdateTagOutcome? = null
+        coordinator.updateTagInPool(originalTag, newName = "核心", newIconKey = "bolt") { outcome = it }
+        advanceUntilIdle()
+
+        assertEquals(UpdateTagOutcome.NoChange, outcome)
+        // DataStore pool compensated back to original tag name and icon
+        assertEquals(listOf(originalTag), prefs.tagPoolFlow.value)
+        assertEquals(setOf("重要"), coordinator.filterState.value.selectedTags)
+        assertEquals("重要", store.itemsByChecklist.value[1L]!!.first().tags)
+        store.closeAndJoin()
+    }
+
+    @Test
+    fun tagFilterCoordinator_deleteRestoreAndQuickToggleRespectLimitAndMemory() = runTest(UnconfinedTestDispatcher()) {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val tagImportant = TagDefinition("重要", "star", TagScope.GLOBAL)
+        val tagLocal = TagDefinition("電池", "bolt", TagScope.CHECKLIST)
+        val item = CheckItemEntity(id = 1L, checklistId = 1L, label = "Camera", tags = "")
+        val repo = FakeMainRepositoryPort(
+            initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Gear", sortOrder = 0)),
+            initialItems = listOf(item),
+        )
+        val prefs = FakeMainPreferencesPort(
+            initialTags = listOf(tagImportant),
+            initialChecklistTags = mapOf(1L to listOf(tagLocal)),
+        )
+        val store = OptimisticOverlayStore(backgroundScope, repo, dispatcher, SharingStarted.Eagerly)
+        val coordinator = TagFilterCoordinator(
+            scope = backgroundScope,
+            overlayStore = store,
+            repository = repo,
+            preferences = prefs,
+            tagPool = prefs.tagPoolFlow,
+            checklistTagPools = prefs.checklistTagPoolsFlow,
+            selectedChecklistIdProvider = { 1L },
+            sharingStarted = SharingStarted.Eagerly,
+        )
+        advanceUntilIdle()
+
+        // Assign checklist tag -> becomes remembered lastAddedTagToken for checklist 1
+        coordinator.updateItemTags(checklistId = 1L, itemId = 1L, previousTags = emptyList(), tags = listOf("#list:電池"))
+        advanceUntilIdle()
+        assertEquals("#list:電池", repo.itemsFlow.value.first().tags)
+
+        // Quick-toggle removes remembered tag, then adds it back
+        var r1: QuickTagToggleResult? = null
+        coordinator.quickToggleLastAddedTag(1L, repo.itemsFlow.value.first()) { r1 = it }
+        assertEquals(QuickTagToggleResult.Removed(tagLocal), r1)
+        advanceUntilIdle()
+
+        var r2: QuickTagToggleResult? = null
+        coordinator.quickToggleLastAddedTag(1L, repo.itemsFlow.value.first()) { r2 = it }
+        assertEquals(QuickTagToggleResult.Added(tagLocal), r2)
+        advanceUntilIdle()
+
+        // When item already has MAX_TAGS_PER_ITEM (2) different tags, quickToggle reports LimitReached
+        val fullItem = repo.itemsFlow.value.first().copy(tags = "其他1,其他2")
+        repo.itemsFlow.value = listOf(fullItem)
+        advanceUntilIdle()
+        var r3: QuickTagToggleResult? = null
+        coordinator.quickToggleLastAddedTag(1L, fullItem) { r3 = it }
+        assertEquals(QuickTagToggleResult.LimitReached, r3)
+
+        // Delete active filter tag and undo restore brings back both pool entry and active filter
+        repo.itemsFlow.value = listOf(item.copy(tags = "#list:電池"))
+        advanceUntilIdle()
+        coordinator.selectFilterTag("#list:電池", checklistId = 1L)
+        var snapshot: DeletedTagSnapshot? = null
+        coordinator.deleteTagFromPool(tagLocal, checklistId = 1L) { snapshot = it }
+        advanceUntilIdle()
+        assertTrue(coordinator.filterState.value.selectedTags.isEmpty())
+        assertEquals("", repo.itemsFlow.value.first().tags)
+
+        coordinator.restoreDeletedTag(snapshot!!)
+        advanceUntilIdle()
+        assertEquals(setOf("#list:電池"), coordinator.filterState.value.selectedTags)
+        assertEquals("#list:電池", repo.itemsFlow.value.first().tags)
+        store.closeAndJoin()
+    }
+
+    // ---- MainViewModel integration tests (virtual time, zero real wall clock) ----
+
+    @Test
+    fun mainViewModel_enforces700msStartupHoldAndPublishesAllFourStateSlices() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val checklist = ChecklistEntity(id = 1L, name = "Daily", sortOrder = 0)
+                val item = CheckItemEntity(id = 10L, checklistId = 1L, label = "Wallet", sortOrder = 0)
+                val reminder = ReminderEntity(id = 100L, checklistId = 1L, hour = 8, minute = 30)
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(checklist),
+                    initialItems = listOf(item),
+                    initialReminders = listOf(reminder),
+                )
+                val prefs = FakeMainPreferencesPort(initialTheme = ThemeConfig(isDarkMode = false, useDynamicColor = true))
+                val widgetPort = FakeMainWidgetPort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = widgetPort,
+                    notificationPort = FakeMainNotificationPort(),
+                    initialLanguage = AppLanguage.ZH_HANT,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.isStartupLoading.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.checklists.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.itemsByChecklist.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.themeState.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.settingsState.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.reminderState.collect() }
+
+                runCurrent()
+                // Still holding skeleton before 700ms elapses
+                assertTrue(vm.isStartupLoading.value)
+
+                advanceTimeBy(699L)
+                runCurrent()
+                assertTrue(vm.isStartupLoading.value)
+
+                advanceTimeBy(1L)
+                runCurrent()
+                assertFalse(vm.isStartupLoading.value)
+                assertEquals(listOf(checklist), vm.checklists.value)
+                assertEquals(listOf(item), vm.itemsByChecklist.value[1L])
+                assertFalse(vm.themeState.value.isDarkMode)
+                assertTrue(vm.themeState.value.useDynamicColor)
+                assertEquals(listOf(reminder), vm.reminderState.value.reminders)
+                assertEquals(TagCatalog.DEFAULT_SEED_TAGS, vm.settingsState.value.tagPool)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_updateCustomThemeColorsDisablesDynamicColorAndNotifiesWidgetImmediately() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Daily", sortOrder = 0))
+                )
+                val prefs = FakeMainPreferencesPort(initialTheme = ThemeConfig(isDarkMode = true, useDynamicColor = true))
+                val widgetPort = FakeMainWidgetPort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = widgetPort,
+                    notificationPort = FakeMainNotificationPort(),
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.themeState.collect() }
+                runCurrent()
+
+                vm.updateCustomThemeColors(customPrimaryArgb = 0xFF10B981.toInt(), customTertiaryArgb = 0xFFF59E0B.toInt())
+                runCurrent()
+
+                val expected = ThemeConfig(
+                    isDarkMode = true,
+                    useDynamicColor = false,
+                    customPrimaryArgb = 0xFF10B981.toInt(),
+                    customTertiaryArgb = 0xFFF59E0B.toInt(),
+                )
+                assertEquals(expected, vm.themeState.value.themeConfig)
+                assertEquals(listOf(expected), widgetPort.themeChanges)
+                assertEquals(expected, prefs.themeFlow.value)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_deleteChecklistGuardsLastListSupportsUndoAndClearsForeignTagFilterOnSwitch() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val list1 = ChecklistEntity(id = 1L, name = "List1", sortOrder = 0)
+                val list2 = ChecklistEntity(id = 2L, name = "List2", sortOrder = 1)
+                val repo = FakeMainRepositoryPort(initialChecklists = listOf(list1, list2))
+                val prefs = FakeMainPreferencesPort(
+                    initialChecklistTags = mapOf(
+                        2L to listOf(TagDefinition("專屬", "star", TagScope.CHECKLIST))
+                    ),
+                    initialDisplayConfigs = mapOf(2L to ChecklistDisplayConfig(uncheckedLabel = "待買")),
+                )
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.checklists.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.isStartupLoading.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filterState.collect() }
+                advanceTimeBy(700L)
+                runCurrent()
+
+                // Selecting checklist 2 with a #list: filter, then switching to checklist 1 clears the foreign #list: tag
+                vm.selectChecklist(2L)
+                vm.selectFilterTag("#list:專屬", checklistId = 2L)
+                assertEquals(setOf("#list:專屬"), vm.filterState.value.selectedTags)
+
+                vm.selectChecklist(1L)
+                assertTrue(vm.filterState.value.selectedTags.isEmpty())
+                assertNull(vm.filterState.value.selectedTagChecklistId)
+
+                // Deleting list2 succeeds and captures preferences snapshot
+                var undoSnapshot: DeletedChecklistUndoSnapshot? = null
+                vm.deleteChecklist(list2) { undoSnapshot = it }
+                runCurrent()
+                assertEquals(listOf(list1), repo.checklistsFlow.value)
+                assertEquals(1, undoSnapshot!!.tagPool.size)
+                assertEquals("待買", undoSnapshot.displayConfig!!.uncheckedLabel)
+
+                // Guard: attempting to delete the last remaining checklist is blocked
+                var lastDeleted = false
+                vm.deleteChecklist(list1) { lastDeleted = true }
+                runCurrent()
+                assertFalse(lastDeleted)
+                assertEquals(listOf(list1), repo.checklistsFlow.value)
+
+                // Undo restores checklist2 along with its tag pool and display config
+                vm.restoreChecklist(undoSnapshot)
+                runCurrent()
+                assertEquals(listOf(1L, 2L), repo.checklistsFlow.value.map { it.id })
+                assertEquals(1, prefs.checklistTagPoolsFlow.value[2L]?.size)
+                assertEquals("待買", prefs.checklistDisplayConfigsFlow.value[2L]?.uncheckedLabel)
+                assertEquals(2L, vm.pendingScrollToChecklistId.value)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}

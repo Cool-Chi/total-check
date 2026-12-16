@@ -82,7 +82,11 @@ internal class TotalCheckFeedbackCoordinator(
         )
     }
 
-    fun showUndoable(message: String, onUndo: () -> Unit) {
+    fun showUndoable(
+        message: String,
+        onDismissed: () -> Unit = {},
+        onUndo: () -> Unit
+    ) {
         scope.launch {
             mainHostState.currentSnackbarData?.dismiss()
             val result = mainHostState.showSnackbar(
@@ -93,17 +97,25 @@ internal class TotalCheckFeedbackCoordinator(
             if (result == SnackbarResult.ActionPerformed) {
                 onUndoHaptic()
                 onUndo()
+            } else {
+                onDismissed()
             }
         }
     }
 
-    fun showUndoable(@StringRes resId: Int, vararg formatArgs: Any, onUndo: () -> Unit) {
+    fun showUndoable(
+        @StringRes resId: Int,
+        vararg formatArgs: Any,
+        onDismissed: () -> Unit = {},
+        onUndo: () -> Unit
+    ) {
         showUndoable(
             message = if (formatArgs.isEmpty()) {
                 context.getString(resId)
             } else {
                 context.getString(resId, *formatArgs)
             },
+            onDismissed = onDismissed,
             onUndo = onUndo
         )
     }

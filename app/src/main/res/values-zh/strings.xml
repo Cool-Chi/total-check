@@ -224,7 +224,6 @@
     <string name="dialog_filter_tag_subtitle">長按篩選按鈕可隨時切換單一標籤，並可與「只看未帶」同時疊加。</string>
     <string name="filter_tag_all_items">全部項目（不限標籤）</string>
     <string name="a11y_open_info_card_settings">開啟資訊卡設定面板</string>
-    <string name="a11y_edit_card_layout_reserved">自訂資訊卡版面配置（即將推出）</string>
     <string name="info_settings_card_global_title">全域標籤</string>
     <string name="info_settings_card_checklist_title">清單標籤</string>
     <string name="info_settings_card_archived_title">封存項目</string>
@@ -252,7 +251,6 @@
     <string name="snackbar_deleted_pool_tag">已刪除標籤「%1$s」並自相關項目移除</string>
     <string name="snackbar_created_pool_tag">已新增標籤「%1$s」</string>
     <string name="snackbar_updated_pool_tag">已更新標籤「%1$s」</string>
-    <string name="snackbar_edit_card_layout_reserved">資訊卡版面配置功能將於後續更新開放</string>
     <string name="snackbar_quick_tag_added">已快速套用標籤「%1$s」</string>
     <string name="snackbar_quick_tag_removed">已快速移除標籤「%1$s」</string>
     <string name="snackbar_quick_tag_limit_reached">此項目已達 2 個標籤上限</string>

@@ -5,9 +5,8 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.reminder.ReminderFormatter
-import com.example.totalcheck.ui.main.TagCatalog
-import com.example.totalcheck.ui.main.TagDefinition
-import com.example.totalcheck.ui.main.TagScope
+import com.example.totalcheck.data.model.TagCatalog
+import com.example.totalcheck.data.model.TagDefinition
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate

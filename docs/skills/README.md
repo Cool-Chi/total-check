@@ -1,6 +1,12 @@
-# 動效技能庫索引（Compose Motion Skills）
+# 專案技能庫索引（TotalCheck Skills）
 
-由 Total Check 專案內建 Jetpack Compose 動效逆向提煉與擴充，共 18 個去業務耦合、可跨專案複用的 `SKILL.md`。格式參考 [advanced-interaction-design](../advanced-interaction-design/SKILL.md)。
+本目錄收錄供本地 Agent 與 AI Studio 按需讀取之專案專屬技能，分為 **Compose 動效技能庫（18 份）** 與 **工程品質與安全技能庫（3 份）**。
+
+---
+
+## 一、動效技能庫（Compose Motion Skills — 18 份）
+
+由 TotalCheck 專案內建 Jetpack Compose 動效逆向提煉與擴充，共 18 個去業務耦合、可跨專案複用的 `SKILL.md`。格式參考 [advanced-interaction-design](../advanced-interaction-design/SKILL.md)。
 
 | # | 技能名稱 | 檔案路徑 | 核心物理參數摘要 | 適用場景 |
 | :-: | :--- | :--- | :--- | :--- |
@@ -23,9 +29,21 @@
 | 17 | Liquid Icon-to-Dot Pager Indicator<br>液態圖示⇄圓點無極切換指示條 | [liquid-icon-dot-pager-indicator](liquid-icon-dot-pager-indicator/SKILL.md) | 三層架構（極簡圖示 → 不透明主色膠囊 → `clipPath` 6dp 圓點）；`ζ0.82/k550`・`ζ0.88/k380`；Draw 期跟手預拉伸 | 高密度輪播分頁、頂部極簡圖示導覽條 |
 | 18 | Center-focus Scaling<br>中心聚焦縮放 | [center-focus-scaling](center-focus-scaling/SKILL.md) | `layoutInfo` 容器中心距＋`smoothstep`；縮放 `X:0.90/Y:0.86`、`alpha 0.84`；`pivotY 0.90`；Draw 框線、`settledPage` 解耦 | 卡片瀏覽、設定輪播、媒體選擇流 |
 
-## 通用約定
+### 動效通用約定
 
 - **零重組**：動畫值以 `() -> Float` 或單一 `Animatable` 傳遞，只在 `graphicsLayer` / `drawBehind` / `drawWithContent` / `Layout` placement 讀取。
 - **ReducedMotion**：每個技能都定義降級（`snapTo`、取消縮放/位移、略過波次）。
 - **無障礙**：保留語意、鍵盤操作與自訂動作；手勢型動效必須有非手勢替代。
 - **來源標註**：少數規格值（`DistantTabTransition` 320ms、批量延遲公式、骨架 700ms 門檻、進度彈簧）位於指定 8 個檔案之外的呼叫端，各 `SKILL.md` 已標明為規格值。
+
+---
+
+## 二、工程品質與安全技能庫（Engineering & Security Skills — 3 份）
+
+已依 TotalCheck 純離線單模組憲法（零第三方網路／測試依賴、`app/compose_stability.conf`、Guard 1–8）在地化裁剪，供規劃、實作與程式碼審查按需引用：
+
+| # | 技能名稱 | 檔案路徑 | 核心涵蓋範圍 | 適用場景 |
+| :-: | :--- | :--- | :--- | :--- |
+| 19 | Jetpack Compose Performance<br>Compose 效能與零重組審計 | [jetpack-compose-performance](jetpack-compose-performance/SKILL.md)（含 `references/` 9 份細則） | Phase Deferral、Backwards Write、`Modifier.Node`、`drawWithCache`、`Path.rewind()`、Strong Skipping 與 `SideEffect`/`LaunchedEffect` 陷阱 | 新增／重構 Compose UI、排查重組與掉幀 |
+| 20 | Kotlin Coroutines & Flows<br>協程併發與純 JVM 測試規範 | [kotlin-coroutines-flows](kotlin-coroutines-flows/SKILL.md) | 結構化併發、`Channel(UNLIMITED)` FIFO 序列化、`StateFlow` 領域切片、`BroadcastReceiver` `goAsync()`、`kotlinx-coroutines-test`（`setMain` 外包 `runTest`） | ViewModel、倉儲交易、小工具同步與協程單元測試 |
+| 21 | Android Intent Security<br>元件與 Intent 安全稽核 | [android-intent-security](android-intent-security/SKILL.md) | `AndroidManifest.xml` `exported` 邊界、`PendingIntent.FLAG_IMMUTABLE`、`onNewIntent` 重入驗證、`IntentSanitizer` 與 `ADR-13` 直啟契約 | 修改 Manifest、通知／鬧鐘／小工具 Intent、SAF 讀取與 `SnoozeOverlayActivity` |

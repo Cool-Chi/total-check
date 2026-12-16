@@ -20,8 +20,8 @@ android {
     applicationId = "com.example.totalcheck"
     minSdk = 26
     targetSdk = 36
-    versionCode = 10001
-    versionName = "1.0.1"
+    versionCode = 10100
+    versionName = "1.1.0"
   }
 
   val rootDebugKeystore = rootProject.file("debug.keystore")
@@ -82,6 +82,10 @@ kotlin {
   compilerOptions {
     freeCompilerArgs.add("-Xannotation-default-target=param-property")
   }
+}
+
+composeCompiler {
+  stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
 }
 
 dependencies {

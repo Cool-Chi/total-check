@@ -363,7 +363,7 @@ fun TotalCheckSkeletonShimmer(
             }
         }
 
-        // Blocks 2..3: 進度模組卡片骨架（1:1 對齊 CapsuleProgressModule 的 24.dp 圓角、TactileFilterChip 48.dp 觸控盒與提醒膠囊按鈕列）
+        // Blocks 2..3: 進度模組卡片骨架（1:1 對齊 CapsuleProgressModule 的 24.dp 圓角、48.dp 篩選觸控盒與提醒膠囊按鈕列）
         Surface(
             modifier = Modifier
                 .fillMaxWidth()

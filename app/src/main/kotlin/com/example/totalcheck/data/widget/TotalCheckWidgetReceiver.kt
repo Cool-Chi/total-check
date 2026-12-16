@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import com.example.totalcheck.MainActivity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -82,7 +83,17 @@ class TotalCheckWidgetReceiver : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        WidgetSyncManager.onWidgetsDeleted(context.applicationContext, appWidgetIds)
+        if (appWidgetIds.isNotEmpty()) {
+            val appContext = context.applicationContext
+            val pendingResult = goAsync()
+            coldScope.launch {
+                try {
+                    WidgetSyncManager.onWidgetsDeletedNow(appContext, appWidgetIds)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
         super.onDeleted(context, appWidgetIds)
     }
 
@@ -164,6 +175,7 @@ class TotalCheckWidgetReceiver : AppWidgetProvider() {
         const val CMD_FORCE_RESET = "force_reset"
         const val CMD_OPEN_APP = "open_app"
 
-        private val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val coldExceptionHandler = CoroutineExceptionHandler { _, _ -> }
+        private val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + coldExceptionHandler)
     }
 }

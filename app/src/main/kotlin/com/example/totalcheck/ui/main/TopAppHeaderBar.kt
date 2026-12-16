@@ -43,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
 import com.example.totalcheck.ui.theme.LocalReducedMotion
+import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
+import com.example.totalcheck.ui.main.tactile.TactileIconButton
+import com.example.totalcheck.ui.main.tactile.rememberTactileHaptics
 
 @Composable
 internal fun TopAppHeaderBar(
