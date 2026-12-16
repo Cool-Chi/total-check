@@ -35,7 +35,7 @@
 
 ## 3. 架構鐵律（詳見 `docs/ARCHITECTURE.md`）
 
-1. **單模組 Package 分層隔離**：`data/io`、`data/local`、`data/model`、`data/parser`（純編解碼器）、`data/preferences`、`data/reminder`、`data/repository`、`data/theme`、`data/widget`、`ui/theme`、`ui/main`（含 `settings/infocard`、`settings/global`）依隔離矩陣單向依賴；`data/` 零 `ui.*` 與 `androidx.compose.*` 引用、`data/parser/` 零 `android.*` 引用（**0 豁免、0 債務**），純資料模型穩定性統一由 `app/compose_stability.conf` 宣告。
+1. **單模組 Package 分層隔離**：`data/common`、`data/io`、`data/local`、`data/model`、`data/parser`（純編解碼器）、`data/preferences`、`data/reminder`、`data/repository`、`data/theme`、`data/widget`、`ui/theme`、`ui/main`（含 `tabbar`、`list`、`infocard`、`input`、`speech`、`reminder`、`colorpicker`、`tactile`、`modal`、`settings/global`）依隔離矩陣單向依賴；`data/` 零 `ui.*` 與 `androidx.compose.*` 引用、`data/parser/` 零 `android.*` 引用（**0 豁免、0 債務**），純資料模型穩定性統一由 `app/compose_stability.conf` 宣告。
 2. **UDF 單向資料流與原位排序鐵律**：`MainActivity`、`SnoozeOverlayActivity` 與背景 `BroadcastReceiver` 共用 `AppDatabase` Double-Checked Locking Singleton 與 `ChecklistRepository`；主清單查詢強制 `ORDER BY sortOrder ASC, id DESC`，勾選狀態改變**絕不沉底或改變排序位置**。
 3. **純離線與背景安全邊界**：SAF 檔案讀取強制經 `DocumentUriReader`（`2 MB` 上限防 OOM）；`KIND_REMINDER` 與延後採用 `setAlarmClock` 免疫 Doze，背景 Receiver 全程包覆 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK`。
 4. **Native `RemoteViews` 直出引擎**：`data/widget/` 嚴禁使用 Jetpack Glance；`RemoteViews.setColorStateList` **僅限 `Build.VERSION.SDK_INT >= Build.VERSION_CODES.S` 閘控分支**使用官方 API，禁止反射或無閘控呼叫。
@@ -50,7 +50,7 @@
 | **純離線權限** | `AndroidManifest.xml` 僅允許 7 項離線權限（`POST_NOTIFICATIONS`、`SCHEDULE_EXACT_ALARM`、`USE_EXACT_ALARM`、`RECEIVE_BOOT_COMPLETED`、`WAKE_LOCK`、`VIBRATE`、`RECORD_AUDIO`）與 4 項語音 `<queries>`，**0 `INTERNET`**（詳見 `docs/DATA_CONTRACTS.md` §4）。 |
 | **Room 無損升級** | `totalcheck.db`（現行 `v5`）任何 Schema 異動必須撰寫明確 `Migration` 並補單元測試，**嚴禁 `fallbackToDestructiveMigration()`**（詳見 `docs/DATA_CONTRACTS.md` §1）。 |
 | **三軌色彩與白名單** | UI 嚴禁硬編碼 `Color(0x<AARRGGBB>)`，一律透過 `MaterialTheme.colorScheme` 語意 Token（僅 `ThemeColorPickerModal.kt` 光譜常數與亮色勾號對比色列為色盤工具白名單；詳見 `docs/DESIGN_SYSTEM.md` §1/§3）。 |
-| **三語系 100% 同步** | 所有可見字串須同步寫入 `values`、`values-zh`、`values-b+zh+Hant`（現行各 **425 鍵**：`422 <string> + 3 <string-array>`，0 差集），中文統一採台灣繁體中文慣用語；遇含 `+` 號路徑寫入失敗時，先改 `values-zh/strings.xml` 再以 PowerShell `Copy-Item` 覆蓋 `values-b+zh+Hant/strings.xml`。 |
+| **三語系 100% 同步** | 所有可見字串須同步寫入 `values`、`values-zh`、`values-b+zh+Hant`（現行各 **423 鍵**：`420 <string> + 3 <string-array>`，0 差集），中文統一採台灣繁體中文慣用語；遇含 `+` 號路徑寫入失敗時，先改 `values-zh/strings.xml` 再以 PowerShell `Copy-Item` 覆蓋 `values-b+zh+Hant/strings.xml`。 |
 | **正式 UI 命名唯一標準** | 規劃、溝通與註解提及任何介面元素，一律使用 `docs/COMPONENTS.md` 定義之 **54 項現役正式名稱**（`UI-01`～`UI-50`，已退役 `UI-47` 除外）。 |
 | **靜態守門機檢** | 提交前必須通過 `scripts/verify-guards.ps1` 全部檢核項（規則與白名單定義於 `docs/DESIGN_SYSTEM.md` §3.2）。 |
 
@@ -63,7 +63,7 @@
    powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
    .\gradlew testDebugUnitTest
    ```
-   *(實測基準：`82 tests, 0 failures`；Windows 11 PowerShell 下 Gradle 一律使用 `.\gradlew`；若修改 `androidTest/` 或核心 `testTag`，須加跑 `.\gradlew assembleDebugAndroidTest`)*
+   *(實測基準：`96 tests, 0 failures`；Windows 11 PowerShell 下 Gradle 一律使用 `.\gradlew`；若修改 `androidTest/` 或核心 `testTag`，須加跑 `.\gradlew assembleDebugAndroidTest`)*
 2. **實機部署與驗證邊界（強制）**：
    - 有連線實機時，本地修改程式碼後僅執行 `.\gradlew :app:installDebug` 與 `adb shell am start -n com.example.totalcheck/.MainActivity`，隨即交由使用者於實機手動體驗。
    - 未連線實機時，略過 `installDebug` 與 `adb` 啟動，改走 §5.4 建置 Release APK 上傳 Google Drive 供下載實測。
