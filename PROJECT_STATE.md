@@ -4,11 +4,11 @@
 | :--- | :--- |
 | **專案名稱** | TotalCheck（繁中顯示：**隨身清點板**） |
 | **Application ID** | `com.example.totalcheck` |
-| **目前版本** | `v1.0.1`（`versionCode = 10001`，Git Tag：`v1.0.1`） |
-| **當前階段** | `refactor/v1.1-codebase-overhaul` 開發分支（Phase 1～9 全面大翻新與 AI 開發最佳化已完成本地驗證，待實機驗收後封版） |
+| **目前版本** | `v1.1.0`（`versionCode = 10100`，Git Tag：`v1.1.0`） |
+| **當前階段** | `main` 正式版（`v1.1.0` 全面架構翻新與品質強化已封版發布；`refactor/v1.1-codebase-overhaul` 分支依規則凍結保留） |
 | **工具鏈與建置** | AGP `9.0.1`・Kotlin Compose `2.3.20`・KSP `2.3.6`・Compose BOM `2026.03.01`・Room `2.8.5`・DataStore `1.3.0`・JVM 17・`minSdk 26` / `targetSdk 36` / `compileSdk 36`・Release R8 + ShrinkResources 啟用・`app/compose_stability.conf` 啟用 |
 | **程式碼與驗證快照** | 共 **179 支 `.kt`**（`main` 166、`test` 12、`androidTest` 1）・`testDebugUnitTest` **96 tests, 0 failures**・`assembleDebugAndroidTest` 通過・8 項靜態守門全綠（Guard 3 遞迴掃描 `ui/main/**`、Guard 6 **0 豁免、0 債務**）・三語系各 **423 鍵**（`420 <string> + 3 <string-array>`）100% 對齊・**54 項**現役正式 UI 元件・**7 項**純離線權限（0 `INTERNET`） |
-| **最後更新日期** | `2026-12-16` |
+| **最後更新日期** | `2026-12-17` |
 
 ---
 
@@ -24,7 +24,7 @@
 
 ## 2. 里程碑路線圖（Roadmap）
 
-### 2.1 已完成里程碑總覽（M0 ～ `v1.0.1`）
+### 2.1 已完成里程碑總覽（M0 ～ `v1.1.0`）
 
 | 階段 | 版本區間 | 核心交付摘要 | 狀態 |
 | :--- | :--- | :--- | :---: |
@@ -43,6 +43,7 @@
 | **M12** | `v0.29.0`～`v0.33.0` | View 系統手勢直通觸覺與單一標準波形組、純離線語音輸入與 Android 13+ 模型診斷、16 語意純離線操作音效、行內編輯 `imeAnimationTarget` 單次鎖定置中、通知三鍵升級與透明單手刻度延後浮層（`UI-50`） | 已完成 |
 | **v1.0.0** | `v1.0.0` | 正式穩定版封板：全新適應性啟動圖標（68% 安全區、`#0B0D10` 底色與單色主題層）、MIT 開源授權與雙語門面、GitHub Actions CI 與 8 項靜態守門、停用系統自動備份與 `SnoozeOverlayActivity` ProGuard 保留規則 | 已完成 |
 | **v1.0.1** | `v1.0.1` | 修正啟動圖標安全區留白（適應性前景 `50%` / 可見區 `75%` 光學置中），同步修正 `PLAYBOOKS.md` SOP 6 規格 | 已完成 |
+| **v1.1.0** | `v1.1.0` | 零新增功能全面架構與品質大翻新（Phase 1～9）：單模組嚴格分層隔離與 Guard 6 清零、併發與排程可靠性加固、Compose 重組效能優化、大檔拆解與 `ui/main/` 10 子套件重整（0 循環依賴）、純 JVM 測試擴充至 96 項與 AI 單跳治理文檔對齊 | 已完成 |
 
 ### 2.2 `refactor/v1.1-codebase-overhaul` 重構進度 Checklist
 
@@ -55,7 +56,7 @@
 - [x] **Phase 7（安全止血、重組修復、死碼大掃除與守門補漏）**：抽出 `data/common/CoroutineUtils.kt`（`runSuspendCatching` 防吞取消）與 `PendingIntentRequestCodes.kt`、補齊 3 支背景 Receiver 例外防護、修復備份覆寫主執行緒重置與 `toggleItemChecked` 單交易原子性；消除 `UI-11`／`UI-24` 重組退化並刪除 `workspaceState`；清除死碼／孤兒資源／2 組殘留字串（三語系對齊 423 鍵）、補齊 `UI-12`/`UI-23` `testTag`、補齊 Guard 3 `-Recurse` 與 `app/compose_stability.conf` 6 條規則
 - [x] **Phase 8（`ui/main/` 子套件重整、破除循環、大檔瘦身與補測）**：`ui/main/` 收斂至根目錄 17 檔＋10 個功能子套件（93 檔）、切斷全部 5 組跨檔雙向循環依賴、13 組膨脹檔壓至 `<= 650` 行；抽出共用 `testutil/TestFakes.kt` 並新增 `OptimisticOverlayStoreTest`、`BackupTransferCoordinatorTest`、`DocumentUriReaderTest`、`TotalCheckUiCoordinatorStateTest`，純 JVM 測試擴充至 **96 tests（0 failures）**
 - [x] **Phase 9（治理文檔零偏差對齊與 AI 單跳路由升級）**：全面更新 6 份 `docs/*.md`（建立 12 功能域 AI 單跳路由表、對齊 54 項元件路徑與 5 處 `testTag`、升級 `DATA_CONTRACTS` `v1.0.1` 與位元位移編碼、對齊 423 鍵與 6 條穩定性規則）並同步更新 `PROJECT_STATE.md` 與 `AGENTS.md`
-- [ ] **實機全流程驗收與後續封版**：透過 Google Drive 下載 Release APK 實機驗收，確認無異常後再依 `AGENTS.md` §6 進行合併回 `main`、四處版號同步與發版
+- [x] **正式封版（`v1.1.0`）**：歸檔 `R1_SPEC.md` 與 `R2_SPEC.md` 至 `docs/archive/`，完成四處版號同步、完整驗證矩陣、以 `--no-ff` 合併回 `main`、建立 `v1.1.0` Tag 並兩段式推送 `origin` 觸發自動化發版
 
 ### 2.3 預留擴充掛鉤狀態（`[HOOK-01]` ～ `[HOOK-06]`）
 
@@ -149,6 +150,6 @@
 
 ## 4. 下一步行動（Next Actions）
 
-1. **[實機全流程驗收]** 自 Google Drive 下載最新簽名 Release APK 於實機回歸驗證 Phase 1～9 全面大翻新（主畫面多清單與重組流暢度、自訂色彩拖曳、雙形態桌面小工具互動、提醒與單手刻度延後浮層 `UI-50`、離線語音與全量備份還原）。
-2. **[`v1.1.0` 正式封版（待驗收核准後執行）]** 將 `refactor/v1.1-codebase-overhaul` 以 `--no-ff` 合併回 `main`，依 `AGENTS.md` §6 完成四處版號同步（`app/build.gradle.kts`、`PROJECT_STATE.md`、`CHANGELOG.md`、Annotated Tag `v1.1.0`）並兩段式推送 `origin` 觸發 GitHub Actions 自動發版。
-3. **[後續功能掛鉤評估]** 依實測回饋評估 `[HOOK-02]`～`[HOOK-05]` 取捨與 `README.md` 實機截圖補齊。
+1. **[`v1.1.0` 正式版實機回歸追蹤]** 自 Google Drive 或 GitHub Release 安裝 `v1.1.0` 簽名 Release APK，持續觀察實機日常使用下的多清單操作流暢度、桌面小工具同步、離線提醒與單手延後浮層（`UI-50`）表現。
+2. **[後續功能掛鉤評估]** 依實際使用需求評估 `[HOOK-02]`～`[HOOK-05]` 規劃優先序（項目左滑置底專屬動畫、多維度分類篩選、清點歷程統計視圖、自訂膠囊日曆）。
+3. **[門面素材完善]** 補齊 `README.md` 實機操作截圖與深淺主題展示圖。

@@ -1,6 +1,6 @@
 # TotalCheck 專案治理憲法 (`AGENTS.md`)
 
-> **基準版本**: `v1.0.1` (`versionCode = 10001`, 已完成 `refactor/v1.1-codebase-overhaul` Phase 1 ~ 9 本地驗證) | **平台與技術棧**: Native Android (Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore) | **不可變識別符**: `com.example.totalcheck` (嚴禁變更)
+> **基準版本**: `v1.1.0` (`versionCode = 10100`, `main` 正式版) | **平台與技術棧**: Native Android (Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore) | **不可變識別符**: `com.example.totalcheck` (嚴禁變更)
 
 > **規則不重述原則 (Prompt Deduplication Rule)**
 > 凡本文件已明確記載之通用規範 (含按需讀檔, 雙端寫入邊界, AI Studio 自動審核與提問分流, 零新增套件, 文案與語系通則, 雙遠端隔離, 分級分支治理與全域 Skill 銜接), 後續每輪任務提示詞不再重複詳述; Agent 執行任何任務時仍須自動全數遵守, 僅於使用者明確指定例外覆寫時才可調整.
