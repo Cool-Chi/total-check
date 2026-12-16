@@ -10,13 +10,13 @@
 
 - **`docs/archive/*` 預設禁止讀取**（除非使用者明確指定考古）。
 - **同對話防重讀**：同一對話已讀取且未異動之基準文檔嚴禁重複讀取。
-- **技能與葉節點區分**：`.agents/skills/*` 為本地 IDE 通用參考技能（不入 Git 追蹤）；`docs/skills/*`、`docs/advanced-interaction-design/*` 與 `docs/SOUND_EFFECTS_GUIDE.md` 為專案專屬按需葉節點，僅在觸及對應動效或音效實作時讀取。
+- **技能與葉節點區分**：`.agents/skills/*` 為本地 IDE 通用參考技能（不入 Git 追蹤）；`docs/skills/*`（18 份動效＋3 份工程品質與安全技能）、`docs/advanced-interaction-design/*` 與 `docs/SOUND_EFFECTS_GUIDE.md` 為專案專屬按需葉節點（入庫並可同步給 AI Studio），僅在觸及對應任務時讀取。
 
 | 任務類型 | 必讀權威文檔 | 按需延伸葉節點 |
 | :--- | :--- | :--- |
-| **資料層 / 排程 / 備份 / Widget IPC** | `docs/ARCHITECTURE.md` → `docs/DATA_CONTRACTS.md` | `docs/DECISIONS.md`、`docs/PLAYBOOKS.md`（SOP 2/3） |
-| **UI 元件 / 視覺色彩 / 多語系** | `docs/COMPONENTS.md` → `docs/DESIGN_SYSTEM.md` | `docs/PLAYBOOKS.md`（SOP 1） |
-| **物理動效 / 觸覺 / 操作音效** | `docs/DESIGN_SYSTEM.md` → `docs/DECISIONS.md` | `docs/skills/README.md`、`docs/SOUND_EFFECTS_GUIDE.md` |
+| **資料層 / 排程 / 備份 / Widget IPC** | `docs/ARCHITECTURE.md` → `docs/DATA_CONTRACTS.md` | `docs/DECISIONS.md`、`docs/PLAYBOOKS.md`（SOP 2/3）、`docs/skills/kotlin-coroutines-flows/SKILL.md`、`docs/skills/android-intent-security/SKILL.md` |
+| **UI 元件 / 視覺色彩 / 多語系** | `docs/COMPONENTS.md` → `docs/DESIGN_SYSTEM.md` | `docs/PLAYBOOKS.md`（SOP 1）、`docs/skills/jetpack-compose-performance/SKILL.md` |
+| **物理動效 / 觸覺 / 操作音效** | `docs/DESIGN_SYSTEM.md` → `docs/DECISIONS.md` | `docs/skills/README.md`、`docs/skills/jetpack-compose-performance/SKILL.md`、`docs/SOUND_EFFECTS_GUIDE.md` |
 | **跨平台 AI Studio 中繼 / 發版收尾** | `docs/PLAYBOOKS.md`（SOP 4/5） → `PROJECT_STATE.md` → `CHANGELOG.md` | `LICENSE`（授權核對） |
 | **新對話全盤接手 / 規劃排程** | `PROJECT_STATE.md` → `docs/DECISIONS.md` | `CHANGELOG.md`、依子任務再查對應分冊 |
 

@@ -265,7 +265,7 @@
 ### 3.4 治理文檔、自動化腳本與 CI（`docs/`、`scripts/` & `.github/`）
 
 - **根目錄與 `docs/` 核心治理體系（8 份）**：`AGENTS.md`、`PROJECT_STATE.md`、`docs/ARCHITECTURE.md`、`docs/DATA_CONTRACTS.md`、`docs/DECISIONS.md`、`docs/DESIGN_SYSTEM.md`、`docs/COMPONENTS.md`、`docs/PLAYBOOKS.md`（另附重構規格 `docs/R1_SPEC.md`）。
-- **`docs/` 按需參考葉節點（只讀擴充庫）**：`docs/skills/`（18 份 Compose 物理動效 `SKILL.md` + `README.md`）、`docs/advanced-interaction-design/`、`docs/SOUND_EFFECTS_GUIDE.md`。
+- **`docs/` 按需參考葉節點（只讀擴充庫）**：`docs/skills/`（18 份 Compose 物理動效 `SKILL.md` + 3 份工程品質與安全技能 `jetpack-compose-performance`、`kotlin-coroutines-flows`、`android-intent-security` + `README.md`）、`docs/advanced-interaction-design/`、`docs/SOUND_EFFECTS_GUIDE.md`。
 - **自動化守門與 CI**：`app/compose_stability.conf`（Compose 編譯器穩定性設定）、`scripts/verify-guards.ps1`（8 項跨平台靜態守門總檢腳本，0 豁免債務）、`.github/workflows/ci.yml`（GitHub Actions `ubuntu-latest` CI）、`.github/workflows/release.yml`（Minor / Major `v*.*.0` Tag 自動簽名建置並發佈 GitHub Release）。
 
 ---

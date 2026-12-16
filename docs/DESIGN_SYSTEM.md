@@ -97,6 +97,12 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
 - 涵蓋套件：`com.example.totalcheck.data.preferences.*`（如 `ChecklistDisplayConfig`、`HapticSettings`、`SoundSettings`、`VoiceInputSettings`、`ThemeConfig`）、`com.example.totalcheck.data.model.*`（如 `TagDefinition`）與 `com.example.totalcheck.data.local.*`（Room Entity 資料類別）。
 - **開發紀律**：`data/` 層新增資料類別嚴禁回頭加上 `@Immutable` 或 `@Stable` 註解，一律遵守不可變 `val` 屬性設計並透過 `app/compose_stability.conf` 維護穩定性契約，確保 `Guard 6` 持續維持 **0 豁免、0 違規**。
 
+### 3.4 無障礙與觸控目標檢核（Accessibility & Touch Targets）
+
+- **最小觸控目標**：所有可互動按鈕、圖示與列表觸控熱區原則上維持至少 `48.dp × 48.dp`（緊湊型視覺元件須透過外擴點擊熱區或適當內距補足可點範圍）。
+- **語意與內容描述**：所有純圖示按鈕與互動狀態切換須提供三語系 `contentDescription` 或 `Modifier.semantics` 狀態描述；純裝飾性圖示明確標記 `contentDescription = null`。
+- **對比度與動態降級**：自訂色彩推導須嚴格滿足 WCAG ≥ 4.2 對比度（由 `ThemeColorMath` 守門）；所有高頻物理動效均須支援 `LocalReducedMotion` 降級，手勢型操作須提供明確之點擊／非手勢替代路徑。
+
 ---
 
 ## 4. 多語系（i18n）與台灣繁體中文術語對照
