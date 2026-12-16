@@ -1,6 +1,6 @@
 # TotalCheck — 實戰標準作業劇本（`docs/PLAYBOOKS.md`）
 
-> **基準版本**：`v0.33.0`（`versionCode = 29`）｜所有高頻開發、遷移、協作與發版流程統一依本文件清單逐項核對執行。
+> **基準版本**：`v1.0.1`（`versionCode = 10001`）｜所有高頻開發、遷移、協作與發版流程統一依本文件清單逐項核對執行。
 
 ---
 
@@ -19,12 +19,13 @@
     Copy-Item "app/src/main/res/values-zh/strings.xml" "app/src/main/res/values-b+zh+Hant/strings.xml" -Force
     ```
 - [ ] **更新基準文檔**：若新增或變更正式元件行為、卡片結構或 `testTag`，同步修訂 `docs/COMPONENTS.md`。
-- [ ] **執行靜態守門與單元測試**：
+- [ ] **執行靜態守門與測試驗證**：
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew testDebugUnitTest
   ```
-- [ ] **實機部署交接（僅本地適用）**：執行 `.\gradlew :app:installDebug` 與 `adb shell am start -n com.example.totalcheck/.MainActivity` 後即交由使用者手動體驗（嚴禁 Agent 執行任何 UI 自動化點擊）。
+  - 若異動 `androidTest/` 或核心 `testTag`，加跑 `.\gradlew assembleDebugAndroidTest` 驗證儀器測試編譯。
+- [ ] **實機部署交接（僅本地適用）**：有連線實機時執行 `.\gradlew :app:installDebug` 與 `adb shell am start -n com.example.totalcheck/.MainActivity` 後交由使用者手動體驗（嚴禁 Agent 執行任何 UI 自動化點擊）；未連線實機時略過 `adb`，改建置 Release APK 上傳 Google Drive 實測。
 
 ---
 
@@ -35,11 +36,11 @@
   - 若新增偏好鍵至 `UserPreferencesRepository.kt`，先確認該偏好是否屬裝置相依（如語音引擎元件須排除於全量備份）。
 - [ ] **維持查詢與備份契約**：
   - 檢查 `ChecklistDao` 任何查詢均維持主列表 `ORDER BY sortOrder ASC, id DESC` 原位排序不沉底（`ADR-01`）。
-  - 若跨表多步驟寫入，於 `ChecklistRepository` 以 `database.withTransaction` 包覆並補寫對應 `ItemStatusLogEntity` 與小工具刷新。
+  - 若跨表多步驟寫入，於 `ChecklistRepository`（或 `ChecklistBackupRepository` / `ReminderRepository`）以 `database.withTransaction` 包覆，所有外部副作用（鬧鐘／通知／小工具刷新）一律於交易提交後觸發。
   - 同步擴充 `AppBackupCodec`（與必要時之 `ChecklistTransferCodec`），確保讀取舊版 JSON 缺省欄位可平滑降級且不拋出例外。
-- [ ] **檢查分層邊界**：確認未在 `data/` 新增對 `ui.*` 或 `androidx.compose.*` 的反向依賴，且純編解碼器（`data/parser/`）維持零 `android.*` 依賴。
-- [ ] **補齊單元測試與更新契約文檔**：
-  - 於 `MainScreenViewModelTest.kt` 補上新欄位序列化、舊版 JSON 相容與核心領域邏輯測試。
+- [ ] **檢查分層邊界**：確認 `data/` 維持 0 筆 `ui.*` / `androidx.compose.*` 依賴（純資料模型穩定性統一登記於 `app/compose_stability.conf`），且純編解碼器（`data/parser/`）維持 0 筆 `android.*` 依賴。
+- [ ] **補齊純 JVM 單元測試與更新契約文檔**：
+  - 於對應領域測試檔（如 `ParserAndCodecTest.kt`、`ChecklistRepositoryTest.kt`、`TagCatalogTest.kt`）補上新欄位序列化、舊版 JSON 相容與核心領域邏輯測試（強制注入固定 `Clock` / `ZoneId`，零 `Thread.sleep`）。
   - 同步更新 `docs/DATA_CONTRACTS.md`（Room 表結構／遷移鏈／DataStore 鍵表／JSON 契約）。
 - [ ] **執行總驗證**：跑通 `verify-guards.ps1` 與 `.\gradlew testDebugUnitTest`。
 
@@ -50,8 +51,8 @@
 - [ ] **遵守原生小工具紅線（`ADR-02`）**：
   - 桌面小工具一律透過 `DirectWidgetRenderer` 原生 `RemoteViews` XML 與 `WidgetThemePalette` 渲染，**嚴禁導入 Jetpack Glance**。
   - 呼叫 `RemoteViews.setColorStateList` **必須包覆於 `if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)` 官方 API 閘控分支**，API 26–30 改以靜態 Drawable 與 `TotalCheckWidgetViewsService` 回退。
-  - 確認所有小工具偏好鍵嚴格按 `appWidgetId` 隔離（`widget_selected_checklist_<id>` / `widget_show_unchecked_<id>`），`RequestCode` 歸入 `10_000`～`90_000` 區段不碰撞。
-  - 確認異動均透過 `WidgetSyncManager`（零小工具快速跳過、`45ms` 防抖、`260ms` 水波紋延遲）同步，且小工具勾選／重置皆寫入 `ItemStatusLogEntity`。
+  - 確認所有小工具偏好鍵嚴格按 `appWidgetId` 隔離（`widget_selected_checklist_<id>` / `widget_show_unchecked_<id>`），`onDeleted` 以 `goAsync()` 清理偏好並搭配孤兒鍵清掃；`PendingIntent` `RequestCode` 採無重疊位元位移編碼（`(kind shl 24) or (id and 0xFFFFFF)`）。
+  - 確認異動均透過 `WidgetSyncManager`（`WidgetSnapshotStore` 單通道序列化與失敗回滾、零小工具快速跳過、`45ms` 防抖、`260ms` 水波紋延遲）同步，且小工具勾選／重置均包入 `withTransaction` 並寫入 `ItemStatusLogEntity`。
 - [ ] **遵守離線提醒與安全閉環紅線（`ADR-11`～`ADR-13`）**：
   - `KIND_REMINDER` 與延後維持 `setAlarmClock` 免疫 Doze，`KIND_AUTO_RESTORE` 維持 `setExactAndAllowWhileIdle` 靜默復原，嚴禁讓自動復原發送通知或點亮小工具鈴鐺。
   - `ReminderBroadcastReceiver` 與 `ReminderBootReceiver` 內所有非同步作業均須受 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 保護，並於 `finally` 釋放喚醒鎖與呼叫 `pendingResult.finish()`。
@@ -67,31 +68,31 @@
 > 僅在使用者明確啟動 AI Studio 跨平台委派時使用；日常本地開發不自動觸發。全面採用全域 `aistudio-plan-relay` Skill（`C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\SKILL.md`）搭配根目錄 `.aistudio-relay.json` 執行，`aistudio` 遠端僅供唯讀拉取，**嚴禁 `git push` 至 `aistudio` 或直接 `git merge`**。
 
 - [ ] **前置準備 — 檢查配置與建立系統暫存目錄**：
-  - 確認根目錄 `.aistudio-relay.json` 已保留 TotalCheck 專屬 `appUrl` 與 `syncWhitelist`（`app/src/`、`docs/`、`AGENTS.md`、`PROJECT_STATE.md`、`README.md`、`CHANGELOG.md`）。
+  - 確認根目錄 `.aistudio-relay.json`（已納入 `.gitignore` 之本機未追蹤設定檔）已填妥 TotalCheck 專屬 `appUrl` 與 `syncWhitelist`。
   - 所有 Prompt 與回覆暫存檔統一放置於 `$env:TEMP\totalcheck-relay\`（不汙染專案工作區）。
-- [ ] **Stage 0 — Edge CDP 9222 連線與健檢（腳本內建自動拉起）**：
-  - 橋接腳本會透過跨行程鎖自動啟動 Edge（`--remote-debugging-port=9222 --user-data-dir="C:\edge-aistudio"`）並定位 `appUrl` 分頁；介面改版時可先執行健檢：
+- [ ] **Stage 0 — Edge CDP 9222 連線與開啟新對話**：
+  - 橋接腳本會透過跨行程鎖自動啟動 Edge（`--remote-debugging-port=9222 --user-data-dir="C:\edge-aistudio"`）並定位 `appUrl` 分頁；介面改版時可先執行 `--health-check`。
+  - 每一新階段預設先開新視窗並停頓 5 秒再送出 Prompt（避免送出按鈕仍在載入中的競態）；若分頁已處於預設模型（`4 Neon`），省略冗餘 `--model` 參數以避免 tooltip 遮罩攔截點擊：
     ```powershell
-    python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --health-check
+    python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --new-chat
+    Start-Sleep -Seconds 5
     ```
 - [ ] **Stage 1 & 2 — Plan 模式委派與澄清問答（`--mode plan --no-sync`）**：
   - 將需求寫入 `$env:TEMP\totalcheck-relay\prompt.md`（嚴禁 AI Studio 在 Plan 階段改碼），以 Plan 模式送出並擷取回覆至 `$env:TEMP\totalcheck-relay\reply.md`：
     ```powershell
     python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --mode plan --no-sync --prompt-file $env:TEMP\totalcheck-relay\prompt.md --output-file $env:TEMP\totalcheck-relay\reply.md
     ```
-  - 以 `<= 150` 字精簡摘要向使用者確認計畫與問題；多輪答覆同樣以 `--mode plan --no-sync` 往返，直到使用者明確核准實作。
-- [ ] **Stage 3 — Max / Default 模式實作與自動 GitHub Sync**：
-  - 切回目標執行模式送出核准指令檔（嚴禁直接點擊 Plan 卡片 `Proceed`）：
+  - 若遇到空殼回覆（僅短字元殼層但實際已掛載 QA 面板），以唯讀 CDP 重載該分頁並讀取 `ms-ask-question-curtain` / `.markdown-layout`（切勿點擊 Close 或 Proceed）。
+  - **QA 分流原則**：明確的技術實作邊界由本機 Agent 直接答覆續跑；僅涉及產品行為、UX 或架構取捨歧義時，才以 `<= 150` 字精簡摘要並透過 `/grill-me`（`ask_question`）請使用者拍板。
+- [ ] **Stage 3 — Max Mode 實作與自動 GitHub Sync**：
+  - 計畫確認無誤後，切換至 **Max Mode**（預設 `4 Neon`，若觸達每日配額則切換備援模型如 `4 Hydrogen` 續跑）送出核准指令檔（嚴禁直接點擊 Plan 卡片 `Proceed`）：
     ```powershell
     python C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\aistudio_bridge.py --config .aistudio-relay.json --mode max --no-wait-push --prompt-file $env:TEMP\totalcheck-relay\exec.md --output-file $env:TEMP\totalcheck-relay\reply.md
     ```
-  - 若回傳 Exit Code `10`（Diff 尚在計算），補跑一次 `--sync-only --no-wait-push` 確認 `currently in sync`。
-- [ ] **Stage 4 — `aistudio/main` 白名單唯讀拉取與本地總驗證**：
-  - 確認工作區乾淨後，呼叫全域 `sync_from_aistudio.ps1` 依 `.aistudio-relay.json` 白名單增量回流：
-    ```powershell
-    powershell -ExecutionPolicy Bypass -File C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\scripts\sync_from_aistudio.ps1 -Config .aistudio-relay.json -Force
-    ```
-  - 檢視 `git status -s` 與 `git diff --stat`，確認無 `keystore.properties`、`app/build.gradle.kts` 越界改動或 Web 污染檔後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`）與本地驗收。
+  - 若回傳 Exit Code `10`（長任務逾時、Diff 尚在計算或配額中斷導致未自動存檔），先確認 AI Studio applet 已存檔並關閉殘留遮罩，再補跑 `--sync-only --no-wait-push` 確認 `currently in sync`。
+- [ ] **Stage 4 — `aistudio/main` 差異白名單唯讀拉取與本地總驗證**：
+  - 先執行 `git fetch aistudio` 並以 `git diff --name-status <前次基線>..aistudio/main` 逐檔核對本輪實際異動，**僅拉取本次白名單異動檔案**（嚴禁覆蓋未異動的本機專屬修補、`app/build.gradle.kts`、`app/compose_stability.conf`、`scripts/verify-guards.ps1`、`keystore.properties` 或帶入任何 Web 污染檔）。
+  - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`）與原子提交。
 
 ---
 
@@ -99,7 +100,7 @@
 
 - [ ] **四處版號與基準文檔同步**：
   - 更新 `app/build.gradle.kts` 之 `versionCode`（嚴格遞增）與 `versionName`（語意化版號 `X.Y.Z`）。
-  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、72+ 檔案索引異動與 Next Actions）以及該次異動觸及之 `docs/*.md`（`COMPONENTS.md`、`DATA_CONTRACTS.md`、`ARCHITECTURE.md`、`DECISIONS.md`）。
+  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、136+ 檔案索引異動與 Next Actions）以及該次異動觸及之 `docs/*.md`（`COMPONENTS.md`、`DATA_CONTRACTS.md`、`ARCHITECTURE.md`、`DECISIONS.md`）。
   - 更新根目錄 `CHANGELOG.md`，將 `[Unreleased]` 條目定版為 `## [X.Y.Z] - YYYY-MM-DD` 繁體中文條列。
 - [ ] **執行收尾總驗證**：
   ```powershell
