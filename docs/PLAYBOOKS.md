@@ -9,9 +9,9 @@
 - [ ] **定位元件與不變量**：先查閱 `docs/COMPONENTS.md` 確認對應之正式元件名稱（`UI-01`～`UI-50`）與原始檔，並核對 `docs/DECISIONS.md` 確認不觸犯既有防回歸紅線（如 `ADR-05`～`ADR-09`）。
 - [ ] **套用設計系統與零重組管線**：
   - 所有色彩一律透過 `MaterialTheme.colorScheme` 語意 Token（參考 `docs/DESIGN_SYSTEM.md` §1），嚴禁硬編碼 `Color(0x<AARRGGBB>)`。
-  - 互動按鈕統一使用 `SlideOutCancelModifier` / `Tactile*` 原語；若有自訂 `.drawBehind`/`.background`，務必將 `.slideOutCancelClickable` 置於繪製層之前。
+  - 互動按鈕統一使用 `ui/main/tactile/` 之 `SlideOutCancelModifier` / `Tactile*` 原語；若有自訂 `.drawBehind`/`.background`，務必將 `.slideOutCancelClickable` 置於繪製層之前。
   - 若涉及高頻手勢、捲動或進度動畫，先查 `docs/skills/README.md`，將動畫值讀取下沉至 `graphicsLayer` / `drawBehind` / `Layout` Placement，並實作 `LocalReducedMotion` 降級。
-  - 若需加入觸覺或操作音效，僅呼叫既有 `TactileHaptics` / `TactileSounds` 語意方法，保持兩者開關完全解耦。
+  - 若需加入觸覺或操作音效，僅呼叫 `ui/main/tactile/` 之既有 `TactileHaptics` / `TactileSounds` 語意方法，保持兩者開關完全解耦。
 - [ ] **同步三語系字串（100% 對齊）**：
   - 新增或修改任何可見文案時，同步更新 `values/strings.xml`（英文）與 `values-zh/strings.xml`（台灣繁體中文慣用語）。
   - 若工具不支援含 `+` 號目錄，以 PowerShell 同步第三份資源：
@@ -51,11 +51,11 @@
 - [ ] **遵守原生小工具紅線（`ADR-02`）**：
   - 桌面小工具一律透過 `DirectWidgetRenderer` 原生 `RemoteViews` XML 與 `WidgetThemePalette` 渲染，**嚴禁導入 Jetpack Glance**。
   - 呼叫 `RemoteViews.setColorStateList` **必須包覆於 `if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)` 官方 API 閘控分支**，API 26–30 改以靜態 Drawable 與 `TotalCheckWidgetViewsService` 回退。
-  - 確認所有小工具偏好鍵嚴格按 `appWidgetId` 隔離（`widget_selected_checklist_<id>` / `widget_show_unchecked_<id>`），`onDeleted` 以 `goAsync()` 清理偏好並搭配孤兒鍵清掃；`PendingIntent` `RequestCode` 採無重疊位元位移編碼（`(kind shl 24) or (id and 0xFFFFFF)`）。
+  - 確認所有小工具偏好鍵嚴格按 `appWidgetId` 隔離（`widget_selected_checklist_<id>` / `widget_show_unchecked_<id>`），`onDeleted` 以 `goAsync()` 清理偏好並搭配孤兒鍵清掃；`PendingIntent` `RequestCode` 統一由 `data/common/PendingIntentRequestCodes.kt` 採無重疊位元位移編碼（`((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)`）。
   - 確認異動均透過 `WidgetSyncManager`（`WidgetSnapshotStore` 單通道序列化與失敗回滾、零小工具快速跳過、`45ms` 防抖、`260ms` 水波紋延遲）同步，且小工具勾選／重置均包入 `withTransaction` 並寫入 `ItemStatusLogEntity`。
 - [ ] **遵守離線提醒與安全閉環紅線（`ADR-11`～`ADR-13`）**：
   - `KIND_REMINDER` 與延後維持 `setAlarmClock` 免疫 Doze，`KIND_AUTO_RESTORE` 維持 `setExactAndAllowWhileIdle` 靜默復原，嚴禁讓自動復原發送通知或點亮小工具鈴鐺。
-  - `ReminderBroadcastReceiver` 與 `ReminderBootReceiver` 內所有非同步作業均須受 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 保護，並於 `finally` 釋放喚醒鎖與呼叫 `pendingResult.finish()`。
+  - `ReminderBroadcastReceiver` 與 `ReminderBootReceiver` 內所有非同步作業均須透過 `BroadcastWakeLock.kt`（`withBroadcastWakeLock`）受 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 保護，並於 `finally` 釋放喚醒鎖與呼叫 `pendingResult.finish()`。
   - 通知三鍵 Direct Actions 須維持短文案防截斷；啟動透明浮層（`UI-50`）**強制使用 `PendingIntent.getActivity`**，並確保唯有 `scheduleSnooze` 成功後方清除原通知。
 - [ ] **同步契約與部署驗證**：
   - 若新增 Action / Extra / URI / `RequestCode`，立即登記於 `docs/DATA_CONTRACTS.md` §4。
@@ -100,7 +100,7 @@
 
 - [ ] **四處版號與基準文檔同步**：
   - 更新 `app/build.gradle.kts` 之 `versionCode`（嚴格遞增）與 `versionName`（語意化版號 `X.Y.Z`）。
-  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、136+ 檔案索引異動與 Next Actions）以及該次異動觸及之 `docs/*.md`（`COMPONENTS.md`、`DATA_CONTRACTS.md`、`ARCHITECTURE.md`、`DECISIONS.md`）。
+  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、最新 `.kt` 檔案索引異動與 Next Actions）以及該次異動觸及之 `docs/*.md`（`COMPONENTS.md`、`DATA_CONTRACTS.md`、`ARCHITECTURE.md`、`DECISIONS.md`、`DESIGN_SYSTEM.md`）。
   - 更新根目錄 `CHANGELOG.md`，將 `[Unreleased]` 條目定版為 `## [X.Y.Z] - YYYY-MM-DD` 繁體中文條列。
 - [ ] **執行收尾總驗證**：
   ```powershell

@@ -65,11 +65,11 @@
 
 | 原語 / 元件 | 所在檔案 | 設計用途與關鍵紀律 |
 | :--- | :--- | :--- |
-| **`SlideOutCancelModifier` + `Tactile*` 按鈕家族** | `ui/main/SlideOutCancelModifier.kt`、`ui/main/TactileButtons.kt` | 提供 `Modifier.slideOutCancelClickable`、`TactileButton`、`TactileTextButton`、`TactileIconButton`、`TactileFilterChip`（按下 `0.94f` 下沉、`44.dp` 滑出衰減取消、派發 `TactileClickFeedback`）。**使用自訂 `.drawBehind`/`.background` 時，本修飾符必須置於繪製層之前**（見 `ADR-09`）。 |
-| **`LiquidTabBar`** | `ui/main/LiquidTabBar.kt` | 非對稱雙彈簧液態分段指示器（`UI-38`），用於 2–4 段模式與角色切換。 |
-| **`ScopedModalHost` / `ModalPanelContainer`** | `ui/main/ScopedModalOverlay.kt`、`ui/main/ModalPanelContainer.kt` | 局部模態彈窗宿主（`UI-37`），記憶軟鍵盤高度首幀零跳動定錨並凍結背景 IME。 |
-| **`LiquidFixedTagIconRow` / `TagPoolEditorSection`** | `ui/main/LiquidFixedTagIconRow.kt`、`ui/main/TagPoolEditorSection.kt`、`ui/main/TagIconCatalog.kt` | 固定 6 格非滑動液態圖示選擇列＋「⋯」氣泡浮窗，以及全域／清單共用標籤池原地再編輯原語。 |
-| **`ProvideTactileSounds` / `ProvideTactileHaptics`** | `ui/main/TactileSounds.kt`、`ui/main/SoundEffectCatalog.kt`、`ui/main/TactileHaptics.kt`、`ui/main/HapticWaveformCatalog.kt` | Activity 根節點感官引擎注入器，同時服務 `MainActivity` 與 `SnoozeOverlayActivity`。 |
+| **`SlideOutCancelModifier` + `Tactile*` 按鈕家族** | `ui/main/tactile/SlideOutCancelModifier.kt`、`ui/main/tactile/TactileButtons.kt` | 提供 `Modifier.slideOutCancelClickable`、`TactileButton`、`TactileTextButton`、`TactileIconButton`（按下 `0.94f` 下沉、`44.dp` 滑出衰減取消、派發 `TactileClickFeedback`）。**使用自訂 `.drawBehind`/`.background` 時，本修飾符必須置於繪製層之前**（見 `ADR-09`）。 |
+| **`LiquidTabBar`** | `ui/main/modal/LiquidTabBar.kt` | 非對稱雙彈簧液態分段指示器（`UI-38`），用於 2–4 段模式與角色切換。 |
+| **`ScopedModalHost` / `ModalPanelContainer`** | `ui/main/modal/ScopedModalOverlay.kt`、`ui/main/modal/ModalPanelContainer.kt` | 局部模態彈窗宿主（`UI-37`），記憶軟鍵盤高度首幀零跳動定錨並凍結背景 IME。 |
+| **`LiquidFixedTagIconRow` / `TagPoolEditorSection`** | `ui/main/modal/LiquidFixedTagIconRow.kt`、`ui/main/modal/TagPoolEditorSection.kt`、`ui/main/modal/TagIconCatalog.kt` | 固定 6 格非滑動液態圖示選擇列＋「⋯」氣泡浮窗，以及全域／清單共用標籤池原地再編輯原語。 |
+| **`ProvideTactileSounds` / `ProvideTactileHaptics`** | `ui/main/tactile/TactileSounds.kt`、`ui/main/tactile/SoundEffectCatalog.kt`、`ui/main/tactile/TactileHaptics.kt`、`ui/main/tactile/HapticWaveformCatalog.kt` | Activity 根節點感官引擎注入器，同時服務 `MainActivity` 與 `SnoozeOverlayActivity`。 |
 
 ### 3.2 靜態守門總檢規則表（單一機檢入口）
 
@@ -82,8 +82,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
 | 守門編號 | 檢核面向 | 掃描範圍 | 規則判定標準 | 核准白名單 / 閘控豁免 |
 | :--- | :--- | :--- | :--- | :--- |
 | **`Guard 1`** | **純離線權限守門（Offline Permissions）** | `app/src/main/AndroidManifest.xml` | 嚴禁出現 `android.permission.INTERNET` | 無豁免 |
-| **`Guard 2`** | **三語系鍵值對齊（i18n Key Parity）** | `app/src/main/res/values*/strings.xml` | `values`、`values-zh`、`values-b+zh+Hant` 之 `<string>` 與 `<string-array>` 鍵集合須 100% 相同（0 差集，現行各 425 鍵：`422 <string> + 3 <string-array>`） | 無豁免 |
-| **`Guard 3`** | **硬編碼色票守門（No Hardcoded Colors）** | `app/src/main/kotlin/com/example/totalcheck/ui/main/` | 禁止使用 `Color(0x<AARRGGBB>)` 直接寫死色碼，一律使用 `MaterialTheme.colorScheme` | 僅豁免 `ThemeColorPickerModal.kt`（色相光譜常數與亮色塊勾號對比色） |
+| **`Guard 2`** | **三語系鍵值對齊（i18n Key Parity）** | `app/src/main/res/values*/strings.xml` | `values`、`values-zh`、`values-b+zh+Hant` 之 `<string>` 與 `<string-array>` 鍵集合須 100% 相同（0 差集，現行各 **423 鍵**：`420 <string> + 3 <string-array>`） | 無豁免 |
+| **`Guard 3`** | **硬編碼色票守門（No Hardcoded Colors）** | `app/src/main/kotlin/com/example/totalcheck/ui/main/**`（含全部子套件遞迴掃描 `-Recurse`） | 禁止使用 `Color(0x<AARRGGBB>)` 直接寫死色碼，一律使用 `MaterialTheme.colorScheme` | 僅豁免 `ui/main/colorpicker/ThemeColorPickerModal.kt`（色相光譜常數與亮色塊勾號對比色） |
 | **`Guard 4`** | **桌面小工具原生直出守門（Native Widget Engine）** | `app/src/main/kotlin/`、`data/widget/` | 嚴禁引入 `androidx.glance`；`setColorStateList` 僅限 `DirectWidgetRenderer.kt` 且必須包覆於 `Build.VERSION_CODES.S`（API 31+）閘控分支 | 允許 `DirectWidgetRenderer.kt` 於 API 31+ 閘控分支呼叫官方 API `RemoteViews.setColorStateList` |
 | **`Guard 5`** | **Room 無損遷移守門（Room Lossless Migration）** | `app/src/main/kotlin/com/example/totalcheck/data/local/` | 嚴禁呼叫 `fallbackToDestructiveMigration` | 無豁免 |
 | **`Guard 6`** | **Package 分層隔離守門（Layer Isolation）** | `app/src/main/kotlin/com/example/totalcheck/data/` | 嚴禁 `data/` 出現對 `com.example.totalcheck.ui.` / `androidx.compose.` 之依賴，以及 `data/parser/` 出現對 `android.` 之依賴 | **0 豁免、0 違規**（原 8 支 `data/` 檔與 `DocumentUriReader.kt` 已全數解耦清零；任何違規立即 `[FAIL]`） |
@@ -92,9 +92,14 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
 
 ### 3.3 Compose 編譯器穩定性設定（`app/compose_stability.conf`）
 
-為在不引入任何 `androidx.compose.runtime.Immutable` 依賴至 `data/` 層的前提下，讓 Compose 編譯器將純資料模型視為穩定（Stable）以啟用可跳過重組（Skippable Recomposition），本機建置透過 `app/compose_stability.conf`（由 `app/build.gradle.kts` 的 `composeCompiler.stabilityConfigurationFiles` 掛載）宣告跨層純資料套件之穩定性：
+為在不引入任何 `androidx.compose.runtime.Immutable` 依賴至 `data/` 層的前提下，讓 Compose 編譯器將純資料模型視為穩定（Stable）以啟用可跳過重組（Skippable Recomposition），本機建置透過 `app/compose_stability.conf`（由 `app/build.gradle.kts` 的 `composeCompiler.stabilityConfigurationFiles` 掛載）宣告跨層純資料套件與型別之穩定性，現行全部 **6 條規則**如下：
 
-- 涵蓋套件：`com.example.totalcheck.data.preferences.*`（如 `ChecklistDisplayConfig`、`HapticSettings`、`SoundSettings`、`VoiceInputSettings`、`ThemeConfig`）、`com.example.totalcheck.data.model.*`（如 `TagDefinition`）與 `com.example.totalcheck.data.local.*`（Room Entity 資料類別）。
+- `com.example.totalcheck.data.preferences.*`（如 `ChecklistDisplayConfig`、`HapticSettings`、`SoundSettings`、`VoiceInputSettings`、`ThemeConfig`）
+- `com.example.totalcheck.data.model.*`（如 `TagDefinition`）
+- `com.example.totalcheck.data.local.*`（Room Entity 資料類別）
+- `com.example.totalcheck.data.theme.*`（純 ARGB 色票與衍生色彩模型）
+- `com.example.totalcheck.data.reminder.ReminderReliabilityStatus`（離線提醒權限與電池健檢狀態快照）
+- `com.example.totalcheck.data.parser.*`（清單解析草稿與備份／傳輸結構化 Payload）
 - **開發紀律**：`data/` 層新增資料類別嚴禁回頭加上 `@Immutable` 或 `@Stable` 註解，一律遵守不可變 `val` 屬性設計並透過 `app/compose_stability.conf` 維護穩定性契約，確保 `Guard 6` 持續維持 **0 豁免、0 違規**。
 
 ### 3.4 無障礙與觸控目標檢核（Accessibility & Touch Targets）
@@ -109,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
 
 ### 4.1 三語系同步規範
 
-- 所有使用者可見文字一律定義於下列三支檔案，鍵值集合須維持 **100% 一致（現行各 422 項 `<string>` + 3 組種子 `<string-array>`）**：
+- 所有使用者可見文字一律定義於下列三支檔案，鍵值集合須維持 **100% 一致（現行各 420 項 `<string>` + 3 組種子 `<string-array>`，共 423 鍵）**：
   - `app/src/main/res/values/strings.xml`（英文預設）
   - `app/src/main/res/values-zh/strings.xml`（台灣繁體中文）
   - `app/src/main/res/values-b+zh+Hant/strings.xml`（繁體中文精確語系標籤）
