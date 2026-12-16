@@ -73,8 +73,8 @@ internal fun ProgressSummaryContent(
     transitionProgressProvider: () -> Float,
     normalExitShiftPx: Float,
     filterState: ChecklistFilterState,
-    globalTagPool: List<TagDefinition>,
-    checklistTagPool: List<TagDefinition>,
+    globalTagPool: ImmutableList<TagDefinition>,
+    checklistTagPool: ImmutableList<TagDefinition>,
     displayConfig: ChecklistDisplayConfig,
     canDeleteChecklist: Boolean,
     activeChecklistReminder: ReminderEntity?,
@@ -141,6 +141,7 @@ internal fun ProgressSummaryContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f, fill = false)
+                        .testTag("progress_summary_text")
                         .graphicsLayer {
                             val pulse = badgePulseProvider()
                             scaleX = pulse
@@ -233,7 +234,7 @@ internal fun ProgressSummaryContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             val availableTagsForFilter = remember(globalTagPool, checklistTagPool) {
-                globalTagPool + checklistTagPool
+                globalTagPool.items + checklistTagPool.items
             }
             val activeFilterTagToken = filterState
                 .effectiveSelectedTagsForChecklist(checklistId)

@@ -81,7 +81,7 @@ internal fun rememberReminderReliabilityStatus(): ReminderReliabilityStatus {
 
 /**
  * 全域設定面板（UI-47c）內之「通知與背景可靠度」健檢卡片。
- * 嚴守 [INV-04]：標題列不顯示右上角副標小字，風格與語言／觸覺回饋／備份卡片一致。
+ * 嚴守 ADR-08：標題列不顯示右上角副標小字，風格與語言／觸覺回饋／備份卡片一致。
  */
 @Composable
 internal fun NotificationReliabilitySettingsCard(

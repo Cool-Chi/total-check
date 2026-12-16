@@ -22,14 +22,14 @@ internal const val ACTIVE_TAG_SCALE = 1.08f
 internal const val FLOATING_TAG_LIFT_SCALE = 1.06f
 
 @Immutable
-internal class ImmutableList<T>(val items: List<T>) {
+class ImmutableList<T>(val items: List<T>) {
     override fun equals(other: Any?): Boolean =
         this === other || (other is ImmutableList<*> && items == other.items)
     override fun hashCode(): Int = items.hashCode()
 }
 
 @Immutable
-internal class ImmutableMap<K, V>(val map: Map<K, V>) {
+class ImmutableMap<K, V>(val map: Map<K, V>) {
     override fun equals(other: Any?): Boolean =
         this === other || (other is ImmutableMap<*, *> && map == other.map)
     override fun hashCode(): Int = map.hashCode()

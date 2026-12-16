@@ -1,6 +1,5 @@
 package com.example.totalcheck.ui.main
 
-import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -121,7 +120,7 @@ internal fun CreateChecklistModalBody(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            val loaded = readImportDocumentFromUri(context, uri)
+            val loaded = DocumentUriReader.readUtf8Document(context, uri)
             if (loaded != null) {
                 isQuickImportMode = true
                 onExpectImeChange(false)
@@ -617,18 +616,4 @@ private fun PreviewDraftCapsuleRow(
             }
         }
     }
-}
-
-private data class LoadedDocument(
-    val titleFallback: String?,
-    val content: String
-)
-
-private fun readImportDocumentFromUri(context: Context, uri: Uri): LoadedDocument? {
-    val loaded = DocumentUriReader.readUtf8Document(context, uri)
-        ?: return null
-    return LoadedDocument(
-        titleFallback = loaded.titleFallback,
-        content = loaded.content
-    )
 }

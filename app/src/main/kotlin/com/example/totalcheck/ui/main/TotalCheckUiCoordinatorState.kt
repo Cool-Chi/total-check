@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -70,7 +71,7 @@ internal class TotalCheckUiCoordinatorState(
     val submitHolder: QuickInputSubmitHolder,
     val quickBarBodyHeightHolder: FloatValueHolder,
     val observedImeHeightHolder: FloatValueHolder,
-    val inputTextState: androidx.compose.runtime.MutableState<String>,
+    val inputTextState: MutableState<String>,
     val globalSettingsOpenProgress: Animatable<Float, AnimationVector1D>,
     val hardwareKeyboardFallbackAnim: Animatable<Float, AnimationVector1D>,
     val quickInputHideAnim: Animatable<Float, AnimationVector1D>,
@@ -452,7 +453,7 @@ internal fun rememberTotalCheckUiCoordinatorState(
     val isSettingsTextInputFocused = coordinator.isSettingsTextInputFocused
     val isSettingsEditingText = isActiveChecklistSettingsOpen &&
         (isSettingsTextInputFocused || coordinator.isSettingsImeOpen)
-    // 嚴守 [INV-01]：頁籤改名或目前作用中清單設定面板展開期間，主資訊卡維持凍結不塌縮
+    // 嚴守 ADR-05：頁籤改名或目前作用中清單設定面板展開期間，主資訊卡維持凍結不塌縮
     val isHeaderOrCardInputActive = coordinator.isTabInlineRenameActive || isActiveChecklistSettingsOpen
 
     val imeInsets = WindowInsets.ime

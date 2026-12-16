@@ -50,7 +50,7 @@ import com.example.totalcheck.ui.theme.LocalReducedMotion
 
 /**
  * 全域設定面板（UI-47c）常駐「離線語音輸入」管理與診斷卡片：
- * - 嚴守 [INV-04] 潔淨卡片標頭規範（無右上角說明副標），風格與通知可靠度、觸覺回饋卡片一致。
+ * - 嚴守 ADR-08 潔淨卡片標頭規範（無右上角說明副標），風格與通知可靠度、觸覺回饋卡片一致。
  * - 提供即時支援狀態摘要、原地即時／系統彈窗模式切換、已掃描 RecognitionService 引擎手動指定、
  *   Android 13+ 已安裝離線語系診斷、一鍵觸發系統下載離線模型、最近一次辨識錯誤碼顯示與前往系統語音設定捷徑。
  */
@@ -157,7 +157,7 @@ internal fun OfflineSpeechSettingsCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 嚴守 [INV-04]：標題列僅置放圖示與標題，不放右上角副標文字
+            // 嚴守 ADR-08：標題列僅置放圖示與標題，不放右上角副標文字
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

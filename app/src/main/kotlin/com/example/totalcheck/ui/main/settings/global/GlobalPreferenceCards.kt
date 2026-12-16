@@ -193,7 +193,7 @@ internal fun HapticSettingsCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 標題列內建總開關，維持 [INV-04] 潔淨卡片標頭規範（不置放右上角說明副標）
+            // 標題列內建總開關，維持 ADR-08 潔淨卡片標頭規範（不置放右上角說明副標）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -307,7 +307,7 @@ internal fun SoundSettingsCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 標題列內建總開關，維持 [INV-04] 潔淨卡片標頭規範（不置放右上角說明副標）
+            // 標題列內建總開關，維持 ADR-08 潔淨卡片標頭規範（不置放右上角說明副標）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

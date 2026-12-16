@@ -40,6 +40,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.ui.theme.LocalReducedMotion
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -221,7 +222,7 @@ private fun ChecklistWorkspacePagerHost(
     coordinator: TotalCheckUiCoordinatorState,
     tactileHaptics: TactileHaptics,
     tactileSounds: TactileSounds,
-    scope: kotlinx.coroutines.CoroutineScope
+    scope: CoroutineScope
 ) {
     val isReducedMotion = LocalReducedMotion.current
     val requestedInitialId = pendingScrollToChecklistId ?: viewModel.selectedChecklistId.value

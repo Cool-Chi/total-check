@@ -76,15 +76,6 @@ import kotlin.math.min
 private const val PRIMARY_TAG_ICON_COUNT = 5
 
 /**
- * 共用平滑插值曲線函數（供資訊卡設定面板展開收合與中心聚焦縮放共用）。
- */
-internal fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-    if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
-
-/**
  * 固定 6 格非滑動液態圖示選擇列（共用於資訊卡清單標籤與全域設定面板全域標籤）：
  * - 前 5 格為系統固定常用圖示；第 6 格為三圓點「⋯」更多圖示按鈕。
  * - 點擊「⋯」後於鄰近上方展開氣泡浮窗格，選用非預設圖示時，第 6 格直接顯示該圖示並套用液態高亮膠囊，再點可重新展開切換。

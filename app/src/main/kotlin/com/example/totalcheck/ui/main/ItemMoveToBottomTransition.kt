@@ -10,6 +10,7 @@ import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * 項目經由右側拖曳手把左滑超過門檻後「移至列表底部」的視覺動畫狀態容器。
@@ -82,7 +83,7 @@ internal object DefaultItemMoveToBottomTransitionSpec : ItemMoveToBottomTransiti
             visualState.translationX.snapTo(0f)
             return
         }
-        if (kotlin.math.abs(visualState.translationX.value) > 0.5f) {
+        if (abs(visualState.translationX.value) > 0.5f) {
             visualState.translationX.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(

@@ -44,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -59,8 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -70,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.R
+import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.HapticSettings
@@ -79,7 +77,6 @@ import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.data.reminder.SnoozeOverlayContract
-import com.example.totalcheck.ui.theme.TotalCheckTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -154,51 +151,25 @@ class SnoozeOverlayActivity : ComponentActivity() {
             )
             val currentTheme: ThemeConfig = themeConfig ?: return@setContent
 
-            val localizedContext = remember(this, appLanguage) {
-                AppLanguageManager.createLocalizedActivityContext(this, appLanguage)
-            }
-
-            LaunchedEffect(currentTheme.isDarkMode) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (currentTheme.isDarkMode) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (currentTheme.isDarkMode) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    }
-                )
-            }
-
-            CompositionLocalProvider(
-                LocalContext provides localizedContext,
-                LocalConfiguration provides localizedContext.resources.configuration
+            TotalCheckActivityRoot(
+                activity = this,
+                themeConfig = currentTheme,
+                appLanguage = appLanguage,
+                hapticSettings = hapticSettings,
+                soundSettings = soundSettings,
+                syncEdgeToEdgeOnThemeChange = true,
             ) {
-                ProvideTactileSounds(settings = soundSettings) {
-                    ProvideTactileHaptics(settings = hapticSettings) {
-                        TotalCheckTheme(
-                            darkTheme = currentTheme.isDarkMode,
-                            dynamicColor = currentTheme.useDynamicColor,
-                            customPrimaryArgb = currentTheme.customPrimaryArgb,
-                            customTertiaryArgb = currentTheme.customTertiaryArgb,
-                        ) {
-                            key(sessionId) {
-                                SnoozeOverlayContent(
-                                    title = payload.title,
-                                    initialNowEpochMillis = sessionStartEpochMillis,
-                                    onCommitSnooze = { delayMinutes ->
-                                        commitSnoozeAndCancelNotification(payload, delayMinutes)
-                                    },
-                                    onFinished = {
-                                        finishWithoutTransition()
-                                    }
-                                )
-                            }
+                key(sessionId) {
+                    SnoozeOverlayContent(
+                        title = payload.title,
+                        initialNowEpochMillis = sessionStartEpochMillis,
+                        onCommitSnooze = { delayMinutes ->
+                            commitSnoozeAndCancelNotification(payload, delayMinutes)
+                        },
+                        onFinished = {
+                            finishWithoutTransition()
                         }
-                    }
+                    )
                 }
             }
         }
@@ -225,7 +196,7 @@ class SnoozeOverlayActivity : ComponentActivity() {
         val resolvedChecklistId = if (payload.checklistId > 0L) {
             payload.checklistId
         } else if (payload.reminderId > 0L) {
-            runCatching {
+            runSuspendCatching {
                 AppDatabase.getInstance(appContext).reminderDao()
                     .getReminderById(payload.reminderId)?.checklistId
             }.getOrNull() ?: -1L

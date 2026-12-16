@@ -16,7 +16,6 @@
     <color name="widget_tertiary">#FFB74D</color>
     <color name="widget_on_tertiary">#3D2100</color>
     <color name="widget_tertiary_container">#633B00</color>
-    <color name="widget_on_tertiary_container">#FFEBCD</color>
 
     <color name="widget_error_container">#93000A</color>
     <color name="widget_on_error_container">#FFDAD6</color>

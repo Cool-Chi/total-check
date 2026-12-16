@@ -2,6 +2,7 @@ package com.example.totalcheck.ui.main
 
 import androidx.annotation.RawRes
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -688,7 +689,7 @@ internal object SoundEffectCatalog {
 
         var peak = 0.0
         for (v in mix) {
-            val absV = kotlin.math.abs(v)
+            val absV = abs(v)
             if (absV > peak) peak = absV
         }
         val normScale = if (peak > 0.92) 0.92 / peak else 1.0

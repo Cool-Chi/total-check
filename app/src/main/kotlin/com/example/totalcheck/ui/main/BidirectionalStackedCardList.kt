@@ -31,6 +31,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
@@ -210,6 +211,7 @@ fun <T> BidirectionalStackedCardList(
 
     Box(
         modifier = modifier
+            .testTag("checklist_items_list")
             .clipToBounds()
             .semantics {
                 verticalScrollAxisRange = ScrollAxisRange(

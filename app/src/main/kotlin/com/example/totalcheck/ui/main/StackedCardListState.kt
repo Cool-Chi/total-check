@@ -539,95 +539,9 @@ class StackedCardListState {
         }
     }
 
-    suspend fun scrollToCenterItem(
-        key: Any,
-        targetTopInsetPx: Float = currentTopInsetPx,
-        targetBottomInsetPx: Float = currentBottomInsetPx,
-        animated: Boolean = true
-    ) {
-        val index = keyIndexOf(key)
-        if (index !in currentItemTops.indices) return
-        val viewportH = viewportHeightState.floatValue
-        if (viewportH <= 1f) return
-
-        val top = currentItemTops[index]
-        val height = currentItemHeights[index]
-        val itemCenterContentY = top + height / 2f
-
-        val visibleTop = targetTopInsetPx + currentTopMarginPx
-        val visibleBottom = (viewportH - targetBottomInsetPx - currentBottomMarginPx)
-            .coerceAtLeast(visibleTop + height)
-        val desiredCenterInContainerY = (visibleTop + visibleBottom) / 2f
-
-        val usableHeight = (viewportH - targetTopInsetPx - targetBottomInsetPx).coerceAtLeast(1f)
-        val targetMaxScroll = (currentTotalLinearHeight - usableHeight).coerceAtLeast(0f)
-
-        val rawTargetScroll = (targetTopInsetPx + itemCenterContentY) - desiredCenterInContainerY
-        val targetScroll = rawTargetScroll.coerceIn(0f, targetMaxScroll)
-        val delta = targetScroll - scrollOffsetState.floatValue
-        if (abs(delta) < 1f) return
-
-        if (animated) {
-            animateScrollDelta(
-                targetDelta = delta,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 320f)
-            )
-        } else {
-            scrollableState.scroll(MutatePriority.Default) {
-                isProgrammaticScroll = true
-                try {
-                    scrollBy(delta)
-                } finally {
-                    isProgrammaticScroll = false
-                }
-            }
-        }
-    }
-
-    /**
-     * 計算單項在資訊卡收合且軟鍵盤升起後的最小必要捲動量：
-     * 若項目本身已完全位於鍵盤上方的安全可視區內，回傳 null（維持原捲動位置 0px 位移），
-     * 避免編輯中間或上方項目時被迫推擠至頂部。
-     */
-    fun computeMinimalScrollForEditVisibility(
-        key: Any,
-        targetTopInsetPx: Float,
-        targetBottomInsetPx: Float,
-        topBreathingRoomPx: Float,
-        bottomBreathingRoomPx: Float
-    ): Float? {
-        val index = keyIndexOf(key)
-        if (index !in currentItemTops.indices || index !in currentItemHeights.indices) return null
-        val viewportH = viewportHeightState.floatValue
-        if (viewportH <= 1f) return null
-
-        val top = currentItemTops[index]
-        val height = currentItemHeights[index]
-        val visibleTop = targetTopInsetPx + currentTopMarginPx
-        val visibleBottom = (viewportH - targetBottomInsetPx - currentBottomMarginPx)
-            .coerceAtLeast(visibleTop + height)
-        val safeTop = visibleTop + topBreathingRoomPx
-        val safeBottom = (visibleBottom - bottomBreathingRoomPx).coerceAtLeast(safeTop + height)
-
-        val currentScroll = scrollOffsetState.floatValue
-        val projectedTop = targetTopInsetPx + top - currentScroll
-        val projectedBottom = projectedTop + height
-
-        val usableHeight = (viewportH - targetTopInsetPx - targetBottomInsetPx).coerceAtLeast(1f)
-        val targetMaxScroll = (currentTotalLinearHeight - usableHeight).coerceAtLeast(0f)
-
-        val rawTargetScroll = when {
-            projectedTop < safeTop -> targetTopInsetPx + top - safeTop
-            projectedBottom > safeBottom -> targetTopInsetPx + top + height - safeBottom
-            else -> return null
-        }
-        val targetScroll = rawTargetScroll.coerceIn(0f, targetMaxScroll)
-        return if (abs(targetScroll - currentScroll) >= 1f) targetScroll else null
-    }
-
     /**
      * 計算單項進入行內編輯時的可視區中央目標位置與可捲動分量：
-     * - 扣除頂部覆蓋（若受 [INV-01] 凍結則保留資訊卡高度）與軟鍵盤高度後取垂直中心；
+     * - 扣除頂部覆蓋（若受 ADR-05 凍結則保留資訊卡高度）與軟鍵盤高度後取垂直中心；
      * - 無法靠捲動抵達中心的首尾／短清單殘餘距離由 Placement 階段之整組列表位移補齊。
      */
     internal fun computeEditCenteringPlan(

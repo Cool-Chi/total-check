@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.VoiceInputSettings
@@ -660,7 +661,7 @@ internal class OfflineSpeechDiagnosticsController(
 internal fun rememberOfflineSpeechDiagnosticsController(
     availability: OfflineSpeechAvailability
 ): OfflineSpeechDiagnosticsController {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val controller = remember(context) {
         OfflineSpeechDiagnosticsController(context.applicationContext)
     }

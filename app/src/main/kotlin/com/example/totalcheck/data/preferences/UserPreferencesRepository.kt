@@ -2,6 +2,7 @@ package com.example.totalcheck.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -462,23 +463,6 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
-    suspend fun removeChecklistDisplayConfig(checklistId: Long): ChecklistDisplayConfig? {
-        if (checklistId <= 0L) return null
-        var removed: ChecklistDisplayConfig? = null
-        dataStore.edit { prefs ->
-            val map = ChecklistDisplayConfig.deserializeMap(prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
-                .toMutableMap()
-            removed = map.remove(checklistId)
-            if (removed != null) {
-                prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON] = ChecklistDisplayConfig.serializeMap(map)
-            }
-        }
-        if (removed != null) {
-            WidgetSyncManager.notifyDataChanged(appContext)
-        }
-        return removed
-    }
-
     suspend fun setDarkMode(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_IS_DARK_MODE] = enabled
@@ -612,66 +596,6 @@ class UserPreferencesRepository(context: Context) {
         )
     }
 
-    suspend fun replaceAllGlobalTags(tags: List<TagDefinition>) {
-        val normalized = ArrayList<TagDefinition>(tags.size)
-        val seen = HashSet<String>(tags.size)
-        for (tag in tags) {
-            val cleanName = TagCatalog.sanitizeTagName(tag.name)
-            if (cleanName.isEmpty() || !seen.add(cleanName)) continue
-            normalized.add(
-                TagDefinition(
-                    name = cleanName,
-                    iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
-                    scope = TagScope.GLOBAL
-                )
-            )
-        }
-        dataStore.edit { prefs ->
-            prefs[KEY_TAG_POOL_JSON] = TagCatalog.serializeTagPool(normalized)
-        }
-    }
-
-    suspend fun replaceAllChecklistTagPools(poolsByChecklist: Map<Long, List<TagDefinition>>) {
-        val cleanMap = LinkedHashMap<Long, List<TagDefinition>>()
-        for ((checklistId, tags) in poolsByChecklist) {
-            if (checklistId <= 0L) continue
-            val seen = HashSet<String>()
-            val normalized = tags.mapNotNull { tag ->
-                val cleanName = TagCatalog.sanitizeTagName(tag.name)
-                if (cleanName.isEmpty() || !seen.add(cleanName)) {
-                    null
-                } else {
-                    TagDefinition(
-                        name = cleanName,
-                        iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
-                        scope = TagScope.CHECKLIST
-                    )
-                }
-            }
-            if (normalized.isNotEmpty()) {
-                cleanMap[checklistId] = normalized
-            }
-        }
-        dataStore.edit { prefs ->
-            prefs[KEY_CHECKLIST_TAG_POOLS_JSON] = TagCatalog.serializeChecklistTagsMap(cleanMap)
-        }
-    }
-
-    suspend fun replaceAllChecklistDisplayConfigs(configsByChecklist: Map<Long, ChecklistDisplayConfig>) {
-        val cleanMap = LinkedHashMap<Long, ChecklistDisplayConfig>()
-        for ((checklistId, config) in configsByChecklist) {
-            if (checklistId <= 0L) continue
-            val normalized = config.normalized()
-            if (!normalized.isDefault) {
-                cleanMap[checklistId] = normalized
-            }
-        }
-        dataStore.edit { prefs ->
-            prefs[KEY_CHECKLIST_DISPLAY_CONFIGS_JSON] = ChecklistDisplayConfig.serializeMap(cleanMap)
-        }
-        WidgetSyncManager.notifyDataChanged(appContext)
-    }
-
     suspend fun removeChecklistPreferencesAndReturn(
         checklistId: Long
     ): Pair<List<TagDefinition>, ChecklistDisplayConfig?> {
@@ -736,32 +660,48 @@ class UserPreferencesRepository(context: Context) {
         WidgetSyncManager.notifyDataChanged(appContext)
     }
 
-    suspend fun applyBackupPreferences(backupPrefs: AppBackupPreferences) {
-        AppLanguageManager.writeCachedLanguage(appContext, backupPrefs.appLanguage)
-        dataStore.edit { prefs ->
-            prefs[KEY_IS_DARK_MODE] = backupPrefs.isDarkMode
-            prefs[KEY_USE_DYNAMIC_COLOR] = backupPrefs.useDynamicColor
-            if (backupPrefs.customPrimaryArgb != null) {
-                prefs[KEY_CUSTOM_PRIMARY_ARGB] = backupPrefs.customPrimaryArgb
-            } else {
-                prefs.remove(KEY_CUSTOM_PRIMARY_ARGB)
-            }
-            if (backupPrefs.customTertiaryArgb != null) {
-                prefs[KEY_CUSTOM_TERTIARY_ARGB] = backupPrefs.customTertiaryArgb
-            } else {
-                prefs.remove(KEY_CUSTOM_TERTIARY_ARGB)
-            }
-            prefs[KEY_APP_LANGUAGE] = backupPrefs.appLanguage.storageCode
-            prefs[KEY_HAPTICS_MASTER_ENABLED] = backupPrefs.haptics.masterEnabled
-            prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
-            prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = backupPrefs.haptics.listAndDragEnabled
-            prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.haptics.holdAndWheelEnabled
-            prefs[KEY_SOUNDS_MASTER_ENABLED] = backupPrefs.sounds.masterEnabled
-            prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] = backupPrefs.sounds.uiClicksEnabled
-            prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] = backupPrefs.sounds.listAndDragEnabled
-            prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.sounds.holdAndWheelEnabled
+    private fun normalizeTagPool(tags: List<TagDefinition>, scope: TagScope): List<TagDefinition> {
+        val normalized = ArrayList<TagDefinition>(tags.size)
+        val seen = HashSet<String>(tags.size)
+        for (tag in tags) {
+            val cleanName = TagCatalog.sanitizeTagName(tag.name)
+            if (cleanName.isEmpty() || !seen.add(cleanName)) continue
+            normalized.add(
+                TagDefinition(
+                    name = cleanName,
+                    iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
+                    scope = scope
+                )
+            )
         }
-        WidgetSyncManager.notifyDataChanged(appContext)
+        return normalized
+    }
+
+    private fun writeBackupPreferencesToPrefs(
+        prefs: MutablePreferences,
+        backupPrefs: AppBackupPreferences
+    ) {
+        prefs[KEY_IS_DARK_MODE] = backupPrefs.isDarkMode
+        prefs[KEY_USE_DYNAMIC_COLOR] = backupPrefs.useDynamicColor
+        if (backupPrefs.customPrimaryArgb != null) {
+            prefs[KEY_CUSTOM_PRIMARY_ARGB] = backupPrefs.customPrimaryArgb
+        } else {
+            prefs.remove(KEY_CUSTOM_PRIMARY_ARGB)
+        }
+        if (backupPrefs.customTertiaryArgb != null) {
+            prefs[KEY_CUSTOM_TERTIARY_ARGB] = backupPrefs.customTertiaryArgb
+        } else {
+            prefs.remove(KEY_CUSTOM_TERTIARY_ARGB)
+        }
+        prefs[KEY_APP_LANGUAGE] = backupPrefs.appLanguage.storageCode
+        prefs[KEY_HAPTICS_MASTER_ENABLED] = backupPrefs.haptics.masterEnabled
+        prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
+        prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = backupPrefs.haptics.listAndDragEnabled
+        prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.haptics.holdAndWheelEnabled
+        prefs[KEY_SOUNDS_MASTER_ENABLED] = backupPrefs.sounds.masterEnabled
+        prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] = backupPrefs.sounds.uiClicksEnabled
+        prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] = backupPrefs.sounds.listAndDragEnabled
+        prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.sounds.holdAndWheelEnabled
     }
 
     suspend fun applyFullBackupPreferencesAtomically(
@@ -770,36 +710,12 @@ class UserPreferencesRepository(context: Context) {
         checklistTagPools: Map<Long, List<TagDefinition>>,
         checklistDisplayConfigs: Map<Long, ChecklistDisplayConfig>,
     ) {
-        val normalizedGlobalTags = ArrayList<TagDefinition>(globalTags.size)
-        val seenGlobal = HashSet<String>(globalTags.size)
-        for (tag in globalTags) {
-            val cleanName = TagCatalog.sanitizeTagName(tag.name)
-            if (cleanName.isEmpty() || !seenGlobal.add(cleanName)) continue
-            normalizedGlobalTags.add(
-                TagDefinition(
-                    name = cleanName,
-                    iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
-                    scope = TagScope.GLOBAL
-                )
-            )
-        }
+        val normalizedGlobalTags = normalizeTagPool(globalTags, TagScope.GLOBAL)
 
         val cleanChecklistPools = LinkedHashMap<Long, List<TagDefinition>>()
         for ((checklistId, tags) in checklistTagPools) {
             if (checklistId <= 0L) continue
-            val seen = HashSet<String>()
-            val normalized = tags.mapNotNull { tag ->
-                val cleanName = TagCatalog.sanitizeTagName(tag.name)
-                if (cleanName.isEmpty() || !seen.add(cleanName)) {
-                    null
-                } else {
-                    TagDefinition(
-                        name = cleanName,
-                        iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
-                        scope = TagScope.CHECKLIST
-                    )
-                }
-            }
+            val normalized = normalizeTagPool(tags, TagScope.CHECKLIST)
             if (normalized.isNotEmpty()) {
                 cleanChecklistPools[checklistId] = normalized
             }
@@ -819,27 +735,7 @@ class UserPreferencesRepository(context: Context) {
         }
         dataStore.edit { prefs ->
             if (backupPrefs != null) {
-                prefs[KEY_IS_DARK_MODE] = backupPrefs.isDarkMode
-                prefs[KEY_USE_DYNAMIC_COLOR] = backupPrefs.useDynamicColor
-                if (backupPrefs.customPrimaryArgb != null) {
-                    prefs[KEY_CUSTOM_PRIMARY_ARGB] = backupPrefs.customPrimaryArgb
-                } else {
-                    prefs.remove(KEY_CUSTOM_PRIMARY_ARGB)
-                }
-                if (backupPrefs.customTertiaryArgb != null) {
-                    prefs[KEY_CUSTOM_TERTIARY_ARGB] = backupPrefs.customTertiaryArgb
-                } else {
-                    prefs.remove(KEY_CUSTOM_TERTIARY_ARGB)
-                }
-                prefs[KEY_APP_LANGUAGE] = backupPrefs.appLanguage.storageCode
-                prefs[KEY_HAPTICS_MASTER_ENABLED] = backupPrefs.haptics.masterEnabled
-                prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
-                prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = backupPrefs.haptics.listAndDragEnabled
-                prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.haptics.holdAndWheelEnabled
-                prefs[KEY_SOUNDS_MASTER_ENABLED] = backupPrefs.sounds.masterEnabled
-                prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] = backupPrefs.sounds.uiClicksEnabled
-                prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] = backupPrefs.sounds.listAndDragEnabled
-                prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.sounds.holdAndWheelEnabled
+                writeBackupPreferencesToPrefs(prefs, backupPrefs)
             }
             prefs[KEY_TAG_POOL_JSON] = TagCatalog.serializeTagPool(normalizedGlobalTags)
             prefs[KEY_CHECKLIST_TAG_POOLS_JSON] = TagCatalog.serializeChecklistTagsMap(cleanChecklistPools)
@@ -888,16 +784,7 @@ class UserPreferencesRepository(context: Context) {
                     .toMutableMap()
                 for ((checklistId, tags) in addedChecklistTagPools) {
                     if (checklistId <= 0L) continue
-                    val seen = HashSet<String>()
-                    val normalized = tags.mapNotNull { tag ->
-                        val cleanName = TagCatalog.sanitizeTagName(tag.name)
-                        if (cleanName.isEmpty() || !seen.add(cleanName)) null
-                        else TagDefinition(
-                            name = cleanName,
-                            iconKey = tag.iconKey.ifBlank { TagCatalog.DEFAULT_ICON_KEY },
-                            scope = TagScope.CHECKLIST
-                        )
-                    }
+                    val normalized = normalizeTagPool(tags, TagScope.CHECKLIST)
                     if (normalized.isNotEmpty()) {
                         poolMap[checklistId] = normalized
                     }
@@ -919,27 +806,7 @@ class UserPreferencesRepository(context: Context) {
             }
 
             if (backupPrefs != null) {
-                prefs[KEY_IS_DARK_MODE] = backupPrefs.isDarkMode
-                prefs[KEY_USE_DYNAMIC_COLOR] = backupPrefs.useDynamicColor
-                if (backupPrefs.customPrimaryArgb != null) {
-                    prefs[KEY_CUSTOM_PRIMARY_ARGB] = backupPrefs.customPrimaryArgb
-                } else {
-                    prefs.remove(KEY_CUSTOM_PRIMARY_ARGB)
-                }
-                if (backupPrefs.customTertiaryArgb != null) {
-                    prefs[KEY_CUSTOM_TERTIARY_ARGB] = backupPrefs.customTertiaryArgb
-                } else {
-                    prefs.remove(KEY_CUSTOM_TERTIARY_ARGB)
-                }
-                prefs[KEY_APP_LANGUAGE] = backupPrefs.appLanguage.storageCode
-                prefs[KEY_HAPTICS_MASTER_ENABLED] = backupPrefs.haptics.masterEnabled
-                prefs[KEY_HAPTICS_UI_CLICKS_ENABLED] = backupPrefs.haptics.uiClicksEnabled
-                prefs[KEY_HAPTICS_LIST_AND_DRAG_ENABLED] = backupPrefs.haptics.listAndDragEnabled
-                prefs[KEY_HAPTICS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.haptics.holdAndWheelEnabled
-                prefs[KEY_SOUNDS_MASTER_ENABLED] = backupPrefs.sounds.masterEnabled
-                prefs[KEY_SOUNDS_UI_CLICKS_ENABLED] = backupPrefs.sounds.uiClicksEnabled
-                prefs[KEY_SOUNDS_LIST_AND_DRAG_ENABLED] = backupPrefs.sounds.listAndDragEnabled
-                prefs[KEY_SOUNDS_HOLD_AND_WHEEL_ENABLED] = backupPrefs.sounds.holdAndWheelEnabled
+                writeBackupPreferencesToPrefs(prefs, backupPrefs)
             }
         }
         WidgetSyncManager.notifyDataChanged(appContext)

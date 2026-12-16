@@ -46,7 +46,7 @@ import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.model.TagDefinition
 
 /**
- * UI-45 項目標籤彈窗內容（合併列表、依 [INV-06] 區分全域實心／清單空心圖示）。
+ * UI-45 項目標籤彈窗內容（合併列表、依 ADR-10 區分全域實心／清單空心圖示）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

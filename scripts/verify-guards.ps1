@@ -9,7 +9,7 @@
       Guard 3: ui/main/ 硬編碼色票守門（僅豁免 ThemeColorPickerModal.kt）
       Guard 4: 桌面小工具原生直出守門（禁用 Glance；setColorStateList 僅限 DirectWidgetRenderer.kt 且須 API 31+ 閘控）
       Guard 5: Room 無損遷移守門（禁見 fallbackToDestructiveMigration）
-      Guard 6: Package 分層隔離守門（基線白名單標記 [DEBT]，任何新增違規立即 [FAIL]）
+      Guard 6: Package 分層隔離守門（嚴格 0 豁免：data/ 禁見 ui.* / androidx.compose.*，data/parser/ 禁見 android.*）
       Guard 7: 治理文檔防殘留守門（8 份核心文檔不得出現 cell-studio / CellStudio）
       Guard 8: 版本號與 CHANGELOG 一致性守門（app/build.gradle.kts、PROJECT_STATE.md、CHANGELOG.md 三方對齊）
 #>
@@ -114,7 +114,7 @@ try {
     # Guard 3: ui/main/ 硬編碼色票守門
     # ------------------------------------------------------------
     $uiMainDir = Join-Path $repoRoot "app/src/main/kotlin/com/example/totalcheck/ui/main"
-    $uiMainFiles = Get-ChildItem -Path $uiMainDir -Filter "*.kt" -File
+    $uiMainFiles = Get-ChildItem -Path $uiMainDir -Filter "*.kt" -Recurse -File
     $colorViolations = New-Object System.Collections.Generic.List[string]
     foreach ($file in $uiMainFiles) {
         if ($file.Name -eq "ThemeColorPickerModal.kt") { continue }

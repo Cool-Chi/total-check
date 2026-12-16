@@ -7,11 +7,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -26,7 +23,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -168,74 +164,5 @@ fun TactileIconButton(
             contentAlignment = Alignment.Center,
             content = content
         )
-    }
-}
-
-@Composable
-fun TactileFilterChip(
-    selected: Boolean,
-    onClick: () -> Unit,
-    label: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(50),
-    selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    unselectedContainerColor: Color = Color.Transparent,
-    selectedLabelColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    unselectedLabelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    selectedLeadingIconColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    unselectedLeadingIconColor: Color = MaterialTheme.colorScheme.primary,
-    clickHaptic: TactileClickFeedback = TactileClickFeedback.ToggleConfirm
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val containerColor = if (selected) selectedContainerColor else unselectedContainerColor
-    val labelColor = if (selected) selectedLabelColor else unselectedLabelColor
-    val iconColor = if (selected) selectedLeadingIconColor else unselectedLeadingIconColor
-    val border = if (selected) {
-        null
-    } else {
-        BorderStroke(1.dp, colorScheme.outline)
-    }
-
-    Box(
-        modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .semantics { },
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier
-                .height(32.dp)
-                .slideOutCancelClickable(
-                    enabled = enabled,
-                    shape = shape,
-                    role = Role.Checkbox,
-                    clickHaptic = clickHaptic,
-                    onClick = onClick
-                ),
-            shape = shape,
-            color = containerColor,
-            contentColor = labelColor,
-            border = border
-        ) {
-            Row(
-                modifier = Modifier.padding(
-                    start = if (leadingIcon != null) 8.dp else 16.dp,
-                    end = 16.dp
-                ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (leadingIcon != null) {
-                    CompositionLocalProvider(LocalContentColor provides iconColor) {
-                        leadingIcon()
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                ProvideTextStyle(value = MaterialTheme.typography.labelLarge) {
-                    label()
-                }
-            }
-        }
     }
 }

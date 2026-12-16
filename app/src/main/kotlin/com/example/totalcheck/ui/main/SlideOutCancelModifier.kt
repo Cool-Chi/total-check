@@ -5,9 +5,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -53,6 +50,7 @@ import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.pow
 
@@ -297,7 +295,7 @@ fun Modifier.slideOutCancelClickable(
                         var consumedBySelf = false
                         if (!isGestureLocked && !exceededHorizontalSlopEarly) {
                             val heldMs = mainChange.uptimeMillis - downTimeMs
-                            val movedX = kotlin.math.abs(mainChange.position.x - down.position.x)
+                            val movedX = abs(mainChange.position.x - down.position.x)
                             if (heldMs >= HOLD_LOCK_DELAY_MS) {
                                 isGestureLocked = true
                             } else if (movedX > viewConfig.touchSlop) {
@@ -381,208 +379,6 @@ fun Modifier.slideOutCancelClickable(
                 } finally {
                     longPressJob?.cancel()
                     currentOnPressChanged?.invoke(false)
-                }
-            }
-        }
-}
-
-@Composable
-internal fun Modifier.expandingTabSlideOutCancel(
-    onSelect: () -> Unit,
-    onLongPress: () -> Unit,
-    pressFractionState: androidx.compose.runtime.MutableFloatState,
-    isHoveredState: androidx.compose.runtime.MutableState<Boolean>,
-    longPressEnabled: Boolean = true
-): Modifier {
-    val density = LocalDensity.current
-    val viewConfig = LocalViewConfiguration.current
-    val isReducedMotion = LocalReducedMotion.current
-    val tactileHaptics = rememberTactileHaptics()
-    val scope = rememberCoroutineScope()
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    isHoveredState.value = isHovered
-
-    val currentOnSelect by rememberUpdatedState(onSelect)
-    val currentOnLongPress by rememberUpdatedState(onLongPress)
-    val currentLongPressEnabled by rememberUpdatedState(longPressEnabled)
-    val cancelRadiusPx = with(density) { SLIDE_OUT_CANCEL_DISTANCE.toPx() }
-    val sinkTranslationPx = with(density) { PRESS_SINK_TRANSLATION_Y.toPx() }
-    val pressAnim = remember { Animatable(0f) }
-    var animJob by remember { mutableStateOf<Job?>(null) }
-    var longPressJob by remember { mutableStateOf<Job?>(null) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            animJob?.cancel()
-            longPressJob?.cancel()
-        }
-    }
-
-    val animateToRest: () -> Unit = {
-        animJob?.cancel()
-        if (isReducedMotion) {
-            pressFractionState.floatValue = 0f
-            animJob = scope.launch { pressAnim.snapTo(0f) }
-        } else {
-            animJob = scope.launch {
-                pressAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.82f,
-                        stiffness = 620f,
-                        visibilityThreshold = 0.002f
-                    )
-                ) {
-                    pressFractionState.floatValue = value
-                }
-            }
-        }
-    }
-
-    return this
-        .graphicsLayer {
-            val p = pressAnim.value.coerceIn(0f, 1f)
-            if (!isReducedMotion && p > 0.001f) {
-                val sc = lerp(1f, PRESS_SINK_SCALE, p)
-                scaleX = sc
-                scaleY = sc
-                translationY = lerp(0f, sinkTranslationPx, p)
-                transformOrigin = TransformOrigin(0.5f, 0.5f)
-            }
-        }
-        .hoverable(interactionSource = interactionSource)
-        .pointerInput(isReducedMotion) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = true)
-                val downTimeMs = down.uptimeMillis
-                var longPressFired = false
-                var isInsideBounds = true
-                var gestureCancelled = false
-                var isGestureLocked = false
-                var exceededHorizontalSlopEarly = false
-
-                animJob?.cancel()
-                if (isReducedMotion) {
-                    pressFractionState.floatValue = 1f
-                    animJob = scope.launch { pressAnim.snapTo(1f) }
-                } else {
-                    animJob = scope.launch {
-                        pressAnim.animateTo(
-                            targetValue = 1f,
-                            animationSpec = spring(
-                                dampingRatio = 0.85f,
-                                stiffness = 920f,
-                                visibilityThreshold = 0.002f
-                            )
-                        ) {
-                            pressFractionState.floatValue = value
-                        }
-                    }
-                }
-
-                longPressJob?.cancel()
-                if (currentLongPressEnabled) {
-                    longPressJob = scope.launch {
-                        delay(viewConfig.longPressTimeoutMillis)
-                        if (isInsideBounds && !gestureCancelled) {
-                            longPressFired = true
-                            animateToRest()
-                            currentOnLongPress()
-                        }
-                    }
-                }
-
-                try {
-                    while (true) {
-                        val mainEvent = awaitPointerEvent(pass = PointerEventPass.Main)
-                        val mainChange = mainEvent.changes.firstOrNull { it.id == down.id }
-                        if (mainChange == null || mainChange.isConsumed) {
-                            gestureCancelled = true
-                            longPressJob?.cancel()
-                            animateToRest()
-                            break
-                        }
-
-                        var consumedBySelf = false
-                        if (!isGestureLocked && !exceededHorizontalSlopEarly) {
-                            val heldMs = mainChange.uptimeMillis - downTimeMs
-                            val movedX = kotlin.math.abs(mainChange.position.x - down.position.x)
-                            if (heldMs >= HOLD_LOCK_DELAY_MS) {
-                                isGestureLocked = true
-                            } else if (movedX > viewConfig.touchSlop) {
-                                exceededHorizontalSlopEarly = true
-                            }
-                        }
-                        if (isGestureLocked) {
-                            mainChange.consume()
-                            consumedBySelf = true
-                        }
-
-                        val event = awaitPointerEvent(pass = PointerEventPass.Final)
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || (!consumedBySelf && change.isConsumed)) {
-                            gestureCancelled = true
-                            longPressJob?.cancel()
-                            animateToRest()
-                            break
-                        }
-
-                        val pos = change.position
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val h = size.height.toFloat().coerceAtLeast(1f)
-                        isInsideBounds = pos.x in 0f..w && pos.y in 0f..h
-
-                        if (!change.pressed) {
-                            longPressJob?.cancel()
-                            if (!longPressFired) {
-                                if (isInsideBounds) {
-                                    animateToRest()
-                                    tactileHaptics.performTabSwitch()
-                                    currentOnSelect()
-                                } else {
-                                    animateToRest()
-                                }
-                            }
-                            break
-                        }
-
-                        val targetStrength = computeSlideOutPressStrength(
-                            posX = pos.x,
-                            posY = pos.y,
-                            widthPx = w,
-                            heightPx = h,
-                            cancelRadiusPx = cancelRadiusPx
-                        )
-                        if (isReducedMotion) {
-                            val snapTarget = if (isInsideBounds) 1f else 0f
-                            if (pressFractionState.floatValue != snapTarget) {
-                                pressFractionState.floatValue = snapTarget
-                                animJob?.cancel()
-                                animJob = scope.launch { pressAnim.snapTo(snapTarget) }
-                            }
-                        } else if (!isInsideBounds) {
-                            animJob?.cancel()
-                            pressFractionState.floatValue = targetStrength
-                            animJob = scope.launch { pressAnim.snapTo(targetStrength) }
-                        } else if (pressAnim.targetValue < 0.999f) {
-                            animJob?.cancel()
-                            animJob = scope.launch {
-                                pressAnim.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.85f,
-                                        stiffness = 880f,
-                                        visibilityThreshold = 0.002f
-                                    )
-                                ) {
-                                    pressFractionState.floatValue = value
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    longPressJob?.cancel()
                 }
             }
         }
