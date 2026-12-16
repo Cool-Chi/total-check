@@ -16,6 +16,8 @@ import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.ui.theme.TotalCheckTheme
+import com.example.totalcheck.ui.main.tactile.ProvideTactileHaptics
+import com.example.totalcheck.ui.main.tactile.ProvideTactileSounds
 
 /**
  * 同步更新 Activity 的透明邊到邊系統列深淺對比樣式，供主畫面與透明延後浮層共用。

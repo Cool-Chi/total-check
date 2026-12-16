@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -35,10 +36,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.data.local.ChecklistEntity
+import com.example.totalcheck.ui.main.input.TotalCheckQuickInputWiring
+import com.example.totalcheck.ui.main.list.ChecklistPageSlotHost
+import com.example.totalcheck.ui.main.list.ChecklistPageViewModelHolder
+import com.example.totalcheck.ui.main.modal.ChecklistModalContent
+import com.example.totalcheck.ui.main.modal.TotalCheckScopedModalWiring
+import com.example.totalcheck.ui.main.reminder.rememberReminderReliabilityStatus
+import com.example.totalcheck.ui.main.settings.global.TotalCheckGlobalSettingsWiring
+import com.example.totalcheck.ui.main.speech.rememberOfflineSpeechAvailability
+import com.example.totalcheck.ui.main.speech.rememberOfflineSpeechDiagnosticsController
+import com.example.totalcheck.ui.main.tabbar.DistantTabTransition
+import com.example.totalcheck.ui.main.tabbar.ExpandingTabBarHost
+import com.example.totalcheck.ui.main.list.TabScrollJobHolder
+import com.example.totalcheck.ui.main.tactile.LocalKeyboardFocusVisible
+import com.example.totalcheck.ui.main.tactile.TactileHaptics
+import com.example.totalcheck.ui.main.tactile.TactileSounds
+import com.example.totalcheck.ui.main.tactile.rememberTactileHaptics
+import com.example.totalcheck.ui.main.tactile.rememberTactileSounds
+import com.example.totalcheck.ui.main.tactile.trackKeyboardFocusVisibility
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -523,4 +545,58 @@ private fun ChecklistWorkspacePagerHost(
         }
     }
 }
+
+@Composable
+private fun TotalCheckSkeletonHost(
+    viewModel: MainViewModel,
+    coordinator: TotalCheckUiCoordinatorState,
+    checklists: List<ChecklistEntity>,
+    isDarkMode: Boolean,
+    pendingScrollToChecklistId: Long?,
+    isReadyForInput: Boolean,
+    startupRevealAnim: Animatable<Float, AnimationVector1D>,
+    isReducedMotionGlobal: Boolean
+) {
+    val density = LocalDensity.current
+    val navBarInsets = WindowInsets.navigationBars
+    val itemsByChecklist by viewModel.itemsByChecklist.collectAsStateWithLifecycle()
+    val showUncheckedOnly by viewModel.showUncheckedOnly.collectAsStateWithLifecycle()
+
+    val skeletonBottomPadDp = with(density) {
+        (navBarInsets.getBottom(density).toFloat() + coordinator.quickBarBodyHeightHolder.value).toDp()
+    }
+    TotalCheckSkeletonShimmer(
+        isDarkTheme = isDarkMode,
+        checklists = checklists,
+        itemsByChecklist = itemsByChecklist,
+        showUncheckedOnly = showUncheckedOnly,
+        activeChecklistId = pendingScrollToChecklistId ?: viewModel.selectedChecklistId.value,
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(10f)
+            .graphicsLayer {
+                val p = startupRevealAnim.value.coerceIn(0f, 1f)
+                alpha = 1f - p
+                val exitScale = if (isReducedMotionGlobal) 1f else lerp(1f, 1.012f, p)
+                scaleX = exitScale
+                scaleY = exitScale
+            }
+            .then(
+                if (!isReadyForInput) {
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .padding(bottom = skeletonBottomPadDp)
+    )
+}
+
 

@@ -46,8 +46,8 @@ import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.HapticSettings
 import com.example.totalcheck.data.preferences.SoundSettings
-import com.example.totalcheck.ui.main.LiquidTabBar
-import com.example.totalcheck.ui.main.TagPoolEditorSection
+import com.example.totalcheck.ui.main.modal.LiquidTabBar
+import com.example.totalcheck.ui.main.modal.TagPoolEditorSection
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 
 @Composable

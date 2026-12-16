@@ -60,12 +60,6 @@ class MainViewModel(
     uptimeMillisProvider: () -> Long = { SystemClock.uptimeMillis() },
 ) : ViewModel() {
 
-    sealed interface UpdateTagOutcome {
-        data class Updated(val tag: TagDefinition) : UpdateTagOutcome
-        data object DuplicateName : UpdateTagOutcome
-        data object NoChange : UpdateTagOutcome
-    }
-
     private val overlayStore = OptimisticOverlayStore(
         scope = viewModelScope,
         repository = repository,

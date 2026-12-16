@@ -30,6 +30,12 @@ sealed interface QuickTagToggleResult {
     data object NoTagAvailable : QuickTagToggleResult
 }
 
+sealed interface UpdateTagOutcome {
+    data class Updated(val tag: TagDefinition) : UpdateTagOutcome
+    data object DuplicateName : UpdateTagOutcome
+    data object NoChange : UpdateTagOutcome
+}
+
 /**
  * Coordinates checklist filter state, dual-layer tag pools, item tag assignment,
  * quick-toggle memory, and transactional rollback on tag rename/delete failures.
@@ -148,7 +154,7 @@ internal class TagFilterCoordinator(
         newName: String,
         newIconKey: String,
         checklistId: Long? = null,
-        onCompleted: (MainViewModel.UpdateTagOutcome) -> Unit = {},
+        onCompleted: (UpdateTagOutcome) -> Unit = {},
     ) {
         val cleanOldName = TagCatalog.sanitizeTagName(originalTag.name)
         val cleanNewName = TagCatalog.sanitizeTagName(newName)
@@ -165,11 +171,11 @@ internal class TagFilterCoordinator(
         }
 
         if (cleanNewName != cleanOldName && currentPool.any { it.name == cleanNewName }) {
-            onCompleted(MainViewModel.UpdateTagOutcome.DuplicateName)
+            onCompleted(UpdateTagOutcome.DuplicateName)
             return
         }
         if (cleanNewName == cleanOldName && cleanIconKey == originalTag.iconKey) {
-            onCompleted(MainViewModel.UpdateTagOutcome.NoChange)
+            onCompleted(UpdateTagOutcome.NoChange)
             return
         }
 
@@ -270,12 +276,12 @@ internal class TagFilterCoordinator(
                 val error = poolResult.exceptionOrNull()
                 if (error is CancellationException) throw error
                 rollbackOptimisticTagRename()
-                onCompleted(MainViewModel.UpdateTagOutcome.NoChange)
+                onCompleted(UpdateTagOutcome.NoChange)
                 return@enqueueMutation
             }
             if (poolResult.getOrDefault(false).not()) {
                 rollbackOptimisticTagRename()
-                onCompleted(MainViewModel.UpdateTagOutcome.DuplicateName)
+                onCompleted(UpdateTagOutcome.DuplicateName)
                 return@enqueueMutation
             }
             if (oldToken != newToken) {
@@ -309,12 +315,12 @@ internal class TagFilterCoordinator(
                         }
                     }
                     rollbackOptimisticTagRename()
-                    onCompleted(MainViewModel.UpdateTagOutcome.NoChange)
+                    onCompleted(UpdateTagOutcome.NoChange)
                     return@enqueueMutation
                 }
                 overlayStore.pruneOptimisticTagsIfMatched(optimisticUpdated, seq)
             }
-            onCompleted(MainViewModel.UpdateTagOutcome.Updated(updatedTag))
+            onCompleted(UpdateTagOutcome.Updated(updatedTag))
         }
     }
 

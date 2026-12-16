@@ -16,8 +16,8 @@ import com.example.totalcheck.data.io.DocumentUriReader
 import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.ui.main.AppBackupImportOutcome
-import com.example.totalcheck.ui.main.TactileHaptics
-import com.example.totalcheck.ui.main.rememberTactileHaptics
+import com.example.totalcheck.ui.main.tactile.TactileHaptics
+import com.example.totalcheck.ui.main.tactile.rememberTactileHaptics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
