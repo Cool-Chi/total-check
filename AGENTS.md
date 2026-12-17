@@ -48,7 +48,7 @@
 ## 4. 領域, 設計系統, 多語系與防回歸紅線
 
 ### 4.1 跨專案固定紅線
-- **零未核准依賴**: 未經使用者明確核准, 嚴禁新增任何第三方套件或外部依賴至 `gradle/libs.versions.toml` 或 `app/build.gradle.kts`.
+- **受控離線依賴**: 僅允許經使用者明確核准之純離線, 開源, 零網路權限第三方套件進入 `gradle/libs.versions.toml` 與 `app/build.gradle.kts` (合併 Manifest 必須維持 0 `INTERNET`, 並於正式整合時補記 ADR 至 `docs/DECISIONS.md`); 未經核准嚴禁擅自新增任何外部依賴.
 - **文案與標點通則**: 新增與修改之 UI 文案, 程式碼與註解中嚴禁出現 em-dash 或前後帶空白之 en-dash.
 - **台灣繁體慣用語**: 所有繁體中文介面, 文件與發版說明一律採用台灣慣用語.
 

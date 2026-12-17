@@ -14,5 +14,8 @@
 -keep class com.example.totalcheck.data.reminder.ReminderBroadcastReceiver { *; }
 -keep class com.example.totalcheck.data.reminder.ReminderBootReceiver { *; }
 
+# Keep HyperIsland Kit models and JSON builders for Release R8 builds
+-keep class io.github.d4viddf.hyperisland_kit.** { *; }
+
 # Suppress benign Kotlin / Coroutines / Compose warnings during R8 analysis
 -dontwarn kotlinx.coroutines.**

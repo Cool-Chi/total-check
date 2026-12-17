@@ -129,4 +129,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   ksp(libs.androidx.room.compiler)
   implementation(libs.androidx.datastore.preferences)
+
+  // Live Updates / HyperOS Island PoC (offline-only, 0 INTERNET)
+  implementation(libs.hyperisland.kit)
 }
