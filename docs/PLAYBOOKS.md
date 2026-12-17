@@ -92,7 +92,7 @@
   - 若回傳 Exit Code `10`（長任務逾時、Diff 尚在計算或配額中斷導致未自動存檔），先確認 AI Studio applet 已存檔並關閉殘留遮罩，再補跑 `--sync-only --no-wait-push` 確認 `currently in sync`。
 - [ ] **Stage 4 — `aistudio/main` 差異白名單唯讀拉取與本地總驗證**：
   - 先執行 `git fetch aistudio` 並以 `git diff --name-status <前次基線>..aistudio/main` 逐檔核對本輪實際異動，**僅拉取本次白名單異動檔案**（嚴禁覆蓋未異動的本機專屬檔：`AGENTS.md`、`PROJECT_STATE.md`、`CHANGELOG.md`、`app/build.gradle.kts`、`app/compose_stability.conf`、`scripts/verify-guards.ps1`、`keystore.properties`、`.github/` 或帶入任何 Web 污染檔；收尾 Phase 改由本機依 AI Studio 回覆末段數據包統一更新 `PROJECT_STATE.md`）。
-  - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`）與原子提交。
+  - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`；若含盤點或架構引用類 `.md` 報告，加跑 `scripts/check-audit-refs.ps1 <報告路徑>` 驗證引用）與原子提交。
 
 ---
 
