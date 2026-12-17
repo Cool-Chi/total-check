@@ -1,6 +1,6 @@
 # TotalCheck 專案治理憲法 (`AGENTS.md`)
 
-> **平台與技術棧**: Native Android (Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore) | **不可變識別符**: `com.example.totalcheck` (嚴禁變更) | **現行版號與統計基準**: 見 `PROJECT_STATE.md`
+> **平台與技術棧**: Native Android (Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v6` + DataStore) | **不可變識別符**: `com.example.totalcheck` (嚴禁變更) | **現行版號與統計基準**: 見 `PROJECT_STATE.md`
 
 > **規則不重述原則 (Prompt Deduplication Rule)**
 > 凡本文件已明確記載之通用規範 (含按需讀檔, 雙端寫入邊界, AI Studio 自動審核與提問分流, 零新增套件, 文案與語系通則, 雙遠端隔離, 分級分支治理與全域 Skill 銜接), 後續每輪任務提示詞不再重複詳述; Agent 執行任何任務時仍須自動全數遵守, 僅於使用者明確指定例外覆寫時才可調整.
@@ -37,7 +37,7 @@
 
 ## 3. 架構鐵律 (詳見 `docs/ARCHITECTURE.md`)
 
-1. **單模組 Package 分層隔離 (0 豁免, 0 債務)**: `data/` 10 個子套件 (`common`, `io`, `local`, `model`, `parser`, `preferences`, `reminder`, `repository`, `theme`, `widget`), `ui/theme` 與 `ui/main` (根目錄協調層 + 10 個功能子套件 `tabbar`, `list`, `infocard`, `input`, `speech`, `reminder`, `colorpicker`, `tactile`, `modal`, `settings/global`) 依隔離矩陣單向依賴, 維持 0 循環依賴; `data/` 零 `ui.*` 與 `androidx.compose.*` 引用, `data/parser/` 零 `android.*` 引用; 純資料模型穩定性統一由 `app/compose_stability.conf` (6 條規則) 宣告.
+1. **單模組 Package 分層隔離 (0 豁免, 0 債務)**: `data/` 11 個子套件 (`common`, `io`, `liveupdate`, `local`, `model`, `parser`, `preferences`, `reminder`, `repository`, `theme`, `widget`), `ui/theme` 與 `ui/main` (根目錄協調層 + 10 個功能子套件 `tabbar`, `list`, `infocard`, `input`, `speech`, `reminder`, `colorpicker`, `tactile`, `modal`, `settings/global`) 依隔離矩陣單向依賴, 維持 0 循環依賴; `data/` 零 `ui.*` 與 `androidx.compose.*` 引用, `data/parser/` 零 `android.*` 引用; 純資料模型穩定性統一由 `app/compose_stability.conf` (6 條規則) 宣告.
 2. **UDF 單向資料流, 寫入序列化與原位排序**: `MainActivity`, `SnoozeOverlayActivity` (強制保留於 `ui.main` 原套件) 與背景 `BroadcastReceiver` 共用 `AppDatabase` Double-Checked Locking Singleton 與 `ChecklistRepository`; 寫入經 `OptimisticOverlayStore` FIFO 佇列合併與失敗回滾, 跨表寫入全程包覆 `withTransaction` (外部副作用嚴格於交易提交後觸發); 主清單查詢強制 `ORDER BY sortOrder ASC, id DESC`, 勾選狀態改變**絕不沉底或改變排序位置**.
 3. **純離線與背景安全邊界**: SAF 檔案讀取強制經 `DocumentUriReader` (`2 MB` 上限防 OOM); 協程容錯一律使用 `data/common/CoroutineUtils.kt` 之 `runSuspendCatching` (嚴禁吞掉 `CancellationException`); `KIND_REMINDER` 與延後採用 `setAlarmClock` 免疫 Doze, `PendingIntent` 編碼收斂於 `PendingIntentRequestCodes.kt` 零碰撞, 背景 Receiver 全程包覆 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK`.
 4. **Native `RemoteViews` 直出引擎**: `data/widget/` 嚴禁使用 Jetpack Glance; `RemoteViews.setColorStateList` **僅限 `DirectWidgetRenderer.kt` 於 `Build.VERSION_CODES.S` (API 31+) 閘控分支**使用官方 API, 禁止反射或無閘控呼叫; 小工具更新採 `WidgetSyncManager` 單通道序列化管線, 失敗回滾, 孤兒鍵清理與 `45ms` 防抖合併.
@@ -48,7 +48,7 @@
 ## 4. 領域, 設計系統, 多語系與防回歸紅線
 
 ### 4.1 跨專案固定紅線
-- **受控離線依賴**: 僅允許經使用者明確核准之純離線, 開源, 零網路權限第三方套件進入 `gradle/libs.versions.toml` 與 `app/build.gradle.kts` (合併 Manifest 必須維持 0 `INTERNET`, 並於正式整合時補記 ADR 至 `docs/DECISIONS.md`); 未經核准嚴禁擅自新增任何外部依賴.
+- **受控離線依賴**: 僅允許經使用者明確核准之純離線, 開源, 零網路權限第三方套件進入 `gradle/libs.versions.toml` 與 `app/build.gradle.kts` (目前已核准 `io.github.d4viddf:hyperisland_kit:0.4.5`, 合併 Manifest 必須維持 0 `INTERNET`, 並於 `docs/DECISIONS.md` 記錄 `ADR-16`); 未經核准嚴禁擅自新增任何外部依賴.
 - **文案與標點通則**: 新增與修改之 UI 文案, 程式碼與註解中嚴禁出現 em-dash 或前後帶空白之 en-dash.
 - **台灣繁體慣用語**: 所有繁體中文介面, 文件與發版說明一律採用台灣慣用語.
 
@@ -56,11 +56,11 @@
 
 | 面向 | 強制紅線 (單一權威定義來源) |
 | :--- | :--- |
-| **純離線權限** | `AndroidManifest.xml` 僅允許 7 項離線權限 (`POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `RECORD_AUDIO`) 與 4 項語音 `<queries>`, **0 `INTERNET`** (詳見 `docs/DATA_CONTRACTS.md` §4). |
-| **Room 無損升級** | `totalcheck.db` (現行 `v5`) 任何 Schema 異動必須撰寫明確 `Migration` 並補單元測試, **嚴禁 `fallbackToDestructiveMigration()`** (詳見 `docs/DATA_CONTRACTS.md` §1). |
+| **純離線權限** | `AndroidManifest.xml` 僅允許 8 項離線權限 (`POST_NOTIFICATIONS`, `POST_PROMOTED_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `RECORD_AUDIO`) 與 4 項語音 `<queries>`, **0 `INTERNET`** (詳見 `docs/DATA_CONTRACTS.md` §4). |
+| **Room 無損升級** | `totalcheck.db` (現行 `v6`) 任何 Schema 異動必須撰寫明確 `Migration` 並補單元測試, **嚴禁 `fallbackToDestructiveMigration()`** (詳見 `docs/DATA_CONTRACTS.md` §1). |
 | **三軌色彩與白名單** | `ui/main/**` 嚴禁硬編碼 `Color(0x<AARRGGBB>)`, 一律透過 `MaterialTheme.colorScheme` 語意 Token (Guard 3 遞迴掃描 `-Recurse`, 僅 `ui/main/colorpicker/ThemeColorPickerModal.kt` 光譜常數與亮色勾號對比色為唯一白名單; 詳見 `docs/DESIGN_SYSTEM.md` §1/§3). |
 | **三語系 100% 同步** | 所有可見字串須同步寫入 `values`, `values-zh`, `values-b+zh+Hant` (0 差集, 現行鍵數基準見 `PROJECT_STATE.md`); 遇含 `+` 號路徑寫入失敗時, 先改 `values-zh/strings.xml` 再以 PowerShell `Copy-Item` 覆蓋 `values-b+zh+Hant/strings.xml`. |
-| **正式 UI 命名唯一標準** | 規劃, 溝通與註解提及任何介面元素, 一律使用 `docs/COMPONENTS.md` 定義之現役正式名稱 (`UI-01` ~ `UI-50`, 已退役 `UI-47` 除外; 總數見 `PROJECT_STATE.md`). |
+| **正式 UI 命名唯一標準** | 規劃, 溝通與註解提及任何介面元素, 一律使用 `docs/COMPONENTS.md` 定義之現役正式名稱 (`UI-01` ~ `UI-52`, 已退役 `UI-47` 除外; 總數見 `PROJECT_STATE.md`). |
 | **靜態守門機檢** | 提交前必須通過 `scripts/verify-guards.ps1` 全部 8 項靜態守門 (0 違規, Guard 6 0 豁免 0 債務, 0 循環依賴; 規則定義於 `docs/DESIGN_SYSTEM.md` §3.2). |
 
 ---

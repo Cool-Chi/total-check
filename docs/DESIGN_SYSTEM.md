@@ -32,6 +32,7 @@
 
 - 儲存自訂色彩或切換主題後，必須同步驅動 `WidgetSyncManager` 更新 **`UI-48` 網格桌面小工具** 與 **`UI-49` 計數條桌面小工具**（經 `WidgetThemePalette` 呼叫純 ARGB `data/theme/CorePaletteArgb.kt` 與 `data/theme/ThemeColorMath.kt`）。
 - 獨立透明浮層 **`UI-50` 通知延後刻度浮層**（`SnoozeOverlayActivity`）即時訂閱 `ThemeConfig`，自動套用一致之三軌色彩。
+- 軌道 A Live Session 透過純離線 `LiveAccentColorResolver`（`data/liveupdate/LiveSurfaceModels.kt`）依序自 Android 12+ 動態取色（`system_accent1_200`）、`ThemeColorMath.deriveAccentPalette(customPrimaryArgb, darkTheme = true)` 或 `CorePaletteArgb.DARK_PRIMARY` 推導深色高對比強調色，確保超級島與通知膠囊對齊三軌主題色而不引入 Compose 依賴。
 
 ---
 
@@ -81,12 +82,12 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
 
 | 守門編號 | 檢核面向 | 掃描範圍 | 規則判定標準 | 核准白名單 / 閘控豁免 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`Guard 1`** | **純離線權限守門（Offline Permissions）** | `app/src/main/AndroidManifest.xml` | 嚴禁出現 `android.permission.INTERNET` | 無豁免 |
+| **`Guard 1`** | **純離線權限守門（Offline Permissions）** | `app/src/main/AndroidManifest.xml` | 僅允許核准之 **8 項純離線權限**（含 `POST_PROMOTED_NOTIFICATIONS`），嚴禁出現 `android.permission.INTERNET` | 無豁免 |
 | **`Guard 2`** | **三語系鍵值對齊（i18n Key Parity）** | `app/src/main/res/values*/strings.xml` | `values`、`values-zh`、`values-b+zh+Hant` 之 `<string>` 與 `<string-array>` 鍵集合須 100% 相同（0 差集，現行鍵數基準見 `PROJECT_STATE.md`） | 無豁免 |
-| **`Guard 3`** | **硬編碼色票守門（No Hardcoded Colors）** | `app/src/main/kotlin/com/example/totalcheck/ui/main/**`（含全部子套件遞迴掃描 `-Recurse`） | 禁止使用 `Color(0x<AARRGGBB>)` 直接寫死色碼，一律使用 `MaterialTheme.colorScheme` | 僅豁免 `ui/main/colorpicker/ThemeColorPickerModal.kt`（色相光譜常數與亮色塊勾號對比色） |
+| **`Guard 3`** | **硬編碼色票守門（No Hardcoded Colors）** | `app/src/main/kotlin/com/example/totalcheck/ui/main/**`（含全部子套件遞迴掃描 `-Recurse`） | 禁止使用 `Color(0x<AARRGGBB>)` 直接寫死色碼，一律使用 `MaterialTheme.colorScheme`（Live Session / UI-51 / UI-52 均不得新增白名單例外） | 僅豁免 `ui/main/colorpicker/ThemeColorPickerModal.kt`（色相光譜常數與亮色塊勾號對比色） |
 | **`Guard 4`** | **桌面小工具原生直出守門（Native Widget Engine）** | `app/src/main/kotlin/`、`data/widget/` | 嚴禁引入 `androidx.glance`；`setColorStateList` 僅限 `DirectWidgetRenderer.kt` 且必須包覆於 `Build.VERSION_CODES.S`（API 31+）閘控分支 | 允許 `DirectWidgetRenderer.kt` 於 API 31+ 閘控分支呼叫官方 API `RemoteViews.setColorStateList` |
 | **`Guard 5`** | **Room 無損遷移守門（Room Lossless Migration）** | `app/src/main/kotlin/com/example/totalcheck/data/local/` | 嚴禁呼叫 `fallbackToDestructiveMigration` | 無豁免 |
-| **`Guard 6`** | **Package 分層隔離守門（Layer Isolation）** | `app/src/main/kotlin/com/example/totalcheck/data/` | 嚴禁 `data/` 出現對 `com.example.totalcheck.ui.` / `androidx.compose.` 之依賴，以及 `data/parser/` 出現對 `android.` 之依賴 | **0 豁免、0 違規**（原 8 支 `data/` 檔與 `DocumentUriReader.kt` 已全數解耦清零；任何違規立即 `[FAIL]`） |
+| **`Guard 6`** | **Package 分層隔離守門（Layer Isolation）** | `app/src/main/kotlin/com/example/totalcheck/data/` | 嚴禁 `data/`（含 `data/liveupdate`）出現對 `com.example.totalcheck.ui.` / `androidx.compose.` 之依賴，以及 `data/parser/` 出現對 `android.` 之依賴 | **0 豁免、0 違規**（含原 8 支 `data/` 檔與 `DocumentUriReader.kt` 全數清零；任何違規立即 `[FAIL]`） |
 | **`Guard 7`** | **治理文檔防殘留守門（Governance Docs Hygiene）** | 8 份核心治理文檔（`AGENTS.md`、`PROJECT_STATE.md`、`docs/` 6 份專冊） | 確認 8 份核心文檔齊備且不得出現跨專案名稱殘留字眼（詳見 `scripts/verify-guards.ps1` 規則） | 無豁免 |
 | **`Guard 8`** | **版本號與 CHANGELOG 一致性守門（Version & CHANGELOG Parity）** | `app/build.gradle.kts`、`PROJECT_STATE.md`、`CHANGELOG.md` | `app/build.gradle.kts` 之 `versionName = "X.Y.Z"` 須與 `PROJECT_STATE.md` 標頭版本一致，且 `CHANGELOG.md` 須存在對應 `## [vX.Y.Z]` 區段 | 無豁免 |
 
@@ -114,7 +115,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
 
 ### 4.1 三語系同步規範
 
-- 所有使用者可見文字一律定義於下列三支檔案，鍵值集合須維持 **100% 一致（現行各 420 項 `<string>` + 3 組種子 `<string-array>`，共 423 鍵）**：
+- 所有使用者可見文字一律定義於下列三支檔案，鍵值集合須維持 **100% 一致（0 差集；現行總鍵數基準見 `PROJECT_STATE.md`）**：
   - `app/src/main/res/values/strings.xml`（英文預設）
   - `app/src/main/res/values-zh/strings.xml`（台灣繁體中文）
   - `app/src/main/res/values-b+zh+Hant/strings.xml`（繁體中文精確語系標籤）
