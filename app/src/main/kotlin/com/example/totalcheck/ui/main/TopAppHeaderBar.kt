@@ -56,6 +56,7 @@ internal fun TopAppHeaderBar(
     settingsRotationProgressProvider: () -> Float,
     onSettingsAnchorPositioned: (centerInRoot: Offset) -> Unit,
     onOpenGlobalSettings: (originInRoot: Offset) -> Unit,
+    onOpenLiveUpdateDiagnostics: () -> Unit,
     onToggleTheme: (originInRoot: Offset) -> Unit,
     onToggleDynamicColor: (originInRoot: Offset) -> Unit,
     onPreCaptureTheme: () -> Unit,
@@ -93,6 +94,12 @@ internal fun TopAppHeaderBar(
                         val origin = settingsButtonCoords?.takeIf { it.isAttached }?.boundsInRoot()?.center
                             ?: Offset.Unspecified
                         onOpenGlobalSettings(origin)
+                    },
+                    longPressTimeoutMs = 500L,
+                    onLongClickLabel = stringResource(R.string.cd_live_update_diagnostics_open),
+                    onLongClick = {
+                        tactileHaptics.performHoldChargeComplete()
+                        onOpenLiveUpdateDiagnostics()
                     },
                     modifier = Modifier
                         .size(40.dp)

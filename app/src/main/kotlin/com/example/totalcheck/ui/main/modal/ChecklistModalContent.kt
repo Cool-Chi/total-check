@@ -39,4 +39,5 @@ internal sealed interface ChecklistModalContent {
         val initialPrimaryArgb: Int?,
         val initialTertiaryArgb: Int?,
     ) : ChecklistModalContent
+    data object LiveUpdateDiagnostics : ChecklistModalContent
 }

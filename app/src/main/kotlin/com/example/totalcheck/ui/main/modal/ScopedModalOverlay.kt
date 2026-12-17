@@ -585,6 +585,19 @@ internal fun ScopedModalHost(
                     onRequestClose = onRequestClose,
                     onSaveCustomThemeColors = onSaveCustomThemeColors,
                 )
+
+                is ChecklistModalContent.LiveUpdateDiagnostics -> LiveUpdateDiagnosticsModalBody(
+                    sessionKey = sessionKey,
+                    isOpen = isOpen,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                )
             }
         }
 

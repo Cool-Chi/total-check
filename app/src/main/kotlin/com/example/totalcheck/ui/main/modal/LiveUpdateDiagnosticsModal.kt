@@ -1,0 +1,559 @@
+package com.example.totalcheck.ui.main.modal
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.totalcheck.R
+import com.example.totalcheck.data.liveupdate.LiveUpdatePocOutcome
+import com.example.totalcheck.data.liveupdate.LiveUpdatePocTester
+import com.example.totalcheck.data.liveupdate.LiveUpdateSettingsTarget
+import com.example.totalcheck.ui.main.tactile.TactileButton
+import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
+import com.example.totalcheck.ui.main.tactile.TactileTextButton
+
+private enum class LiveUpdateTestChannel {
+    ANDROID_16_NATIVE,
+    HYPER_ISLAND_KIT,
+}
+
+/**
+ * 隱藏工程診斷彈窗：長按 UI-05 頂欄設定鈕（500ms）觸發，
+ * 用於實機驗證 Android 16 原生 Live Update 與 HyperIsland Kit 雙通道表現。
+ */
+@Composable
+internal fun LiveUpdateDiagnosticsModalBody(
+    sessionKey: Int,
+    isOpen: Boolean,
+    panelProgressProvider: () -> Float,
+    translateYPx: Float,
+    isReducedMotion: Boolean,
+    primaryFocus: FocusRequester,
+    cancelFocus: FocusRequester,
+    confirmFocus: FocusRequester,
+    onDismissRequest: () -> Unit,
+    onRequestClose: (restoreFocus: Boolean) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var envSnapshot by remember(sessionKey, context) {
+        mutableStateOf(LiveUpdatePocTester.inspectEnvironment(context))
+    }
+    DisposableEffect(lifecycleOwner, context, sessionKey) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                envSnapshot = LiveUpdatePocTester.inspectEnvironment(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    var android16Step by remember(sessionKey) { mutableIntStateOf(0) }
+    var hyperIslandStep by remember(sessionKey) { mutableIntStateOf(0) }
+    var pendingChannel by remember(sessionKey) { mutableStateOf<LiveUpdateTestChannel?>(null) }
+    var statusSummary by remember(sessionKey) {
+        mutableStateOf(context.getString(R.string.live_diag_result_idle))
+    }
+    var statusIsError by remember(sessionKey) { mutableStateOf(false) }
+
+    val executeChannelTest: (LiveUpdateTestChannel) -> Unit = { channel ->
+        envSnapshot = LiveUpdatePocTester.inspectEnvironment(context)
+        when (channel) {
+            LiveUpdateTestChannel.ANDROID_16_NATIVE -> {
+                val nextStep = LiveUpdatePocTester.nextStep(android16Step)
+                android16Step = nextStep
+                val outcome = LiveUpdatePocTester.postAndroid16NativeTest(context, nextStep)
+                statusSummary = formatNativeOutcome(context, outcome)
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_KIT -> {
+                val nextStep = LiveUpdatePocTester.nextStep(hyperIslandStep)
+                hyperIslandStep = nextStep
+                val outcome = LiveUpdatePocTester.postHyperIslandKitTest(context, nextStep)
+                statusSummary = formatHyperIslandOutcome(context, outcome)
+                statusIsError = !outcome.isSuccess
+            }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        envSnapshot = LiveUpdatePocTester.inspectEnvironment(context)
+        val channelToRun = pendingChannel
+        pendingChannel = null
+        if (granted && channelToRun != null) {
+            executeChannelTest(channelToRun)
+        } else if (!granted) {
+            statusSummary = context.getString(R.string.live_diag_error_permission_missing)
+            statusIsError = true
+        }
+    }
+
+    val launchChannelWithPermissionCheck: (LiveUpdateTestChannel) -> Unit = { channel ->
+        val needsRuntimePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsRuntimePermission) {
+            pendingChannel = channel
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            executeChannelTest(channel)
+        }
+    }
+
+    ModalPanelContainer(
+        panelProgressProvider = panelProgressProvider,
+        translateYPx = translateYPx,
+        isReducedMotion = isReducedMotion,
+        hasTextInput = false,
+        confirmEnabled = false,
+        animateSize = true,
+        primaryFocus = primaryFocus,
+        cancelFocus = cancelFocus,
+        confirmFocus = confirmFocus,
+        onDismissRequest = onDismissRequest,
+        headerContent = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.primaryContainer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BugReport,
+                        contentDescription = null,
+                        tint = colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.live_diag_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.live_diag_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        },
+        footerContent = { onFocusIndexChanged ->
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TactileTextButton(
+                    onClick = {
+                        if (!isOpen) return@TactileTextButton
+                        LiveUpdatePocTester.clearPocNotifications(context)
+                        android16Step = 0
+                        hyperIslandStep = 0
+                        statusSummary = context.getString(R.string.live_diag_result_cleared)
+                        statusIsError = false
+                    },
+                    contentColor = colorScheme.error,
+                    clickHaptic = TactileClickFeedback.DestructiveConfirm,
+                    modifier = Modifier.testTag("live_diag_clear_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.live_diag_action_clear))
+                }
+                TactileTextButton(
+                    onClick = { if (isOpen) onRequestClose(true) },
+                    modifier = Modifier
+                        .focusRequester(cancelFocus)
+                        .onFocusChanged { if (it.isFocused) onFocusIndexChanged(0) }
+                        .testTag("live_diag_close_button")
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        }
+    ) { _ ->
+        // 環境狀態表
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_env_card")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DiagnosticStatusRow(
+                    label = stringResource(R.string.live_diag_env_api),
+                    value = stringResource(R.string.live_diag_env_api_value, envSnapshot.sdkInt),
+                    isPositive = envSnapshot.supportsPromotedNotificationsApi,
+                    isNeutral = !envSnapshot.supportsPromotedNotificationsApi
+                )
+                HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.35f))
+                DiagnosticStatusRow(
+                    label = stringResource(R.string.live_diag_env_device),
+                    value = stringResource(
+                        if (envSnapshot.isXiaomiOrHyperOs) {
+                            R.string.live_diag_value_yes
+                        } else {
+                            R.string.live_diag_value_no
+                        }
+                    ),
+                    isPositive = envSnapshot.isXiaomiOrHyperOs,
+                    isNeutral = !envSnapshot.isXiaomiOrHyperOs
+                )
+                HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.35f))
+                DiagnosticStatusRow(
+                    label = stringResource(R.string.live_diag_env_notif_perm),
+                    value = stringResource(
+                        if (envSnapshot.hasNotificationPermission) {
+                            R.string.live_diag_value_granted
+                        } else {
+                            R.string.live_diag_value_missing
+                        }
+                    ),
+                    isPositive = envSnapshot.hasNotificationPermission,
+                    isNeutral = false
+                )
+                HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.35f))
+                DiagnosticStatusRow(
+                    label = stringResource(R.string.live_diag_env_promoted_perm),
+                    value = when {
+                        !envSnapshot.supportsPromotedNotificationsApi ->
+                            stringResource(R.string.live_diag_value_api36_required)
+                        envSnapshot.canPostPromotedNotifications ->
+                            stringResource(R.string.live_diag_value_allowed)
+                        else ->
+                            stringResource(R.string.live_diag_value_not_allowed)
+                    },
+                    isPositive = envSnapshot.canPostPromotedNotifications,
+                    isNeutral = !envSnapshot.supportsPromotedNotificationsApi
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (envSnapshot.supportsPromotedNotificationsApi) {
+            TactileButton(
+                onClick = {
+                    if (!isOpen) return@TactileButton
+                    val target = LiveUpdatePocTester.openPromotedNotificationSettings(context)
+                    statusSummary = when (target) {
+                        LiveUpdateSettingsTarget.PROMOTION_SETTINGS ->
+                            context.getString(R.string.live_diag_result_opened_promotion_settings)
+                        LiveUpdateSettingsTarget.APP_NOTIFICATION_SETTINGS ->
+                            context.getString(R.string.live_diag_result_opened_notif_fallback)
+                        LiveUpdateSettingsTarget.APP_DETAILS_SETTINGS ->
+                            context.getString(R.string.live_diag_result_opened_details_fallback)
+                        LiveUpdateSettingsTarget.FAILED ->
+                            context.getString(R.string.live_diag_result_open_settings_failed)
+                    }
+                    statusIsError = target == LiveUpdateSettingsTarget.FAILED
+                },
+                shape = RoundedCornerShape(16.dp),
+                containerColor = colorScheme.surfaceContainerHighest,
+                contentColor = colorScheme.onSurface,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("live_diag_open_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.live_diag_action_open_settings),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        TactileButton(
+            onClick = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.ANDROID_16_NATIVE)
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.primary,
+            contentColor = colorScheme.onPrimary,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_a_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsActive,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (android16Step in 1..LiveUpdatePocTester.TOTAL_STEPS) {
+                    stringResource(
+                        R.string.live_diag_action_test_a_progress,
+                        android16Step,
+                        LiveUpdatePocTester.TOTAL_STEPS
+                    )
+                } else {
+                    stringResource(R.string.live_diag_action_test_a)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        TactileButton(
+            onClick = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_KIT)
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.tertiaryContainer,
+            contentColor = colorScheme.onTertiaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_b_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (hyperIslandStep in 1..LiveUpdatePocTester.TOTAL_STEPS) {
+                    stringResource(
+                        R.string.live_diag_action_test_b_progress,
+                        hyperIslandStep,
+                        LiveUpdatePocTester.TOTAL_STEPS
+                    )
+                } else {
+                    stringResource(R.string.live_diag_action_test_b)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 底部單行執行結果回顯文字（可水平滑動檢視完整例外訊息）
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (statusIsError) {
+                colorScheme.errorContainer.copy(alpha = 0.72f)
+            } else {
+                colorScheme.surfaceContainer
+            },
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (statusIsError) {
+                    colorScheme.error.copy(alpha = 0.45f)
+                } else {
+                    colorScheme.outlineVariant.copy(alpha = 0.55f)
+                }
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_result_readout")
+        ) {
+            Text(
+                text = statusSummary,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (statusIsError) {
+                    colorScheme.onErrorContainer
+                } else {
+                    colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticStatusRow(
+    label: String,
+    value: String,
+    isPositive: Boolean,
+    isNeutral: Boolean,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val badgeBg = when {
+        isPositive -> colorScheme.primaryContainer
+        isNeutral -> colorScheme.surfaceContainerHighest
+        else -> colorScheme.errorContainer
+    }
+    val badgeFg = when {
+        isPositive -> colorScheme.onPrimaryContainer
+        isNeutral -> colorScheme.onSurfaceVariant
+        else -> colorScheme.onErrorContainer
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = badgeBg
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.Bold,
+                color = badgeFg,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+private fun formatNativeOutcome(
+    context: android.content.Context,
+    outcome: LiveUpdatePocOutcome,
+): String {
+    val stepLabel = "${outcome.step}/${outcome.totalSteps}"
+    return if (outcome.isSuccess) {
+        val mode = context.getString(
+            if (outcome.usedNativeApi36Path) {
+                R.string.live_diag_mode_api36
+            } else {
+                R.string.live_diag_mode_legacy
+            }
+        )
+        context.getString(R.string.live_diag_result_test_a_ok, stepLabel, mode)
+    } else {
+        context.getString(
+            R.string.live_diag_result_test_a_err,
+            stepLabel,
+            outcome.errorDetail.orEmpty()
+        )
+    }
+}
+
+private fun formatHyperIslandOutcome(
+    context: android.content.Context,
+    outcome: LiveUpdatePocOutcome,
+): String {
+    val stepLabel = "${outcome.step}/${outcome.totalSteps}"
+    val supportedStr = (outcome.hyperIslandSupported == true).toString()
+    return if (outcome.isSuccess) {
+        context.getString(R.string.live_diag_result_test_b_ok, stepLabel, supportedStr)
+    } else {
+        context.getString(
+            R.string.live_diag_result_test_b_err,
+            stepLabel,
+            supportedStr,
+            outcome.errorDetail.orEmpty()
+        )
+    }
+}

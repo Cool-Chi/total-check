@@ -24,12 +24,13 @@ object PendingIntentRequestCodes {
     const val REMINDER_SHOW_ALARM = 0x11
     const val REMINDER_SNOOZE = 0x12
 
-    // ---- 通知欄動作子系統（0x20..0x24） ----
+    // ---- 通知欄動作子系統（0x20..0x25） ----
     const val NOTIF_CONTENT = 0x20
     const val NOTIF_SNOOZE_ACTION = 0x21
     const val NOTIF_MARK_ALL_ACTION = 0x22
     const val NOTIF_MARK_ITEM_ACTION = 0x23
     const val NOTIF_SNOOZE_OVERLAY_ACTION = 0x24
+    const val NOTIF_LIVE_UPDATE_POC = 0x25
 
     fun encode(kind: Int, id: Int): Int =
         ((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)

@@ -134,6 +134,7 @@ fun TotalCheckScreen(
                         settingsRotationProgressProvider = coordinator.settingsRotationProgressProvider,
                         onSettingsAnchorPositioned = { center -> coordinator.globalSettingsAnchorInRoot = center },
                         onOpenGlobalSettings = coordinator.onOpenGlobalSettingsStable,
+                        onOpenLiveUpdateDiagnostics = coordinator.onOpenLiveUpdateDiagnosticsStable,
                         onToggleTheme = onToggleTheme,
                         onToggleDynamicColor = onToggleDynamicColor,
                         onPreCaptureTheme = onPreCaptureTheme,

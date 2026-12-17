@@ -451,6 +451,48 @@
     <string name="global_settings_offline_speech_last_error_title">Last Recognition Error</string>
     <string name="global_settings_offline_speech_open_settings">Open Voice Input Settings</string>
 
+    <!-- Live Update & HyperIsland Diagnostics -->
+    <string name="cd_live_update_diagnostics_open">Open Live Update diagnostics</string>
+    <string name="notif_channel_live_poc_name">Live Update PoC Tests</string>
+    <string name="notif_channel_live_poc_desc">Diagnostic test channel for Live Update and Dynamic Island verification</string>
+    <string name="live_diag_title">Live Update Diagnostics</string>
+    <string name="live_diag_subtitle">Phase 0 Dual-Channel PoC</string>
+    <string name="live_diag_env_api">Android API</string>
+    <string name="live_diag_env_api_value">API %1$d</string>
+    <string name="live_diag_env_device">Xiaomi / HyperOS</string>
+    <string name="live_diag_env_notif_perm">Notification Permission</string>
+    <string name="live_diag_env_promoted_perm">Promoted Live Updates</string>
+    <string name="live_diag_value_yes">Yes</string>
+    <string name="live_diag_value_no">No</string>
+    <string name="live_diag_value_granted">Granted</string>
+    <string name="live_diag_value_missing">Missing</string>
+    <string name="live_diag_value_allowed">Allowed</string>
+    <string name="live_diag_value_not_allowed">Not Allowed</string>
+    <string name="live_diag_value_api36_required">Requires API 36+</string>
+    <string name="live_diag_action_open_settings">Open System Live Update Settings</string>
+    <string name="live_diag_action_test_a">Test A: Android 16 Native Live Update</string>
+    <string name="live_diag_action_test_a_progress">Test A: Native Live Update (%1$d/%2$d)</string>
+    <string name="live_diag_action_test_b">Test B: HyperIsland Kit Island</string>
+    <string name="live_diag_action_test_b_progress">Test B: HyperIsland Kit (%1$d/%2$d)</string>
+    <string name="live_diag_action_clear">Clear Tests</string>
+    <string name="live_diag_result_idle">Ready. Tap a channel to run a PoC test.</string>
+    <string name="live_diag_result_cleared">Cleared PoC test notifications.</string>
+    <string name="live_diag_result_opened_promotion_settings">Opened system Live Update settings.</string>
+    <string name="live_diag_result_opened_notif_fallback">Promotion page unavailable; opened app notifications.</string>
+    <string name="live_diag_result_opened_details_fallback">Opened app details settings as fallback.</string>
+    <string name="live_diag_result_open_settings_failed">Unable to open system notification settings.</string>
+    <string name="live_diag_mode_api36">API 36 ProgressStyle</string>
+    <string name="live_diag_mode_legacy">API 26-35 Fallback</string>
+    <string name="live_diag_result_test_a_ok">Test A sent (%1$s, %2$s)</string>
+    <string name="live_diag_result_test_a_err">Test A failed (%1$s): %2$s</string>
+    <string name="live_diag_result_test_b_ok">Test B sent (%1$s, isSupported=%2$s)</string>
+    <string name="live_diag_result_test_b_err">Test B failed (%1$s, isSupported=%2$s): %3$s</string>
+    <string name="live_diag_error_permission_missing">Notification permission is required to post test notifications.</string>
+    <string name="live_diag_notif_native_title">Live Update PoC (%1$s)</string>
+    <string name="live_diag_notif_native_body">Checklist step %1$d of %2$d in progress</string>
+    <string name="live_diag_notif_hyper_title">HyperIsland PoC (%1$s)</string>
+    <string name="live_diag_notif_hyper_body">Checklist step %1$d of %2$d in progress</string>
+
     <!-- Skeleton -->
     <string name="skeleton_loading_state">Loading checklists</string>
     <string name="skeleton_sample_left">4 left</string>

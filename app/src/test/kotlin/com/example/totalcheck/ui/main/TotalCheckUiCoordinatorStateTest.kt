@@ -159,4 +159,49 @@ class TotalCheckUiCoordinatorStateTest {
         assertEquals("", autoAddReady.editingDraft)
         assertFalse(autoAddReady.suppressMainImeUntilClosed)
     }
+
+    @Test
+    fun diagnosticsModal_enforcesMutualExclusionWithGlobalSettingsAndInlineEdit() {
+        // 1. Opening diagnostics/scoped modal while global settings is open closes global settings
+        val globalOpen = UiOverlayStateMachine.openGlobalSettings(UiOverlayState()).nextState
+        assertTrue(globalOpen.isGlobalSettingsOpen)
+        assertTrue(globalOpen.isGlobalSettingsMounted)
+
+        val editingWhileGlobal = UiOverlayStateMachine.startInlineEdit(globalOpen, 21L, "Keys")
+            .let { UiOverlayStateMachine.updateEditDraft(it, 21L, "House Keys") }
+        val diagOpened = UiOverlayStateMachine.openModal(editingWhileGlobal)
+        assertEquals(21L to "House Keys", diagOpened.renameTarget)
+        assertNull(diagOpened.nextState.editingItemId)
+        assertTrue(diagOpened.nextState.isModalOpen)
+        assertTrue(diagOpened.nextState.hasModalContent)
+        assertFalse(diagOpened.nextState.isGlobalSettingsOpen)
+        assertTrue(diagOpened.nextState.isModalPresent)
+
+        // Exiting global settings after modal opened unmounts global settings without disturbing modal
+        val afterGlobalExit = UiOverlayStateMachine.onGlobalSettingsExited(diagOpened.nextState)
+        assertFalse(afterGlobalExit.isGlobalSettingsMounted)
+        assertTrue(afterGlobalExit.isModalOpen)
+        assertTrue(afterGlobalExit.hasModalContent)
+        assertTrue(afterGlobalExit.isModalPresent)
+
+        // 2. Opening global settings while diagnostics/scoped modal is open closes scoped modal
+        val switchedToGlobal = UiOverlayStateMachine.openGlobalSettings(afterGlobalExit).nextState
+        assertTrue(switchedToGlobal.isGlobalSettingsOpen)
+        assertTrue(switchedToGlobal.isGlobalSettingsMounted)
+        assertFalse(switchedToGlobal.isModalOpen)
+
+        val afterModalExit = UiOverlayStateMachine.onModalExited(switchedToGlobal)
+        assertFalse(afterModalExit.hasModalContent)
+        assertTrue(afterModalExit.isGlobalSettingsOpen)
+        assertTrue(afterModalExit.isGlobalSettingsMounted)
+        assertTrue(afterModalExit.isModalPresent)
+
+        // 3. Closing global settings cleanly restores idle overlay state
+        val idle = UiOverlayStateMachine.onGlobalSettingsExited(
+            UiOverlayStateMachine.requestCloseGlobalSettings(afterModalExit)
+        )
+        assertFalse(idle.isModalPresent)
+        assertFalse(idle.isModalOpen)
+        assertFalse(idle.isGlobalSettingsOpen)
+    }
 }

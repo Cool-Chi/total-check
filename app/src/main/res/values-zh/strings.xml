@@ -451,6 +451,48 @@
     <string name="global_settings_offline_speech_last_error_title">最近一次辨識錯誤</string>
     <string name="global_settings_offline_speech_open_settings">前往系統語音輸入設定</string>
 
+    <!-- Live Update & HyperIsland Diagnostics -->
+    <string name="cd_live_update_diagnostics_open">開啟即時動態與通知診斷</string>
+    <string name="notif_channel_live_poc_name">即時動態 PoC 測試</string>
+    <string name="notif_channel_live_poc_desc">用於實機驗證 Live Update 與超級島之獨立測試頻道</string>
+    <string name="live_diag_title">即時動態與通知診斷</string>
+    <string name="live_diag_subtitle">Phase 0 雙通道實機 PoC</string>
+    <string name="live_diag_env_api">Android API 版本</string>
+    <string name="live_diag_env_api_value">API %1$d</string>
+    <string name="live_diag_env_device">Xiaomi / HyperOS</string>
+    <string name="live_diag_env_notif_perm">系統通知權限</string>
+    <string name="live_diag_env_promoted_perm">即時動態授權</string>
+    <string name="live_diag_value_yes">是</string>
+    <string name="live_diag_value_no">否</string>
+    <string name="live_diag_value_granted">已授權</string>
+    <string name="live_diag_value_missing">未授權</string>
+    <string name="live_diag_value_allowed">已允許</string>
+    <string name="live_diag_value_not_allowed">未允許</string>
+    <string name="live_diag_value_api36_required">需 API 36+</string>
+    <string name="live_diag_action_open_settings">開啟系統即時動態權限設定</string>
+    <string name="live_diag_action_test_a">測試 A: Android 16 原生 Live Update</string>
+    <string name="live_diag_action_test_a_progress">測試 A: 原生 Live Update (%1$d/%2$d)</string>
+    <string name="live_diag_action_test_b">測試 B: HyperIsland Kit 超級島</string>
+    <string name="live_diag_action_test_b_progress">測試 B: HyperIsland Kit (%1$d/%2$d)</string>
+    <string name="live_diag_action_clear">清除測試通知</string>
+    <string name="live_diag_result_idle">就緒，請點擊任一測試通道進行實機驗證。</string>
+    <string name="live_diag_result_cleared">已清除 PoC 測試通知。</string>
+    <string name="live_diag_result_opened_promotion_settings">已開啟系統即時動態權限設定頁。</string>
+    <string name="live_diag_result_opened_notif_fallback">系統無專屬推廣頁，已改開 App 通知設定。</string>
+    <string name="live_diag_result_opened_details_fallback">已降級開啟應用程式資訊設定頁。</string>
+    <string name="live_diag_result_open_settings_failed">無法開啟系統通知設定頁。</string>
+    <string name="live_diag_mode_api36">API 36 ProgressStyle</string>
+    <string name="live_diag_mode_legacy">API 26-35 降級</string>
+    <string name="live_diag_result_test_a_ok">測試 A 已發送 (%1$s, %2$s)</string>
+    <string name="live_diag_result_test_a_err">測試 A 失敗 (%1$s): %2$s</string>
+    <string name="live_diag_result_test_b_ok">測試 B 已發送 (%1$s, isSupported=%2$s)</string>
+    <string name="live_diag_result_test_b_err">測試 B 失敗 (%1$s, isSupported=%2$s): %3$s</string>
+    <string name="live_diag_error_permission_missing">需要系統通知權限才能發送測試通知。</string>
+    <string name="live_diag_notif_native_title">即時動態測試 (%1$s)</string>
+    <string name="live_diag_notif_native_body">隨身清點板進度驗證：第 %1$d / 共 %2$d 步</string>
+    <string name="live_diag_notif_hyper_title">超級島測試 (%1$s)</string>
+    <string name="live_diag_notif_hyper_body">隨身清點板進度驗證：第 %1$d / 共 %2$d 步</string>
+
     <!-- Skeleton -->
     <string name="skeleton_loading_state">正在載入清單資料</string>
     <string name="skeleton_sample_left">尚缺 4</string>
