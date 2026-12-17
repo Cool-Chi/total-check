@@ -234,6 +234,7 @@ internal fun ReminderFilterAndDeleteSection(
     resonanceOffsetPxProvider: () -> Float,
     onToggleOnlyIfUnchecked: (Boolean) -> Unit,
     onDeleteExisting: () -> Unit,
+    liveWindowContent: @Composable () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     if (isAutoRestoreMode) {
@@ -278,6 +279,7 @@ internal fun ReminderFilterAndDeleteSection(
                 modifier = Modifier.testTag("reminder_only_unchecked_switch")
             )
         }
+        liveWindowContent()
     }
 
     if (hasExistingReminder) {

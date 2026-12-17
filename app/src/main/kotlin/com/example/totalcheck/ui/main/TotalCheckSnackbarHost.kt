@@ -287,6 +287,16 @@ internal class TotalCheckFeedbackCoordinator(
         showMessage(message)
     }
 
+    fun showManualLiveSessionOutcome(outcome: ManualLiveSessionStartOutcome) {
+        val messageRes = when (outcome) {
+            ManualLiveSessionStartOutcome.Started -> R.string.snackbar_live_session_started
+            ManualLiveSessionStartOutcome.EmptyChecklist -> R.string.snackbar_live_session_empty_checklist
+            ManualLiveSessionStartOutcome.AlreadyCompleted -> R.string.snackbar_live_session_all_completed
+            ManualLiveSessionStartOutcome.Failed -> R.string.snackbar_live_session_start_failed
+        }
+        showMessage(messageRes)
+    }
+
     fun showAppBackupRestored(
         isOverwrite: Boolean,
         checklistCount: Int,

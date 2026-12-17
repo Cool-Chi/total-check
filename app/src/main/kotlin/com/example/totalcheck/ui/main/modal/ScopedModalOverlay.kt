@@ -91,7 +91,9 @@ internal fun ScopedModalHost(
         onlyIfUnchecked: Boolean,
         scheduleKind: String,
         targetDateEpochDay: Long?,
-    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+        liveUpdateEnabled: Boolean,
+        windowEndMinuteOfDay: Int?,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit = { _, _ -> },
     @Suppress("UNUSED_PARAMETER")
     onSendTestReminder: (

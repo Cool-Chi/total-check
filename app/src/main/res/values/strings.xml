@@ -506,6 +506,22 @@
     <string name="quick_add_notif_subtitle_empty">%1$s · No items yet</string>
     <string name="quick_add_notif_action_reply">Quick Add</string>
     <string name="quick_add_notif_input_hint">Add items (separate with space or comma)</string>
+    <string name="reminder_live_update_title">Enable Live Update</string>
+    <string name="reminder_live_update_subtitle">Show live progress in the status bar during this window</string>
+    <string name="reminder_live_window_end_time_label">End time</string>
+    <string name="reminder_live_window_next_day_badge">Next day %1$s</string>
+    <string name="reminder_live_window_same_time_error">End time must differ from start time</string>
+    <string name="cd_reminder_end_hour_wheel">End time hour wheel</string>
+    <string name="cd_reminder_end_minute_wheel">End time minute wheel</string>
+    <string name="settings_live_update_title">Live Update</string>
+    <string name="settings_live_update_active_status">Until %1$s · %2$dm left</string>
+    <string name="action_start_live_session_60m">Start Live Update (60m)</string>
+    <string name="action_stop_live_session">Stop Live Update</string>
+    <string name="snackbar_live_session_started">Live Update started for 60 minutes</string>
+    <string name="snackbar_live_session_empty_checklist">Add items first to start Live Update</string>
+    <string name="snackbar_live_session_all_completed">All items are already checked</string>
+    <string name="snackbar_live_session_start_failed">Unable to start Live Update right now</string>
+    <string name="snackbar_live_session_stopped">Live Update stopped</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">Loading checklists</string>

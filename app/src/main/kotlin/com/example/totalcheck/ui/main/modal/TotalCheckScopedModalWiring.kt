@@ -90,7 +90,7 @@ internal fun TotalCheckScopedModalWiring(
                 }
             }
         },
-        onSaveReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked, scheduleKind, targetDateEpochDay ->
+        onSaveReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked, scheduleKind, targetDateEpochDay, liveUpdateEnabled, windowEndMinuteOfDay ->
             coordinator.closeModal(restoreFocus = true)
             viewModel.saveReminder(
                 checklistId = checklistId,
@@ -101,6 +101,8 @@ internal fun TotalCheckScopedModalWiring(
                 onlyIfUnchecked = onlyIfUnchecked,
                 scheduleKind = scheduleKind,
                 targetDateEpochDay = targetDateEpochDay,
+                liveUpdateEnabled = liveUpdateEnabled,
+                windowEndMinuteOfDay = windowEndMinuteOfDay,
             ) { saved, wasRolledOverToTomorrow ->
                 feedbackCoordinator.showReminderSaved(
                     saved = saved,

@@ -10,7 +10,9 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.totalcheck.data.liveupdate.AndroidLiveUpdateSyncPort
 import com.example.totalcheck.data.preferences.AppLanguageManager
+import com.example.totalcheck.ui.main.AndroidMainLiveUpdatePort
 import com.example.totalcheck.ui.main.MainViewModel
 import com.example.totalcheck.ui.main.TotalCheckActivityRoot
 import com.example.totalcheck.ui.main.TotalCheckScreen
@@ -19,7 +21,13 @@ import com.example.totalcheck.ui.theme.RadialThemeTransitionContainer
 
 class MainActivity : ComponentActivity() {
 
-    private val mainViewModel: MainViewModel by viewModels { MainViewModel.factory(application) }
+    private val mainViewModel: MainViewModel by viewModels {
+        MainViewModel.factory(
+            application = application,
+            liveUpdateSyncPort = AndroidLiveUpdateSyncPort(application),
+            liveUpdatePort = AndroidMainLiveUpdatePort(application),
+        )
+    }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguageManager.wrapContext(newBase))

@@ -51,6 +51,7 @@ import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.model.TagScope
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import com.example.totalcheck.ui.theme.LocalThemeTransitioning
@@ -96,6 +97,10 @@ fun CapsuleProgressModule(
     onDeleteChecklist: () -> Unit,
     onSettingsPanelOpenChanged: (Boolean) -> Unit = {},
     onSettingsTextInputFocusChanged: (Boolean) -> Unit = {},
+    activeLiveSession: ActiveLiveSessionRecord? = null,
+    onStartManualLiveSession: () -> Unit = {},
+    onStopLiveSession: () -> Unit = {},
+    onLiveUpdatePermissionDenied: () -> Unit = {},
     activeChecklistReminder: ReminderEntity? = null,
     hasAnyActiveItemReminder: Boolean = false,
     onOpenChecklistReminder: () -> Unit = {},
@@ -283,6 +288,17 @@ fun CapsuleProgressModule(
             }
 
             if (holdExpandState.isSettingsContentMounted) {
+                val liveSessionActions = remember(
+                    onStartManualLiveSession,
+                    onStopLiveSession,
+                    onLiveUpdatePermissionDenied
+                ) {
+                    ChecklistLiveSessionActions(
+                        onStartManualLiveSession = onStartManualLiveSession,
+                        onStopLiveSession = onStopLiveSession,
+                        onNotificationPermissionDenied = onLiveUpdatePermissionDenied,
+                    )
+                }
                 InfoCardSettingsPanelContent(
                     checklistId = checklistId,
                     initialCardIndex = holdExpandState.lastSettingsCardIndex.coerceIn(0, 3),
@@ -310,6 +326,8 @@ fun CapsuleProgressModule(
                     onUpdateDisplayConfig = onUpdateDisplayConfig,
                     onResetDisplayConfig = onResetDisplayConfig,
                     onSettingsTextInputFocusChanged = onSettingsTextInputFocusChanged,
+                    activeLiveSession = activeLiveSession,
+                    liveSessionActions = liveSessionActions,
                     headerRevealProvider = { smoothstep(0.22f, 0.72f, holdExpandState.transitionProgressAnim.value) },
                     activeCardRevealProvider = { smoothstep(0.24f, 0.82f, holdExpandState.transitionProgressAnim.value) },
                     neighborCardsRevealProvider = { smoothstep(0.46f, 1.00f, holdExpandState.transitionProgressAnim.value) },

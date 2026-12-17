@@ -30,6 +30,7 @@ import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagDefinition
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.ui.main.ChecklistFilterState
 import com.example.totalcheck.ui.main.FloatValueHolder
@@ -60,6 +61,7 @@ internal fun ChecklistPageContent(
     stableGlobalTagPool: ImmutableList<TagDefinition>,
     stableChecklistTagPool: ImmutableList<TagDefinition>,
     displayConfig: ChecklistDisplayConfig,
+    activeLiveSession: ActiveLiveSessionRecord? = null,
     editingItemId: Long?,
     isActivePageProvider: () -> Boolean,
     isTopInsetFrozenProvider: () -> Boolean,
@@ -343,6 +345,10 @@ internal fun ChecklistPageContent(
                 onDeleteChecklist = infoCardCallbacks.onDeleteChecklist,
                 onSettingsPanelOpenChanged = onSettingsPanelOpenChanged,
                 onSettingsTextInputFocusChanged = onSettingsTextInputFocusChanged,
+                activeLiveSession = activeLiveSession,
+                onStartManualLiveSession = infoCardCallbacks.onStartManualLiveSession,
+                onStopLiveSession = infoCardCallbacks.onStopLiveSession,
+                onLiveUpdatePermissionDenied = infoCardCallbacks.onLiveUpdatePermissionDenied,
                 reminderButtonFocusRequester = reminderButtonFocusRequester,
                 renameButtonFocusRequester = renameButtonFocusRequester,
                 deleteButtonFocusRequester = deleteButtonFocusRequester,

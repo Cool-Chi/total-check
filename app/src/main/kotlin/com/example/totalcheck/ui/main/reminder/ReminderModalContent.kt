@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.totalcheck.R
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
@@ -73,6 +74,8 @@ internal fun ConfigureReminderModalBody(
         onlyIfUnchecked: Boolean,
         scheduleKind: String,
         targetDateEpochDay: Long?,
+        liveUpdateEnabled: Boolean,
+        windowEndMinuteOfDay: Int?,
     ) -> Unit,
     onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit,
     onNotificationPermissionDenied: () -> Unit,
@@ -167,9 +170,38 @@ internal fun ConfigureReminderModalBody(
         remTargetDateEpochDay
     }
 
+    val isChecklistReminder = targetItem == null && !isAutoRestoreMode
+    var liveUpdateEnabled by remember(sessionKey) {
+        mutableStateOf(targetItem == null && existingReminder?.liveUpdateEnabled == true)
+    }
+    val initialWindowEndMinute = remember(sessionKey) {
+        existingReminder?.windowEndMinuteOfDay
+            ?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
+            ?: ((initialRemTime.first * 60 + initialRemTime.second + 60) % LiveSessionWindowMath.MINUTES_PER_DAY)
+    }
+    var windowEndHour by remember(sessionKey) { mutableIntStateOf(initialWindowEndMinute / 60) }
+    var windowEndMinute by remember(sessionKey) { mutableIntStateOf(initialWindowEndMinute % 60) }
+    var hasCustomizedWindowEnd by remember(sessionKey) {
+        mutableStateOf(existingReminder?.windowEndMinuteOfDay != null)
+    }
+    var isEndTimeExpanded by remember(sessionKey) { mutableStateOf(false) }
+
     var isDirectInputMode by remember(sessionKey) { mutableStateOf(false) }
     var smartTimeState by remember(sessionKey) { mutableStateOf(SmartTimeInputState()) }
     var invalidShakeSignal by remember(sessionKey) { mutableIntStateOf(0) }
+    var isEndDirectInputMode by remember(sessionKey) { mutableStateOf(false) }
+    var endSmartTimeState by remember(sessionKey) { mutableStateOf(SmartTimeInputState()) }
+    var endInvalidShakeSignal by remember(sessionKey) { mutableIntStateOf(0) }
+
+    val activeWindowEndMinuteOfDay = LiveSessionWindowMath.minuteOfDay(windowEndHour, windowEndMinute)
+    val isLiveWindowValid = !isChecklistReminder ||
+        !liveUpdateEnabled ||
+        LiveSessionWindowMath.isValidWindow(
+            startHour = remHour,
+            startMinute = remMinute,
+            windowEndMinuteOfDay = activeWindowEndMinuteOfDay,
+        )
+
     var pendingPermissionAction by remember(sessionKey) {
         mutableStateOf<Pair<Boolean, () -> Unit>?>(null)
     }
@@ -228,9 +260,9 @@ internal fun ConfigureReminderModalBody(
         panelProgressProvider = panelProgressProvider,
         translateYPx = translateYPx,
         isReducedMotion = isReducedMotion,
-        hasTextInput = isDirectInputMode,
-        confirmEnabled = true,
-        animateSize = targetItem != null,
+        hasTextInput = isDirectInputMode || isEndDirectInputMode,
+        confirmEnabled = isLiveWindowValid,
+        animateSize = true,
         primaryFocus = primaryFocus,
         cancelFocus = cancelFocus,
         confirmFocus = confirmFocus,
@@ -314,7 +346,7 @@ internal fun ConfigureReminderModalBody(
                         R.string.action_save_reminder
                     }
                 ),
-                confirmEnabled = true,
+                confirmEnabled = isLiveWindowValid,
                 isDestructive = false,
                 onFocusIndexChanged = onFocusIndexChanged,
                 onCancel = { if (isOpen) onRequestClose(true) },
@@ -322,6 +354,8 @@ internal fun ConfigureReminderModalBody(
                     if (isOpen) {
                         var saveHour = selectedHour
                         var saveMinute = selectedMinute
+                        var saveEndHour = windowEndHour
+                        var saveEndMinute = windowEndMinute
                         if (isDirectInputMode) {
                             if (smartTimeState.hasAnyDigit) {
                                 val resolved = resolveSmartTime(smartTimeState)
@@ -347,6 +381,36 @@ internal fun ConfigureReminderModalBody(
                             keyboardController?.hide()
                             focusManager.clearFocus()
                         }
+                        if (isEndDirectInputMode) {
+                            if (endSmartTimeState.hasAnyDigit) {
+                                val resolvedEnd = resolveSmartTime(endSmartTimeState)
+                                if (resolvedEnd != null) {
+                                    saveEndHour = resolvedEnd.first
+                                    saveEndMinute = resolvedEnd.second
+                                    windowEndHour = resolvedEnd.first
+                                    windowEndMinute = resolvedEnd.second
+                                    hasCustomizedWindowEnd = true
+                                } else {
+                                    endInvalidShakeSignal++
+                                    return@ModalActionRow
+                                }
+                            }
+                            endSmartTimeState = SmartTimeInputState()
+                            isEndDirectInputMode = false
+                            onExpectImeChange(false)
+                            onPrimaryInputFocusedChange(false)
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        }
+                        val saveLiveUpdateEnabled = isChecklistReminder && liveUpdateEnabled
+                        val saveWindowEndMinute = if (saveLiveUpdateEnabled) {
+                            LiveSessionWindowMath.minuteOfDay(saveEndHour, saveEndMinute)
+                        } else {
+                            null
+                        }
+                        if (saveLiveUpdateEnabled && !LiveSessionWindowMath.isValidWindow(saveHour, saveMinute, saveWindowEndMinute)) {
+                            return@ModalActionRow
+                        }
                         if (isAutoRestoreMode) {
                             onSaveReminder(
                                 targetChecklist.id,
@@ -356,7 +420,9 @@ internal fun ConfigureReminderModalBody(
                                 arMask,
                                 false,
                                 ReminderEntity.KIND_AUTO_RESTORE,
-                                if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null
+                                if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null,
+                                false,
+                                null,
                             )
                         } else {
                             withNotificationPermission(true) {
@@ -368,7 +434,9 @@ internal fun ConfigureReminderModalBody(
                                     remMask,
                                     onlyIfUnchecked,
                                     ReminderEntity.KIND_REMINDER,
-                                    if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null
+                                    if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null,
+                                    saveLiveUpdateEnabled,
+                                    saveWindowEndMinute,
                                 )
                             }
                         }
@@ -407,6 +475,15 @@ internal fun ConfigureReminderModalBody(
             },
             onOnlyIfUncheckedChange = { onlyIfUnchecked = it },
             onEnterDirectInput = {
+                if (isEndDirectInputMode) {
+                    resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                        windowEndHour = eh
+                        windowEndMinute = em
+                        hasCustomizedWindowEnd = true
+                    }
+                    endSmartTimeState = SmartTimeInputState()
+                    isEndDirectInputMode = false
+                }
                 isDirectInputMode = true
                 onExpectImeChange(true)
                 onPrimaryInputFocusedChange(true)
@@ -469,7 +546,96 @@ internal fun ConfigureReminderModalBody(
                         remTargetDateEpochDay = effectiveEpochDay
                     }
                 }
-            }
+            },
+            showLiveUpdateSection = isChecklistReminder,
+            liveUpdateEnabled = liveUpdateEnabled,
+            windowEndHour = windowEndHour,
+            windowEndMinute = windowEndMinute,
+            isEndTimeExpanded = isEndTimeExpanded,
+            isEndDirectInputMode = isEndDirectInputMode,
+            endSmartTimeState = endSmartTimeState,
+            endInvalidShakeSignal = endInvalidShakeSignal,
+            onToggleLiveUpdate = { enabled ->
+                liveUpdateEnabled = enabled
+                if (enabled) {
+                    if (!hasCustomizedWindowEnd) {
+                        val defaultEnd = (remHour * 60 + remMinute + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
+                        windowEndHour = defaultEnd / 60
+                        windowEndMinute = defaultEnd % 60
+                    }
+                } else {
+                    isEndTimeExpanded = false
+                    if (isEndDirectInputMode) {
+                        endSmartTimeState = SmartTimeInputState()
+                        isEndDirectInputMode = false
+                        onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
+                        onExpectImeChange(false)
+                        onPrimaryInputFocusedChange(false)
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    }
+                }
+            },
+            onToggleEndTimeExpanded = {
+                if (isEndTimeExpanded && isEndDirectInputMode) {
+                    resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                        windowEndHour = eh
+                        windowEndMinute = em
+                        hasCustomizedWindowEnd = true
+                    }
+                    endSmartTimeState = SmartTimeInputState()
+                    isEndDirectInputMode = false
+                    onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
+                    onExpectImeChange(false)
+                    onPrimaryInputFocusedChange(false)
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                }
+                isEndTimeExpanded = !isEndTimeExpanded
+            },
+            onWindowEndHourChange = { h ->
+                windowEndHour = h
+                hasCustomizedWindowEnd = true
+            },
+            onWindowEndMinuteChange = { m ->
+                windowEndMinute = m
+                hasCustomizedWindowEnd = true
+            },
+            onEndSmartTimeStateChange = { endSmartTimeState = it },
+            onEnterEndDirectInput = {
+                if (isDirectInputMode) {
+                    resolveSmartTime(smartTimeState)?.let { (sh, sm) ->
+                        remHour = sh
+                        remMinute = sm
+                    }
+                    smartTimeState = SmartTimeInputState()
+                    isDirectInputMode = false
+                }
+                isEndDirectInputMode = true
+                onExpectImeChange(true)
+                onPrimaryInputFocusedChange(true)
+                runCatching {
+                    primaryFocus.requestFocus()
+                    keyboardController?.show()
+                }
+            },
+            onExitEndDirectInput = { imeAlreadyDismissed ->
+                isEndDirectInputMode = false
+                if (!imeAlreadyDismissed) {
+                    onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
+                    onExpectImeChange(false)
+                    onPrimaryInputFocusedChange(false)
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                }
+            },
+            onEndDirectInputFocusChanged = { focused ->
+                onPrimaryInputFocusedChange(focused)
+                if (focused && isEndDirectInputMode) {
+                    onExpectImeChange(true)
+                    keyboardController?.show()
+                }
+            },
         )
     }
 }

@@ -88,6 +88,22 @@ internal fun ReminderConfigBody(
     selectedTargetDateEpochDay: Long? = null,
     onTargetDateEpochDayChange: (Long?) -> Unit = {},
     onOpenDatePicker: () -> Unit = {},
+    showLiveUpdateSection: Boolean = false,
+    liveUpdateEnabled: Boolean = false,
+    windowEndHour: Int = 0,
+    windowEndMinute: Int = 0,
+    isEndTimeExpanded: Boolean = false,
+    isEndDirectInputMode: Boolean = false,
+    endSmartTimeState: SmartTimeInputState = SmartTimeInputState(),
+    endInvalidShakeSignal: Int = 0,
+    onToggleLiveUpdate: (Boolean) -> Unit = {},
+    onToggleEndTimeExpanded: () -> Unit = {},
+    onWindowEndHourChange: (Int) -> Unit = {},
+    onWindowEndMinuteChange: (Int) -> Unit = {},
+    onEndSmartTimeStateChange: (SmartTimeInputState) -> Unit = {},
+    onEnterEndDirectInput: () -> Unit = {},
+    onExitEndDirectInput: (imeWasFocusLost: Boolean) -> Unit = {},
+    onEndDirectInputFocusChanged: (Boolean) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -397,7 +413,34 @@ internal fun ReminderConfigBody(
                     }
                 }
             },
-            onDeleteExisting = onDeleteExisting
+            onDeleteExisting = onDeleteExisting,
+            liveWindowContent = {
+                if (showLiveUpdateSection) {
+                    ReminderLiveWindowSection(
+                        sessionKey = sessionKey,
+                        startHour = selectedHour,
+                        startMinute = selectedMinute,
+                        liveUpdateEnabled = liveUpdateEnabled,
+                        windowEndHour = windowEndHour,
+                        windowEndMinute = windowEndMinute,
+                        isEndTimeExpanded = isEndTimeExpanded,
+                        isEndDirectInputMode = isEndDirectInputMode,
+                        endSmartTimeState = endSmartTimeState,
+                        endInvalidShakeSignal = endInvalidShakeSignal,
+                        primaryFocus = primaryFocus,
+                        activeCancelSignal = activeCancelSignal,
+                        systemImeHideSignal = systemImeHideSignal,
+                        onToggleLiveUpdate = onToggleLiveUpdate,
+                        onToggleEndTimeExpanded = onToggleEndTimeExpanded,
+                        onWindowEndHourChange = onWindowEndHourChange,
+                        onWindowEndMinuteChange = onWindowEndMinuteChange,
+                        onEndSmartTimeStateChange = onEndSmartTimeStateChange,
+                        onEnterEndDirectInput = onEnterEndDirectInput,
+                        onExitEndDirectInput = onExitEndDirectInput,
+                        onEndDirectInputFocusChanged = onEndDirectInputFocusChanged,
+                    )
+                }
+            },
         )
     }
 }

@@ -5,7 +5,9 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.totalcheck.data.local.AppDatabase
+import com.example.totalcheck.data.liveupdate.AndroidLiveUpdateSyncPort
+import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
+import com.example.totalcheck.data.liveupdate.QuickAddSyncOutcome
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
@@ -15,16 +17,14 @@ import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.parser.ParsedItemDraft
 import com.example.totalcheck.data.preferences.AppLanguage
-import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
-import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.preferences.VoiceInputMode
 import com.example.totalcheck.data.preferences.VoiceInputSettings
-import com.example.totalcheck.data.repository.ChecklistRepository
-import com.example.totalcheck.data.repository.DeletedChecklistDbSnapshot
+import com.example.totalcheck.data.repository.LiveUpdateSyncPort
 import com.example.totalcheck.data.repository.MigratedItemUndoSnapshot
 import com.example.totalcheck.data.repository.ReminderLongPressResult
 import java.util.concurrent.ConcurrentHashMap
@@ -32,7 +32,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -40,20 +39,14 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-data class DeletedChecklistUndoSnapshot(
-    val dbSnapshot: DeletedChecklistDbSnapshot,
-    val tagPool: List<TagDefinition>,
-    val displayConfig: ChecklistDisplayConfig?,
-)
 
 class MainViewModel(
     private val repository: MainRepositoryPort,
     private val preferences: MainPreferencesPort,
     private val widgetPort: MainWidgetPort,
     private val notificationPort: MainNotificationPort,
+    private val liveUpdatePort: MainLiveUpdatePort = NoOpMainLiveUpdatePort,
     initialLanguage: AppLanguage = AppLanguage.SYSTEM,
     defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -66,12 +59,8 @@ class MainViewModel(
         defaultDispatcher = defaultDispatcher,
     )
 
-    private val reminders: StateFlow<List<ReminderEntity>> = repository.observeAllReminders()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
-        )
+    private val reminders: StateFlow<List<ReminderEntity>> =
+        repository.observeAllReminders().stateInSubscribed(viewModelScope, emptyList())
 
     val checklists: StateFlow<List<ChecklistEntity>> = overlayStore.checklists
     val itemsByChecklist: StateFlow<Map<Long, List<CheckItemEntity>>> = overlayStore.itemsByChecklist
@@ -89,54 +78,26 @@ class MainViewModel(
     private val _themeConfig = MutableStateFlow<ThemeConfig?>(null)
     val themeConfig: StateFlow<ThemeConfig?> = _themeConfig.asStateFlow()
 
-    val appLanguage: StateFlow<AppLanguage> = preferences.appLanguage
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = initialLanguage,
-        )
+    val appLanguage: StateFlow<AppLanguage> =
+        preferences.appLanguage.stateInSubscribed(viewModelScope, initialLanguage)
 
-    val hapticSettings: StateFlow<HapticSettings> = preferences.hapticSettings
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = HapticSettings(),
-        )
+    val hapticSettings: StateFlow<HapticSettings> =
+        preferences.hapticSettings.stateInSubscribed(viewModelScope, HapticSettings())
 
-    val soundSettings: StateFlow<SoundSettings> = preferences.soundSettings
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = SoundSettings(),
-        )
+    val soundSettings: StateFlow<SoundSettings> =
+        preferences.soundSettings.stateInSubscribed(viewModelScope, SoundSettings())
 
-    val voiceInputSettings: StateFlow<VoiceInputSettings> = preferences.voiceInputSettings
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = VoiceInputSettings(),
-        )
+    val voiceInputSettings: StateFlow<VoiceInputSettings> =
+        preferences.voiceInputSettings.stateInSubscribed(viewModelScope, VoiceInputSettings())
 
-    val tagPool: StateFlow<List<TagDefinition>> = preferences.tagPool
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = TagCatalog.DEFAULT_SEED_TAGS,
-        )
+    val tagPool: StateFlow<List<TagDefinition>> =
+        preferences.tagPool.stateInSubscribed(viewModelScope, TagCatalog.DEFAULT_SEED_TAGS)
 
-    val checklistTagPools: StateFlow<Map<Long, List<TagDefinition>>> = preferences.checklistTagPools
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyMap(),
-        )
+    val checklistTagPools: StateFlow<Map<Long, List<TagDefinition>>> =
+        preferences.checklistTagPools.stateInSubscribed(viewModelScope, emptyMap())
 
-    val checklistDisplayConfigs: StateFlow<Map<Long, ChecklistDisplayConfig>> = preferences.checklistDisplayConfigs
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyMap(),
-        )
+    val checklistDisplayConfigs: StateFlow<Map<Long, ChecklistDisplayConfig>> =
+        preferences.checklistDisplayConfigs.stateInSubscribed(viewModelScope, emptyMap())
 
     private val pendingDeletedChecklistSnapshots =
         ConcurrentHashMap<Long, DeletedChecklistUndoSnapshot>()
@@ -156,6 +117,14 @@ class MainViewModel(
 
     private val _isStartupLoading = MutableStateFlow(true)
     val isStartupLoading: StateFlow<Boolean> = _isStartupLoading.asStateFlow()
+
+    private val liveUpdateCoordinator = LiveUpdateViewModelCoordinator(
+        scope = viewModelScope,
+        repository = repository,
+        preferences = preferences,
+        liveUpdatePort = liveUpdatePort,
+        itemsByChecklistProvider = { itemsByChecklist.value },
+    )
 
     private val backupTransferCoordinator = BackupTransferCoordinator(
         scope = viewModelScope,
@@ -185,61 +154,30 @@ class MainViewModel(
 
     // ---- Fine-grained domain StateFlow slices ----
 
-    val themeState: StateFlow<MainThemeState> = themeConfig
-        .map { cfg ->
-            MainThemeState(
-                themeConfig = cfg,
-                isDarkMode = cfg?.isDarkMode ?: true,
-                useDynamicColor = cfg?.useDynamicColor ?: false,
-            )
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = MainThemeState(),
-        )
+    val themeState: StateFlow<MainThemeState> = buildThemeStateFlow(viewModelScope, themeConfig)
 
-    val settingsState: StateFlow<MainSettingsState> = combine(
-        combine(appLanguage, hapticSettings, soundSettings, voiceInputSettings) { lang, haptics, sounds, voice ->
-            MainSettingsState(
-                appLanguage = lang,
-                hapticSettings = haptics,
-                soundSettings = sounds,
-                voiceInputSettings = voice,
-            )
-        },
-        combine(tagPool, checklistTagPools, checklistDisplayConfigs) { globalTags, listTags, displayConfigs ->
-            Triple(globalTags, listTags, displayConfigs)
-        },
-    ) { base, pools ->
-        base.copy(
-            tagPool = pools.first,
-            checklistTagPools = pools.second,
-            checklistDisplayConfigs = pools.third,
-        )
-    }.stateIn(
+    val settingsState: StateFlow<MainSettingsState> = buildSettingsStateFlow(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MainSettingsState(
-            appLanguage = initialLanguage,
-            tagPool = TagCatalog.DEFAULT_SEED_TAGS,
-        ),
+        initialLanguage = initialLanguage,
+        appLanguage = appLanguage,
+        hapticSettings = hapticSettings,
+        soundSettings = soundSettings,
+        voiceInputSettings = voiceInputSettings,
+        tagPool = tagPool,
+        checklistTagPools = checklistTagPools,
+        checklistDisplayConfigs = checklistDisplayConfigs,
     )
 
     val reminderState: StateFlow<MainReminderState> = reminders
         .map { MainReminderState(reminders = it) }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = MainReminderState(),
-        )
+        .stateInSubscribed(viewModelScope, MainReminderState())
+
+    val liveUpdateState: StateFlow<MainLiveUpdateState> = liveUpdateCoordinator.liveUpdateState
 
     init {
         val startupBeginMs = uptimeMillisProvider()
         viewModelScope.launch {
-            preferences.themeConfig.collect { config ->
-                _themeConfig.value = config
-            }
+            preferences.themeConfig.collect { config -> _themeConfig.value = config }
         }
         viewModelScope.launch {
             repository.seedInitialDataIfNeeded()
@@ -249,11 +187,8 @@ class MainViewModel(
                 _themeConfig.filterNotNull(),
                 checklists.filter { it.isNotEmpty() },
             ) { _, _ -> Unit }.first()
-            val elapsed = uptimeMillisProvider() - startupBeginMs
-            val remainingHoldMs = (700L - elapsed).coerceAtLeast(0L)
-            if (remainingHoldMs > 0L) {
-                delay(remainingHoldMs)
-            }
+            val remainingHoldMs = (700L - (uptimeMillisProvider() - startupBeginMs)).coerceAtLeast(0L)
+            if (remainingHoldMs > 0L) delay(remainingHoldMs)
             _isStartupLoading.value = false
         }
     }
@@ -304,17 +239,11 @@ class MainViewModel(
         }
     }
 
-    fun clearPendingScroll() {
-        _pendingScrollToChecklistId.value = null
-    }
+    fun clearPendingScroll() { _pendingScrollToChecklistId.value = null }
 
-    fun requestAutoFocusInput() {
-        _pendingAutoFocusInput.value = true
-    }
+    fun requestAutoFocusInput() { _pendingAutoFocusInput.value = true }
 
-    fun consumeAutoFocusInput() {
-        _pendingAutoFocusInput.value = false
-    }
+    fun consumeAutoFocusInput() { _pendingAutoFocusInput.value = false }
 
     fun renameChecklist(id: Long, newName: String) = overlayStore.renameChecklist(id, newName)
 
@@ -367,9 +296,7 @@ class MainViewModel(
 
     fun updateChecklistQuickInputPlaceholder(checklistId: Long, placeholder: String) {
         if (checklistId <= 0L) return
-        viewModelScope.launch {
-            preferences.updateChecklistQuickInputPlaceholder(checklistId, placeholder)
-        }
+        viewModelScope.launch { preferences.updateChecklistQuickInputPlaceholder(checklistId, placeholder) }
     }
 
     fun resetChecklistDisplayConfig(checklistId: Long) {
@@ -383,15 +310,8 @@ class MainViewModel(
     fun reorderChecklists(orderedIds: List<Long>) = overlayStore.reorderChecklists(orderedIds)
 
     fun moveChecklistByStep(checklistId: Long, delta: Int) {
-        val current = checklists.value
-        val fromIdx = current.indexOfFirst { it.id == checklistId }
-        if (fromIdx < 0) return
-        val toIdx = (fromIdx + delta).coerceIn(0, current.lastIndex)
-        if (toIdx == fromIdx) return
-        val mutableIds = current.map { it.id }.toMutableList()
-        val moved = mutableIds.removeAt(fromIdx)
-        mutableIds.add(toIdx, moved)
-        reorderChecklists(mutableIds)
+        val nextIds = computeMovedByStepIds(checklists.value.map { it.id }, checklistId, delta) ?: return
+        reorderChecklists(nextIds)
     }
 
     // ---- Theme, language, haptics, sound, and voice settings ----
@@ -439,45 +359,40 @@ class MainViewModel(
         }
     }
 
-    fun setHapticsMasterEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setHapticsMasterEnabled(enabled) }
-    }
+    fun setHapticsMasterEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setHapticsMasterEnabled(enabled) } }
+    fun setHapticsUiClicksEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setHapticsUiClicksEnabled(enabled) } }
+    fun setHapticsListAndDragEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setHapticsListAndDragEnabled(enabled) } }
+    fun setHapticsHoldAndWheelEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setHapticsHoldAndWheelEnabled(enabled) } }
+    fun setSoundsMasterEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setSoundsMasterEnabled(enabled) } }
+    fun setSoundsUiClicksEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setSoundsUiClicksEnabled(enabled) } }
+    fun setSoundsListAndDragEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setSoundsListAndDragEnabled(enabled) } }
+    fun setSoundsHoldAndWheelEnabled(enabled: Boolean) { viewModelScope.launch { preferences.setSoundsHoldAndWheelEnabled(enabled) } }
+    fun setVoiceInputMode(mode: VoiceInputMode) { viewModelScope.launch { preferences.setVoiceInputMode(mode) } }
+    fun setVoicePreferredService(componentFlattened: String?) { viewModelScope.launch { preferences.setVoicePreferredService(componentFlattened) } }
 
-    fun setHapticsUiClicksEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setHapticsUiClicksEnabled(enabled) }
-    }
+    // ---- Live Update & Quick-Add Notification delegation ----
 
-    fun setHapticsListAndDragEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setHapticsListAndDragEnabled(enabled) }
-    }
+    fun startManualLiveSession(
+        checklistId: Long,
+        durationMinutes: Long = LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES,
+        onResult: (ManualLiveSessionStartOutcome) -> Unit = {},
+    ) = liveUpdateCoordinator.startManualLiveSession(checklistId, durationMinutes, onResult)
 
-    fun setHapticsHoldAndWheelEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setHapticsHoldAndWheelEnabled(enabled) }
-    }
+    fun stopLiveSession(
+        checklistId: Long,
+        onStopped: (Boolean) -> Unit = {},
+    ) = liveUpdateCoordinator.stopLiveSession(checklistId, onStopped)
 
-    fun setSoundsMasterEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setSoundsMasterEnabled(enabled) }
-    }
+    fun updateQuickAddNotification(
+        enabled: Boolean,
+        checklistId: Long,
+        onSynced: (QuickAddSyncOutcome?) -> Unit = {},
+    ) = liveUpdateCoordinator.updateQuickAddNotification(enabled, checklistId, onSynced)
 
-    fun setSoundsUiClicksEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setSoundsUiClicksEnabled(enabled) }
-    }
-
-    fun setSoundsListAndDragEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setSoundsListAndDragEnabled(enabled) }
-    }
-
-    fun setSoundsHoldAndWheelEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setSoundsHoldAndWheelEnabled(enabled) }
-    }
-
-    fun setVoiceInputMode(mode: VoiceInputMode) {
-        viewModelScope.launch { preferences.setVoiceInputMode(mode) }
-    }
-
-    fun setVoicePreferredService(componentFlattened: String?) {
-        viewModelScope.launch { preferences.setVoicePreferredService(componentFlattened) }
-    }
+    fun setLiveUpdateChannelMode(
+        mode: LiveUpdateChannelMode,
+        onUpdated: () -> Unit = {},
+    ) = liveUpdateCoordinator.setLiveUpdateChannelMode(mode, onUpdated)
 
     // ---- Tag & filter delegation ----
 
@@ -573,48 +488,24 @@ class MainViewModel(
         isFiltered = showUncheckedOnly || filterState.value.isActive,
     )
 
-    fun moveItemByStep(
-        checklistId: Long,
-        itemId: Long,
-        delta: Int,
-        showUncheckedOnly: Boolean,
-    ) {
-        val visibleItems = resolveVisibleItems(checklistId, showUncheckedOnly)
-        val fromIdx = visibleItems.indexOfFirst { it.id == itemId }
-        if (fromIdx < 0) return
-        val toIdx = (fromIdx + delta).coerceIn(0, visibleItems.lastIndex)
-        if (toIdx == fromIdx) return
-        val mutableIds = visibleItems.map { it.id }.toMutableList()
-        val moved = mutableIds.removeAt(fromIdx)
-        mutableIds.add(toIdx, moved)
-        reorderChecklistItems(checklistId, mutableIds, showUncheckedOnly)
+    fun moveItemByStep(checklistId: Long, itemId: Long, delta: Int, showUncheckedOnly: Boolean) {
+        val visibleIds = resolveVisibleItemsForReorder(
+            currentFullItems = itemsByChecklist.value[checklistId].orEmpty(),
+            activeFilter = filterState.value,
+            showUncheckedOnly = showUncheckedOnly,
+        ).map { it.id }
+        val nextIds = computeMovedByStepIds(visibleIds, itemId, delta) ?: return
+        reorderChecklistItems(checklistId, nextIds, showUncheckedOnly)
     }
 
-    fun moveItemToBottom(
-        checklistId: Long,
-        itemId: Long,
-        showUncheckedOnly: Boolean,
-    ) {
-        val visibleItems = resolveVisibleItems(checklistId, showUncheckedOnly)
-        val fromIdx = visibleItems.indexOfFirst { it.id == itemId }
-        if (fromIdx < 0 || fromIdx == visibleItems.lastIndex) return
-        val mutableIds = visibleItems.map { it.id }.toMutableList()
-        val moved = mutableIds.removeAt(fromIdx)
-        mutableIds.add(moved)
-        reorderChecklistItems(checklistId, mutableIds, showUncheckedOnly)
-    }
-
-    private fun resolveVisibleItems(
-        checklistId: Long,
-        showUncheckedOnly: Boolean,
-    ): List<CheckItemEntity> {
-        val currentFullItems = itemsByChecklist.value[checklistId].orEmpty()
-        val activeFilter = filterState.value
-        return when {
-            activeFilter.isActive -> currentFullItems.filter { activeFilter.matches(it) }
-            showUncheckedOnly -> currentFullItems.filter { !it.isChecked }
-            else -> currentFullItems
-        }
+    fun moveItemToBottom(checklistId: Long, itemId: Long, showUncheckedOnly: Boolean) {
+        val visibleIds = resolveVisibleItemsForReorder(
+            currentFullItems = itemsByChecklist.value[checklistId].orEmpty(),
+            activeFilter = filterState.value,
+            showUncheckedOnly = showUncheckedOnly,
+        ).map { it.id }
+        val nextIds = computeMovedToBottomIds(visibleIds, itemId) ?: return
+        reorderChecklistItems(checklistId, nextIds, showUncheckedOnly)
     }
 
     // ---- Reminders ----
@@ -628,6 +519,8 @@ class MainViewModel(
         onlyIfUnchecked: Boolean,
         scheduleKind: String = ReminderEntity.KIND_REMINDER,
         targetDateEpochDay: Long? = null,
+        liveUpdateEnabled: Boolean = false,
+        windowEndMinuteOfDay: Int? = null,
         onSaved: (ReminderEntity, Boolean) -> Unit = { _, _ -> },
     ) {
         viewModelScope.launch {
@@ -640,6 +533,8 @@ class MainViewModel(
                 onlyIfUnchecked = onlyIfUnchecked,
                 scheduleKind = scheduleKind,
                 targetDateEpochDay = targetDateEpochDay,
+                liveUpdateEnabled = liveUpdateEnabled,
+                windowEndMinuteOfDay = windowEndMinuteOfDay,
             )
             onSaved(result.reminder, result.wasRolledOverToTomorrow)
         }
@@ -688,8 +583,7 @@ class MainViewModel(
                 onlyIfUnchecked = onlyIfUnchecked,
                 isEnabled = true,
             )
-            val posted = notificationPort.sendTestReminderNotification(previewEntity)
-            onSent(posted)
+            onSent(notificationPort.sendTestReminderNotification(previewEntity))
         }
     }
 
@@ -706,12 +600,7 @@ class MainViewModel(
         rawText: String,
         fallbackChecklistName: String,
         onCompleted: (ClipboardImportOutcome) -> Unit,
-    ) = backupTransferCoordinator.importFromClipboardText(
-        targetChecklistId = targetChecklistId,
-        rawText = rawText,
-        fallbackChecklistName = fallbackChecklistName,
-        onCompleted = onCompleted,
-    )
+    ) = backupTransferCoordinator.importFromClipboardText(targetChecklistId, rawText, fallbackChecklistName, onCompleted)
 
     fun undoBulkImportedItems(itemIds: List<Long>) =
         backupTransferCoordinator.undoBulkImportedItems(itemIds)
@@ -726,36 +615,22 @@ class MainViewModel(
         fallbackChecklistName: String,
         onCompleted: (Result<AppBackupImportOutcome>) -> Unit,
     ) = backupTransferCoordinator.applyAppBackup(
-        payload = payload,
-        overwriteExisting = overwriteExisting,
-        applyPreferences = applyPreferences,
-        fallbackChecklistName = fallbackChecklistName,
-        onCompleted = onCompleted,
+        payload,
+        overwriteExisting,
+        applyPreferences,
+        fallbackChecklistName,
+        onCompleted,
     )
 
     companion object {
-        fun factory(application: Application): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val appContext = application.applicationContext
-                    val database = AppDatabase.getInstance(appContext)
-                    val checklistRepository = ChecklistRepository(
-                        context = appContext,
-                        dao = database.checklistDao(),
-                        reminderDao = database.reminderDao(),
-                        itemStatusLogDao = database.itemStatusLogDao(),
-                        database = database,
-                    )
-                    val preferencesRepository = UserPreferencesRepository(appContext)
-                    return MainViewModel(
-                        repository = AndroidMainRepositoryPort(checklistRepository),
-                        preferences = AndroidMainPreferencesPort(preferencesRepository),
-                        widgetPort = AndroidMainWidgetPort(appContext),
-                        notificationPort = AndroidMainNotificationPort(appContext),
-                        initialLanguage = AppLanguageManager.readCachedLanguage(appContext),
-                    ) as T
-                }
-            }
+        fun factory(
+            application: Application,
+            liveUpdateSyncPort: LiveUpdateSyncPort = AndroidLiveUpdateSyncPort(application.applicationContext),
+            liveUpdatePort: MainLiveUpdatePort = AndroidMainLiveUpdatePort(application.applicationContext),
+        ): ViewModelProvider.Factory = createMainViewModelFactory(
+            application = application,
+            liveUpdateSyncPort = liveUpdateSyncPort,
+            liveUpdatePort = liveUpdatePort,
+        )
     }
 }

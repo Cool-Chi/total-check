@@ -92,6 +92,9 @@ internal class ChecklistPageInfoCardCallbacks(
     val onRenameChecklist: () -> Unit,
     val onLongClickRenameChecklist: () -> Unit,
     val onDeleteChecklist: () -> Unit,
+    val onStartManualLiveSession: () -> Unit,
+    val onStopLiveSession: () -> Unit,
+    val onLiveUpdatePermissionDenied: () -> Unit,
 )
 
 /**
@@ -333,6 +336,27 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             )
         }
     }
+    val onStartManualLiveSession = remember(checklistId, viewModel, feedbackCoordinator) {
+        {
+            viewModel.startManualLiveSession(checklistId) { outcome ->
+                feedbackCoordinator.showManualLiveSessionOutcome(outcome)
+            }
+        }
+    }
+    val onStopLiveSession = remember(checklistId, viewModel, feedbackCoordinator) {
+        {
+            viewModel.stopLiveSession(checklistId) { stopped ->
+                if (stopped) {
+                    feedbackCoordinator.showMessage(R.string.snackbar_live_session_stopped)
+                }
+            }
+        }
+    }
+    val onLiveUpdatePermissionDenied = remember(feedbackCoordinator) {
+        {
+            feedbackCoordinator.showMessage(R.string.snackbar_notif_permission_denied)
+        }
+    }
 
     return remember(
         onUpdateDisplayConfig,
@@ -353,7 +377,10 @@ internal fun rememberChecklistPageInfoCardCallbacks(
         onQuickChecklistReminder15m,
         onRenameChecklist,
         onLongClickRenameChecklist,
-        onDeleteChecklist
+        onDeleteChecklist,
+        onStartManualLiveSession,
+        onStopLiveSession,
+        onLiveUpdatePermissionDenied,
     ) {
         ChecklistPageInfoCardCallbacks(
             onUpdateDisplayConfig = onUpdateDisplayConfig,
@@ -374,7 +401,10 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             onQuickChecklistReminder15m = onQuickChecklistReminder15m,
             onRenameChecklist = onRenameChecklist,
             onLongClickRenameChecklist = onLongClickRenameChecklist,
-            onDeleteChecklist = onDeleteChecklist
+            onDeleteChecklist = onDeleteChecklist,
+            onStartManualLiveSession = onStartManualLiveSession,
+            onStopLiveSession = onStopLiveSession,
+            onLiveUpdatePermissionDenied = onLiveUpdatePermissionDenied,
         )
     }
 }

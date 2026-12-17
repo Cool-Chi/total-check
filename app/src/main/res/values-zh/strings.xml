@@ -506,6 +506,22 @@
     <string name="quick_add_notif_subtitle_empty">%1$s · 尚無項目</string>
     <string name="quick_add_notif_action_reply">快速新增</string>
     <string name="quick_add_notif_input_hint">輸入項目，空白或逗號可一次多筆</string>
+    <string name="reminder_live_update_title">啟用即時動態</string>
+    <string name="reminder_live_update_subtitle">於時段視窗內在狀態列顯示即時進度</string>
+    <string name="reminder_live_window_end_time_label">結束時間</string>
+    <string name="reminder_live_window_next_day_badge">隔日 %1$s</string>
+    <string name="reminder_live_window_same_time_error">結束時間不可與開始時間相同</string>
+    <string name="cd_reminder_end_hour_wheel">結束時間小時滾輪</string>
+    <string name="cd_reminder_end_minute_wheel">結束時間分鐘滾輪</string>
+    <string name="settings_live_update_title">即時動態</string>
+    <string name="settings_live_update_active_status">進行至 %1$s · 剩餘 %2$d 分</string>
+    <string name="action_start_live_session_60m">啟動即時動態（60 分鐘）</string>
+    <string name="action_stop_live_session">結束即時動態</string>
+    <string name="snackbar_live_session_started">已啟動即時動態（60 分鐘）</string>
+    <string name="snackbar_live_session_empty_checklist">清單尚無項目，無法啟動即時動態</string>
+    <string name="snackbar_live_session_all_completed">清單已全數清點完成，無需啟動即時動態</string>
+    <string name="snackbar_live_session_start_failed">目前無法啟動即時動態</string>
+    <string name="snackbar_live_session_stopped">已結束即時動態</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">正在載入清單資料</string>
