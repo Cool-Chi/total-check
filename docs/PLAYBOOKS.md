@@ -98,6 +98,8 @@
 
 ## SOP 5：里程碑收尾、打標與 Release APK 分發 SOP
 
+> **自動化優先**：完成版號同步與 `CHANGELOG.md` 編修後，優先呼叫本機 `scripts/release.ps1`（預設 DryRun 預覽，確認無誤後加 `-Execute` 執行；推送前會互動要求輸入 `YES`，支援 `-SkipPush` / `-SkipDrive` 分段），以下為腳本封裝之標準檢查項：
+
 - [ ] **四處版號與基準文檔同步**：
   - 更新 `app/build.gradle.kts` 之 `versionCode`（嚴格遞增）與 `versionName`（語意化版號 `X.Y.Z`）。
   - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、最新 `.kt` 檔案索引異動與 Next Actions）、`AGENTS.md` 以及全部 6 份 `docs/*.md`（`ARCHITECTURE.md`、`COMPONENTS.md`、`DATA_CONTRACTS.md`、`DECISIONS.md`、`DESIGN_SYSTEM.md`、`PLAYBOOKS.md`）頂部 `基準版本` 標頭（由 Guard 8 自動核對一致性）。
