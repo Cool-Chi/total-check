@@ -1,0 +1,15 @@
+# TotalCheck sensitive-word scan whitelist (one regex per line, case-insensitive)
+# Only known harmless identifiers and project doc/script references belong here.
+keystore\.properties(\.example)?
+debug\.keystore
+GitHub Secrets
+keystoreProperties
+storePassword\s*=\s*"android"
+keyPassword\s*=\s*"android"
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+test-sensitive-words\.ps1
+sensitive-scan-whitelist\.txt
+\(?:password\|secret\|api_key\|private_key\|keystore\|bearer\)
+SensitivePattern|sensitiveHits|SecretScan
+Secret\b.*scan
