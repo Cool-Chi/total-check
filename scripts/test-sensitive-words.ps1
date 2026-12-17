@@ -70,7 +70,7 @@ try {
         if (-not (Test-Path -Path $fullPath -PathType Leaf)) { continue }
         # Never scan gitignored local signing or credential files even if passed by mistake
         $norm = $relPath.Replace('\', '/')
-        if ($norm -eq "keystore.properties" -or $norm -match '\.(jks|keystore|p12|pepk)$') { continue }
+        if ($norm -eq "keystore.properties" -or $norm -eq "scripts/sensitive-scan-whitelist.txt" -or $norm -match '\.(jks|keystore|p12|pepk)$') { continue }
 
         $lines = Get-Content -Path $fullPath -Encoding UTF8
         for ($i = 0; $i -lt $lines.Count; $i++) {

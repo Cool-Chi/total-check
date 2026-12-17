@@ -4,6 +4,8 @@ keystore\.properties(\.example)?
 debug\.keystore
 GitHub Secrets
 keystoreProperties
+rootDebugKeystore
+\$keystoreProps
 storePassword\s*=\s*"android"
 keyPassword\s*=\s*"android"
 storePassword=YOUR_STORE_PASSWORD

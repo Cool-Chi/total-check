@@ -53,6 +53,10 @@ android {
       signingConfigs.findByName("debugConfig")?.let { signingConfig = it }
     }
     release {
+      val rcBuild = providers.gradleProperty("rcBuild").orNull?.trim()
+      if (!rcBuild.isNullOrEmpty()) {
+        versionNameSuffix = "-$rcBuild"
+      }
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
