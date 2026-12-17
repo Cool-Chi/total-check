@@ -1,6 +1,6 @@
 # TotalCheck — 架構與防回歸決策紀錄（`docs/DECISIONS.md`）
 
-> **基準版本**：`v1.1.0`（`versionCode = 10100`）｜所有架構變更或重構前必須先核對本表，**嚴禁推翻下列已定案決策或改回禁止事項**。
+> 所有架構變更或重構前必須先核對本表，**嚴禁推翻下列已定案決策或改回禁止事項**。
 
 | 編號 | 決策內容 | 為何如此設計（Why） | 嚴禁改回事項 | 對應程式碼位置 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -18,4 +18,4 @@
 | **`ADR-12`** | **`setAlarmClock` + 10 秒 `PARTIAL_WAKE_LOCK` + 12 小時過期補發** | 離線 App 在深度 Doze 或 OEM 省電策略下易遺漏一般精準鬧鐘，且 `BroadcastReceiver` 非同步協程若無喚醒鎖會在休眠中斷；12 小時補發窗口可在關機重開後挽救重要清點提醒。 | 嚴禁將 `KIND_REMINDER` 退回一般不準時排程；嚴禁移除雙 Receiver 的 `goAsync()` 與 `finally` 釋放之 `PARTIAL_WAKE_LOCK`。 | `data/reminder/ReminderScheduler.kt`、`data/reminder/ReminderBroadcastReceiver.kt`、`data/reminder/ReminderBootReceiver.kt`、`data/reminder/BroadcastWakeLock.kt` |
 | **`ADR-13`** | **`SnoozeOverlayActivity`（`UI-50`）隔離透明任務棧與安全取消閉環** | 從通知列調整延後時間若拉起 `MainActivity` 會打斷使用者當前 App；使用 `PendingIntent.getActivity` 遵守 Android 12+ Notification Trampoline 禁令，搭配隔離任務棧與「排程成功才清通知」守住零遺漏底線。 | 嚴禁改用 Broadcast 轉發啟動 Activity（違反 Trampoline 禁令）；嚴禁讓延後浮層拉起主畫面或留存多工紀錄；嚴禁在使用者取消滑動或點擊遮罩時誤刪原通知。 | `ui/main/SnoozeOverlayActivity.kt`、`ui/main/reminder/SnoozeOverlayContent.kt`、`ui/main/reminder/SnoozeSliderTrack.kt`、`data/reminder/SnoozeOverlayContract.kt`、`data/reminder/NotificationHelper.kt`、`AndroidManifest.xml` |
 | **`ADR-14`** | **統一單一標準觸覺波形組並與 16 語意操作音效完全解耦** | 實測多檔震動強度在線性馬達與系統手勢通道上差異微弱且徒增維護複雜度，改採單一最佳主動煞車波形組（`48–65ms` 煞停間隔、`60ms` 搶佔）並與純離線 `SoundPool` 音效解耦開關（完全跟隨系統音量、靜音模式自動靜音）。 | 嚴禁恢復 `HapticIntensity` / `haptics_intensity` 三檔強度；嚴禁將音效開關綁死於觸覺開關或加入 App 內音量滑桿；嚴禁破壞舊版備份忽略 `haptics.intensity` 之向下相容性。 | `ui/main/tactile/TactileHaptics.kt`、`ui/main/tactile/HapticWaveformCatalog.kt`、`ui/main/tactile/TactileSounds.kt`、`ui/main/tactile/SoundEffectCatalog.kt` |
-| **`ADR-15`** | **三語系 423 鍵 100% 同步與台灣繁體中文慣用語標準** | 支援 App 內即時切換語系且冷啟動與小工具同步呈現，任何缺鍵（現行各 **423 鍵**：`420 <string> + 3 <string-array>`）或硬編碼都會造成特定語系退回錯字；統一台灣繁體中文慣用語維持產品口吻一致。 | 嚴禁於 UI 硬編碼可見字串；嚴禁引入簡體字或中國大陸用語；嚴禁只改單一語系 `strings.xml` 而造成三語系鍵集合差集。 | `app/src/main/res/values*/strings.xml`、`data/preferences/AppLanguage.kt` |
+| **`ADR-15`** | **三語系 100% 同步與台灣繁體中文慣用語標準** | 支援 App 內即時切換語系且冷啟動與小工具同步呈現，任何缺鍵（現行鍵數基準見 `PROJECT_STATE.md`）或硬編碼都會造成特定語系退回錯字；統一台灣繁體中文慣用語維持產品口吻一致。 | 嚴禁於 UI 硬編碼可見字串；嚴禁引入簡體字或中國大陸用語；嚴禁只改單一語系 `strings.xml` 而造成三語系鍵集合差集。 | `app/src/main/res/values*/strings.xml`、`data/preferences/AppLanguage.kt` |

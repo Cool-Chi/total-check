@@ -1,6 +1,6 @@
 # TotalCheck — 實戰標準作業劇本（`docs/PLAYBOOKS.md`）
 
-> **基準版本**：`v1.1.0`（`versionCode = 10100`）｜所有高頻開發、遷移、協作與發版流程統一依本文件清單逐項核對執行。
+> 所有高頻開發、遷移、協作與發版流程統一依本文件清單逐項核對執行。
 
 ---
 
@@ -65,7 +65,7 @@
 
 ## SOP 4：AI Studio 雙遠端中繼協作 SOP
 
-> 程式碼實作任務預設透過全域 `aistudio-plan-relay` Skill（`C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\SKILL.md`）搭配根目錄 `.aistudio-relay.json` 派發至 AI Studio，`aistudio` 遠端僅供唯讀拉取，**嚴禁 `git push` 至 `aistudio` 或直接 `git merge`**。
+> 程式碼實作任務預設透過全域 `aistudio-plan-relay` Skill（`C:\Users\weiqi\.gemini\config\skills\aistudio-plan-relay\SKILL.md`）搭配根目錄 `.aistudio-relay.json` 派發至 AI Studio。**雙遠端嚴格邊界**：主遠端 `origin`（`https://github.com/Cool-Chi/total-check.git`）僅常駐 `main` 與 `v*` Tags；同步遠端 `aistudio`（`https://github.com/cool-chi/total-check-aistudio.git`）**僅作唯讀 `git fetch` 來源，嚴禁執行 `git push` 或 `git merge aistudio/main`**。
 
 - [ ] **前置準備 — 檢查配置與建立系統暫存目錄**：
   - 確認根目錄 `.aistudio-relay.json`（已納入 `.gitignore` 之本機未追蹤設定檔）已填妥 TotalCheck 專屬 `appUrl`、`syncWhitelist`（`app/src/`、`docs/`）與 `excludePaths`（本機專屬檔雙重鎖，對齊 `AGENTS.md` §5.3）。
@@ -100,22 +100,26 @@
 
 > **自動化優先**：完成版號同步與 `CHANGELOG.md` 編修後，優先呼叫本機 `scripts/release.ps1`（預設 DryRun 預覽，確認無誤後加 `-Execute` 執行；推送前會互動要求輸入 `YES`，支援 `-SkipPush` / `-SkipDrive` 分段），以下為腳本封裝之標準檢查項：
 
-- [ ] **四處版號與基準文檔同步**：
+- [ ] **四處版號同步（Guard 8 自動核對）**：
   - 更新 `app/build.gradle.kts` 之 `versionCode`（嚴格遞增）與 `versionName`（語意化版號 `X.Y.Z`）。
-  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、最新 `.kt` 檔案索引異動與 Next Actions）、`AGENTS.md` 以及全部 6 份 `docs/*.md`（`ARCHITECTURE.md`、`COMPONENTS.md`、`DATA_CONTRACTS.md`、`DECISIONS.md`、`DESIGN_SYSTEM.md`、`PLAYBOOKS.md`）頂部 `基準版本` 標頭（由 Guard 8 自動核對一致性）。
+  - 更新 `PROJECT_STATE.md`（頂部版本與日期、里程碑總覽、最新 `.kt` 檔案索引異動與 Next Actions）。
   - 更新根目錄 `CHANGELOG.md`，將 `[Unreleased]` 條目定版為繁體中文條列。**格式強制要求：區段標題一律採帶 `v` 前綴之 `## [vX.Y.Z] - YYYY-MM-DD`（對齊全域 `git-workflow-and-versioning` Skill、Guard 8 與 `.github/workflows/release.yml` 擷取正則，嚴禁省略 `v`）**。
+  - 建立對應之 Git Annotated Tag `vX.Y.Z`。
 - [ ] **執行收尾總驗證（發版前強制重跑單元測試，避免快取掩蓋）**：
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew cleanTestDebugUnitTest testDebugUnitTest
   ```
-- [ ] **分支合併與打標（依 `git-workflow-and-versioning` Skill）**：
-  - 檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，提交時顯式指定路徑（禁止 `git add .`）。
-  - 若為 Minor/Major（`feat/vX.Y-<topic>`）或大規模修補重構（`fix/<topic>`、`refactor/<topic>`，`>= 3` commits），以 `git merge --no-ff` 合併回 `main`；小修（1–2 commits）採原子 Conventional Commit 直提 `main`。
+- [ ] **分級分支合併、提交紀律與打標（依 `git-workflow-and-versioning` Skill）**：
+  - **顯式路徑原子提交與敏感字掃描**：檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，一律顯式指定路徑 `git add`（禁止 `git add .`），提交前執行敏感關鍵字掃描（`password|secret|api_key|private_key|keystore|bearer`），嚴禁於派工單寫死 commit 訊息。
+  - **分級分支治理預設**：
+    - **Minor / Major（`vX.Y.0`）**：自最新 `main` 切出 `feat/vX.Y-<topic>`（或以版本層級為準之 `refactor/vX.Y-*`），驗收後一律以 `git merge --no-ff` 合併回 `main` 並打 `vX.Y.0` Tag；**封版後凍結並永久保留於本地**，嚴禁刪除或追加提交。
+    - **大規模 Patch / 重構（`>= 3` 筆提交或觸及核心架構）**：自 `main` 切出 `fix/vX.Y-<topic>` 或 `refactor/vX.Y-<topic>`，驗收後以 `--no-ff` 合併回 `main` 並打 Tag；**合併確認無誤後立即刪除該本地分支**。
+    - **一般小 Patch（1–2 筆原子提交）與文檔 / CI 更新**：直接在 `main` 線性提交，不另建分支。
   - 建立 Annotated Tag：`git tag -a vX.Y.Z -m "Release vX.Y.Z: <concise English summary>"`。
-  - **預設不主動 `git push`**；待使用者明確指示後，依「先推分支、再單獨推 Tag」兩段式推送至 `origin`（嚴禁推送至 `aistudio`）。
-- [ ] **編譯簽章 Release APK（僅本地適用）**：
-  - 確認根目錄未追蹤之 `keystore.properties` 已依 `keystore.properties.example` 設定（嚴禁提交金鑰或明文密碼）。
+  - **推送紀律**：開發期原子提交後**預設不主動 `git push`**；待使用者明確指示發版或推送後，依「先推 `main`、再單獨推 `vX.Y.Z` Tag」兩段式推送至 `origin`（嚴禁推送至 `aistudio`）。
+- [ ] **編譯簽章 Release APK（僅本地 Antigravity 適用）**：
+  - Release 簽名僅由根目錄未追蹤之 `keystore.properties`（依 `keystore.properties.example` 設定）讀取；**嚴禁修改 `debug.keystore` 或提交任何金鑰與明文密碼**。
   - 執行 `.\gradlew :app:assembleRelease` 產出啟用 R8 與資源壓縮之 `app/build/outputs/apk/release/app-release.apk`。
 - [ ] **GitHub Release（自動）與 Google Drive APK 分發（本地）**：
   - **GitHub Release（`v1.0.0` 起由 GitHub Actions 自動執行）**：無須於本機安裝 `gh` CLI；當兩段式推送將 `vX.Y.0` Tag 推至 `origin` 後，`.github/workflows/release.yml` 會自動執行 `verify-guards.ps1`、`testDebugUnitTest`、從 `CHANGELOG.md` 擷取該版本繁中說明、以 GitHub Secrets 還原簽章建置並發佈附帶 `TotalCheck-vX.Y.0.apk` 之 GitHub Release。

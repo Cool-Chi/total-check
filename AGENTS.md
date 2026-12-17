@@ -1,6 +1,6 @@
 # TotalCheck 專案治理憲法 (`AGENTS.md`)
 
-> **基準版本**: `v1.1.0` (`versionCode = 10100`, `main` 正式版) | **平台與技術棧**: Native Android (Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore) | **不可變識別符**: `com.example.totalcheck` (嚴禁變更)
+> **平台與技術棧**: Native Android (Kotlin + Jetpack Compose M3 + 原生 `RemoteViews` + Room `v5` + DataStore) | **不可變識別符**: `com.example.totalcheck` (嚴禁變更) | **現行版號與統計基準**: 見 `PROJECT_STATE.md`
 
 > **規則不重述原則 (Prompt Deduplication Rule)**
 > 凡本文件已明確記載之通用規範 (含按需讀檔, 雙端寫入邊界, AI Studio 自動審核與提問分流, 零新增套件, 文案與語系通則, 雙遠端隔離, 分級分支治理與全域 Skill 銜接), 後續每輪任務提示詞不再重複詳述; Agent 執行任何任務時仍須自動全數遵守, 僅於使用者明確指定例外覆寫時才可調整.
@@ -59,8 +59,8 @@
 | **純離線權限** | `AndroidManifest.xml` 僅允許 7 項離線權限 (`POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `VIBRATE`, `RECORD_AUDIO`) 與 4 項語音 `<queries>`, **0 `INTERNET`** (詳見 `docs/DATA_CONTRACTS.md` §4). |
 | **Room 無損升級** | `totalcheck.db` (現行 `v5`) 任何 Schema 異動必須撰寫明確 `Migration` 並補單元測試, **嚴禁 `fallbackToDestructiveMigration()`** (詳見 `docs/DATA_CONTRACTS.md` §1). |
 | **三軌色彩與白名單** | `ui/main/**` 嚴禁硬編碼 `Color(0x<AARRGGBB>)`, 一律透過 `MaterialTheme.colorScheme` 語意 Token (Guard 3 遞迴掃描 `-Recurse`, 僅 `ui/main/colorpicker/ThemeColorPickerModal.kt` 光譜常數與亮色勾號對比色為唯一白名單; 詳見 `docs/DESIGN_SYSTEM.md` §1/§3). |
-| **三語系 100% 同步** | 所有可見字串須同步寫入 `values`, `values-zh`, `values-b+zh+Hant` (現行各 **423 鍵**: `420 <string> + 3 <string-array>`, 0 差集); 遇含 `+` 號路徑寫入失敗時, 先改 `values-zh/strings.xml` 再以 PowerShell `Copy-Item` 覆蓋 `values-b+zh+Hant/strings.xml`. |
-| **正式 UI 命名唯一標準** | 規劃, 溝通與註解提及任何介面元素, 一律使用 `docs/COMPONENTS.md` 定義之 **54 項現役正式名稱** (`UI-01` ~ `UI-50`, 已退役 `UI-47` 除外). |
+| **三語系 100% 同步** | 所有可見字串須同步寫入 `values`, `values-zh`, `values-b+zh+Hant` (0 差集, 現行鍵數基準見 `PROJECT_STATE.md`); 遇含 `+` 號路徑寫入失敗時, 先改 `values-zh/strings.xml` 再以 PowerShell `Copy-Item` 覆蓋 `values-b+zh+Hant/strings.xml`. |
+| **正式 UI 命名唯一標準** | 規劃, 溝通與註解提及任何介面元素, 一律使用 `docs/COMPONENTS.md` 定義之現役正式名稱 (`UI-01` ~ `UI-50`, 已退役 `UI-47` 除外; 總數見 `PROJECT_STATE.md`). |
 | **靜態守門機檢** | 提交前必須通過 `scripts/verify-guards.ps1` 全部 8 項靜態守門 (0 違規, Guard 6 0 豁免 0 債務, 0 循環依賴; 規則定義於 `docs/DESIGN_SYSTEM.md` §3.2). |
 
 ---
@@ -74,14 +74,11 @@
   powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew testDebugUnitTest
   ```
-  *(實測基準: 8 項守門全綠 + `96 tests, 0 failures`, 共 179 支 `.kt`; 若修改 `androidTest/` 或核心 `testTag`, 須加跑 `.\gradlew assembleDebugAndroidTest`.)*
+  *(實測基準見 `PROJECT_STATE.md`; 若修改 `androidTest/` 或核心 `testTag`, 須加跑 `.\gradlew assembleDebugAndroidTest`.)*
 - **實機部署與驗證邊界 (強制)**:
-  - 有連線實機時, 本地改碼後僅執行 `.\gradlew :app:installDebug` 與 `adb shell am start -n com.example.totalcheck/.MainActivity`, 隨即交由使用者於實機手動體驗; 未連線實機時略過 `installDebug` 與 `adb`, 改走下方 Release APK 雲端分發.
+  - 有連線實機時, 本地改碼後僅執行 `.\gradlew :app:installDebug` 與 `adb shell am start -n com.example.totalcheck/.MainActivity`, 隨即交由使用者於實機手動體驗; 未連線實機時略過 `installDebug` 與 `adb`, 改走 Release APK 雲端分發.
   - **嚴禁 Agent 自行執行** `android screen`, `android layout` 或任何 UI 自動化點擊腳本.
-- **Release 簽名與雲端分發矩陣 (僅本地 Antigravity 適用)**:
-  - Release 簽名僅由未追蹤之 `keystore.properties` 讀取; 嚴禁修改 `debug.keystore` 或提交任何金鑰與明文密碼.
-  - 執行 `.\gradlew :app:assembleRelease` 產出 `app-release.apk`, 更名為 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk` 上傳至 **`Google Drive 根目錄/文件/`**; 該目錄中符合 `TotalCheck-*.apk` 之檔案**僅保留最新 3 份**, 較舊版本移至垃圾桶 (Trash).
-  - 自 `v1.0.0` 起, 兩段式推送 `vX.Y.0` Tag 至 `origin` 後, 由 **GitHub Actions (`.github/workflows/release.yml`)** 自動完成驗證, 簽名建置與 GitHub Release 發佈 (本機無須安裝 `gh` CLI; 細節見 `docs/PLAYBOOKS.md` SOP 5).
+- **Release 簽名、自動化發佈與雲端分發**: 見 `docs/PLAYBOOKS.md` SOP 5 (實作優先呼叫 `scripts/release.ps1`).
 
 ### 5.2 AI Studio 中繼與自動決策授權
 - **預設派工規格**: 程式碼實作任務預設透過全域 `aistudio-plan-relay` Skill 派發至 AI Studio (開新對話, 規劃 `<Plan Mode>` 模型 `<4 Neon>`, 實作強制切換 `<Max Mode>`, 配額不足時回報並依指示切換備援模型).
@@ -105,20 +102,5 @@
 - **回流, 歸檔與發版 SOP**: 執行唯讀遠端白名單回流審查, 里程碑規格歸檔, 分支合併與發版檢核時, 一律遵循全域 `backport-and-release` Skill.
 - **提交與版本號契約**: 同一對話視窗首次執行 `commit`, `merge` 或 `tag` 前, 必須先載入一次全域 `git-workflow-and-versioning` Skill (英文 Conventional Commits / Annotated Tag, 繁體中文 `CHANGELOG.md`).
 
-### 6.2 雙遠端嚴格邊界
-- 主遠端 `origin` (`https://github.com/Cool-Chi/total-check.git`): 僅常駐 `main` 與 `v*` Tags, 保有完整語意化版本歷史.
-- 同步遠端 `aistudio` (`https://github.com/cool-chi/total-check-aistudio.git`): **僅作唯讀 `git fetch` 來源, 嚴禁對 `aistudio` 執行任何 `git push` 或 `git merge aistudio/main`**.
-
-### 6.3 分級分支治理預設
-- **Minor / Major 版本 (`vX.Y.0`)**: 自最新 `main` 切出 `feat/vX.Y-<topic>` 開發, 驗收後一律以 `--no-ff` 顯式合併回 `main` 並打 `vX.Y.0` Tag; **封版後凍結並永久保留於本地**, 嚴禁刪除或追加提交 (Minor / Major (`vX.Y.0`) 即使採 `refactor/` 命名, 仍以版本層級為準, 封版後凍結保留).
-- **大規模 Patch / 重構 (`>= 3` 筆提交或觸及核心架構)**: 自 `main` 切出 `fix/vX.Y-<topic>` 或 `refactor/vX.Y-<topic>`, 驗收後以 `--no-ff` 合併回 `main` 並打 Tag; **合併確認無誤後立即刪除該本地分支**.
-- **一般小 Patch (`1-2` 筆原子提交) 與文檔 / CI 更新**: 直接在 `main` 線性提交, 不另建分支.
-
-### 6.4 提交紀律, 版號同步與兩段式推送
-- **顯式路徑原子提交與敏感字掃描**: 一律顯式指定路徑 `git add` (嚴禁混入 `.kotlin/`, `.bridge_tmp/`, 暫存檔或未追蹤雜訊), 每次提交前執行敏感關鍵字掃描 (`password|secret|api_key|private_key|keystore|bearer`, 排除標籤或設計語意 Token), 嚴禁於派工單寫死 commit 訊息.
-- **發版前強制同步之版號位置（Guard 8 自動核對）**:
-  1. `app/build.gradle.kts` (`versionName` 與嚴格遞增之 `versionCode`)
-  2. `PROJECT_STATE.md` (頂部 Metadata 與里程碑表)、`AGENTS.md` 與 6 份核心 `docs/*.md` 頂部 `基準版本` 標頭
-  3. `CHANGELOG.md` (對應 `## [vX.Y.Z] - YYYY-MM-DD` 繁體中文發版說明，必帶 `v` 前綴)
-  4. Git Annotated Tag (`git tag -a vX.Y.Z -m "..."`)
-- **推送紀律**: 開發期原子提交後**預設不主動推送**; 僅於使用者明確指示發版或推送時, 採「先推 `main`, 再單獨推 Tag」兩段式推送至 `origin`.
+### 6.2 雙遠端、分支治理、提交紀律與版號同步
+- 雙遠端邊界 (`origin` vs 唯讀 `aistudio`)、分級分支治理預設、顯式路徑原子提交與敏感字掃描、四處版號同步 (`app/build.gradle.kts` / `PROJECT_STATE.md` / `CHANGELOG.md` / Git Tag) 與兩段式推送細節, 統一見 `docs/PLAYBOOKS.md` SOP 4 / SOP 5 (發版優先呼叫 `scripts/release.ps1`).
