@@ -81,6 +81,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".data.liveupdate.LiveNotificationActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".data.reminder.ReminderBootReceiver"
             android:exported="true">
             <intent-filter>

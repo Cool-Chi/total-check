@@ -4,6 +4,9 @@ import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
+import com.example.totalcheck.data.liveupdate.QuickAddNotificationManager
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.repository.ChecklistRepository
@@ -196,6 +199,8 @@ class ReminderBootReceiver : BroadcastReceiver() {
                     }
                 }
             repository.syncWidgetsNow()
+            runSuspendCatching { LiveSessionCoordinator.restoreAfterBoot(appContext) }
+            runSuspendCatching { QuickAddNotificationManager.syncNow(appContext) }
         }
     }
 

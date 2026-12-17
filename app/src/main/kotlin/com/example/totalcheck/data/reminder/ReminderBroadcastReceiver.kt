@@ -3,6 +3,9 @@ package com.example.totalcheck.data.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.repository.ChecklistRepository
@@ -63,13 +66,30 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                                 repository.applyAutoRestoreForItem(itemIdTarget)
                             }
                         } else {
-                            NotificationHelper.evaluateAndNotifyIfNeeded(
+                            val didNotify = NotificationHelper.evaluateAndNotifyIfNeeded(
                                 context = appContext,
                                 reminder = reminder,
                                 isTestNotification = false
                             )
+                            if (didNotify && LiveSessionWindowMath.isEligibleLiveSessionReminder(reminder)) {
+                                val nowMillis = System.currentTimeMillis()
+                                val endAtMillis = LiveSessionWindowMath.computeWindowEndEpochMillis(
+                                    reminder = reminder,
+                                    startEpochMillis = nowMillis,
+                                )
+                                if (endAtMillis != null && endAtMillis > nowMillis) {
+                                    runSuspendCatching {
+                                        LiveSessionCoordinator.startScheduledSession(
+                                            context = appContext,
+                                            checklistId = reminder.checklistId,
+                                            endAtMillis = endAtMillis,
+                                        )
+                                    }
+                                }
+                            }
                         }
                         repository.syncWidgetsNow()
+                        repository.syncLiveUpdatesNow()
                     }
 
                     ACTION_FIRE_SNOOZE -> {
@@ -131,6 +151,8 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                         )
                         if (checklistId > 0L) {
                             repository.checkAllChecklistItems(checklistId)
+                            repository.syncWidgetsNow()
+                            repository.syncLiveUpdatesNow()
                         }
                     }
 
@@ -144,6 +166,8 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                         )
                         if (itemId != null && itemId > 0L) {
                             repository.setItemChecked(itemId = itemId, isChecked = true)
+                            repository.syncWidgetsNow()
+                            repository.syncLiveUpdatesNow()
                         }
                     }
                 }

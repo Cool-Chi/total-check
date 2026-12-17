@@ -493,6 +493,20 @@
     <string name="live_diag_notif_hyper_title">超級島測試 (%1$s)</string>
     <string name="live_diag_notif_hyper_body">隨身清點板進度驗證：第 %1$d / 共 %2$d 步</string>
 
+    <!-- Live Session & Pinned Quick-Add Notifications -->
+    <string name="notif_channel_live_session_name">清點即時動態</string>
+    <string name="notif_channel_live_session_desc">於清點時段視窗內即時顯示進度與倒數的持續通知</string>
+    <string name="notif_channel_quick_add_name">通知列常駐快速新增</string>
+    <string name="notif_channel_quick_add_desc">免開 App 直接從通知列新增項目的靜默常駐通知</string>
+    <string name="live_session_content_until">已備 %1$d/%2$d · 進行至 %3$s</string>
+    <string name="live_session_content_empty_until">尚無項目 · 進行至 %1$s</string>
+    <string name="live_session_until_short">進行至 %1$s</string>
+    <string name="quick_add_notif_title">快速新增項目</string>
+    <string name="quick_add_notif_subtitle">%1$s · %2$d/%3$d</string>
+    <string name="quick_add_notif_subtitle_empty">%1$s · 尚無項目</string>
+    <string name="quick_add_notif_action_reply">快速新增</string>
+    <string name="quick_add_notif_input_hint">輸入項目，空白或逗號可一次多筆</string>
+
     <!-- Skeleton -->
     <string name="skeleton_loading_state">正在載入清單資料</string>
     <string name="skeleton_sample_left">尚缺 4</string>

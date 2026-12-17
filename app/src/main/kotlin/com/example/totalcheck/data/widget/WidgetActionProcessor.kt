@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.room.withTransaction
 import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.AndroidLiveUpdateSyncPort
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
@@ -267,6 +268,7 @@ internal object WidgetActionProcessor {
                                 )
                             )
                         }
+                        AndroidLiveUpdateSyncPort(ctx).notifyDataChanged()
                     },
                 )
             }
@@ -441,6 +443,7 @@ internal object WidgetActionProcessor {
                 db.itemStatusLogDao().insertLogs(logs)
             }
         }
+        AndroidLiveUpdateSyncPort(ctx).notifyDataChanged()
     }
 
     private fun withResetChecklist(

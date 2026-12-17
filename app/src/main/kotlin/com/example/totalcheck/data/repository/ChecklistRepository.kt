@@ -2,6 +2,7 @@ package com.example.totalcheck.data.repository
 
 import android.content.Context
 import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.AndroidLiveUpdateSyncPort
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistDao
@@ -95,7 +96,7 @@ class ChecklistRepository(
         reminderDao: ReminderDao = AppDatabase.getInstance(context).reminderDao(),
         itemStatusLogDao: ItemStatusLogDao = AppDatabase.getInstance(context).itemStatusLogDao(),
         database: AppDatabase = AppDatabase.getInstance(context),
-        liveUpdateSyncPort: LiveUpdateSyncPort = NoOpLiveUpdateSyncPort,
+        liveUpdateSyncPort: LiveUpdateSyncPort = AndroidLiveUpdateSyncPort(context),
     ) : this(
         dao = dao,
         reminderDao = reminderDao,
