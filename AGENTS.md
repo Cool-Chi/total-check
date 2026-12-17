@@ -69,9 +69,9 @@
 
 ### 5.1 驗證模式, 總驗證指令與產物交付
 - **工具鏈模式 (Mode B: 僅本機具工具鏈)**: AI Studio 端僅做靜態結構, package, import, 簽章與邊界自檢 (雲端無 Android SDK / Gradle / ADB, 自然豁免本機工具鏈實跑與實機部署); 本機白名單回流後**必須**執行完整總驗證至全綠.
-- **單一總驗證指令與基準** (Windows 11 PowerShell 一律使用 `.\gradlew`):
+- **單一總驗證指令與基準** (Windows 11 PowerShell 一律使用 `.\gradlew`, Agent 呼叫腳本一律使用 `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`):
   ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+  powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew testDebugUnitTest
   ```
   *(實測基準見 `PROJECT_STATE.md`; 若修改 `androidTest/` 或核心 `testTag`, 須加跑 `.\gradlew assembleDebugAndroidTest`.)*

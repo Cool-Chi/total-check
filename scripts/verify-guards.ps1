@@ -14,10 +14,19 @@
       Guard 8: 版本號與 CHANGELOG 一致性守門（app/build.gradle.kts、PROJECT_STATE.md、CHANGELOG.md [vX.Y.Z] 對齊）
 #>
 [CmdletBinding()]
-param()
+param(
+    [int]$TimeoutSec = 120
+)
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+
+function Assert-WithinTimeout {
+    if ($sw.Elapsed.TotalSeconds -gt $TimeoutSec) {
+        throw "verify-guards.ps1 timed out after ${TimeoutSec}s."
+    }
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
@@ -178,6 +187,7 @@ try {
     # ------------------------------------------------------------
     # Guard 6: Package 分層隔離守門（基線防新增回歸）
     # ------------------------------------------------------------
+    Assert-WithinTimeout
     $dataDir = Join-Path $kotlinRoot "com/example/totalcheck/data"
     $dataUiDebtWhitelist = @()
     $dataFiles = Get-ChildItem -Path $dataDir -Filter "*.kt" -Recurse -File

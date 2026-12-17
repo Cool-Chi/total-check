@@ -49,8 +49,11 @@ if ($Staged) {
     }
 }
 foreach ($p in $Paths) {
-    if ($p -and -not $targetFiles.Contains($p)) {
-        $targetFiles.Add($p)
+    foreach ($part in ($p -split ',')) {
+        $trimmedPart = $part.Trim()
+        if ($trimmedPart -and -not $targetFiles.Contains($trimmedPart)) {
+            $targetFiles.Add($trimmedPart)
+        }
     }
 }
 
@@ -65,7 +68,7 @@ try {
     foreach ($relPath in $targetFiles) {
         $fullPath = if ([System.IO.Path]::IsPathRooted($relPath)) { $relPath } else { Join-Path $repoRoot $relPath }
         if (-not (Test-Path -Path $fullPath -PathType Leaf)) { continue }
-        # Never scan gitignored local keystore/secret files even if passed by mistake
+        # Never scan gitignored local signing or credential files even if passed by mistake
         $norm = $relPath.Replace('\', '/')
         if ($norm -eq "keystore.properties" -or $norm -match '\.(jks|keystore|p12|pepk)$') { continue }
 

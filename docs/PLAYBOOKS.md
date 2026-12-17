@@ -21,7 +21,7 @@
 - [ ] **更新基準文檔**：若新增或變更正式元件行為、卡片結構或 `testTag`，同步修訂 `docs/COMPONENTS.md`。
 - [ ] **執行靜態守門與測試驗證**：
   ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+  powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew testDebugUnitTest
   ```
   - 若異動 `androidTest/` 或核心 `testTag`，加跑 `.\gradlew assembleDebugAndroidTest` 驗證儀器測試編譯。
@@ -92,7 +92,7 @@
   - 若回傳 Exit Code `10`（長任務逾時、Diff 尚在計算或配額中斷導致未自動存檔），先確認 AI Studio applet 已存檔並關閉殘留遮罩，再補跑 `--sync-only --no-wait-push` 確認 `currently in sync`。
 - [ ] **Stage 4 — `aistudio/main` 差異白名單唯讀拉取與本地總驗證**：
   - 先執行 `git fetch aistudio` 並以 `git diff --name-status <前次基線>..aistudio/main` 逐檔核對本輪實際異動，**僅拉取本次白名單異動檔案**（嚴禁覆蓋未異動的本機專屬檔：`AGENTS.md`、`PROJECT_STATE.md`、`CHANGELOG.md`、`app/build.gradle.kts`、`app/compose_stability.conf`、`scripts/verify-guards.ps1`、`keystore.properties`、`.github/` 或帶入任何 Web 污染檔；收尾 Phase 改由本機依 AI Studio 回覆末段數據包統一更新 `PROJECT_STATE.md`）。
-  - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`；若含盤點或架構引用類 `.md` 報告，加跑 `scripts/check-audit-refs.ps1 <報告路徑>` 驗證引用）與原子提交。
+  - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`；若含盤點或架構引用類 `.md` 報告，加跑 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/check-audit-refs.ps1 -Path <報告路徑>` 驗證引用）與原子提交。
 
 ---
 
@@ -107,11 +107,11 @@
   - 建立對應之 Git Annotated Tag `vX.Y.Z`。
 - [ ] **執行收尾總驗證（發版前強制重跑單元測試，避免快取掩蓋）**：
   ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+  powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew cleanTestDebugUnitTest testDebugUnitTest
   ```
 - [ ] **分級分支合併、提交紀律與打標（依 `git-workflow-and-versioning` Skill）**：
-  - **顯式路徑原子提交與敏感字掃描**：檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，一律顯式指定路徑 `git add`（禁止 `git add .`），提交前執行敏感關鍵字掃描（`password|secret|api_key|private_key|keystore|bearer`），嚴禁於派工單寫死 commit 訊息。
+  - **顯式路徑原子提交與敏感字掃描**：檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，一律顯式指定路徑 `git add`（禁止 `git add .`），提交前執行 `scripts/test-sensitive-words.ps1` 敏感關鍵字掃描，嚴禁於派工單寫死 commit 訊息。
   - **分級分支治理預設**：
     - **Minor / Major（`vX.Y.0`）**：自最新 `main` 切出 `feat/vX.Y-<topic>`（或以版本層級為準之 `refactor/vX.Y-*`），驗收後一律以 `git merge --no-ff` 合併回 `main` 並打 `vX.Y.0` Tag；**封版後凍結並永久保留於本地**，嚴禁刪除或追加提交。
     - **大規模 Patch / 重構（`>= 3` 筆提交或觸及核心架構）**：自 `main` 切出 `fix/vX.Y-<topic>` 或 `refactor/vX.Y-<topic>`，驗收後以 `--no-ff` 合併回 `main` 並打 Tag；**合併確認無誤後立即刪除該本地分支**。
@@ -144,7 +144,7 @@
 - [ ] **執行驗證與獨立提交**：
   - 執行靜態守門與單元測試：
     ```powershell
-    powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+    powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
     .\gradlew testDebugUnitTest
     ```
   - 連線實機時執行 `.\gradlew :app:installDebug` 並手動檢查桌面形狀裁切與主題圖標效果（未連機時執行 `.\gradlew :app:compileDebugKotlin` 驗證資源編譯）。

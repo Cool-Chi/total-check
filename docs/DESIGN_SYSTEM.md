@@ -77,7 +77,7 @@
 所有靜態防回歸規則統一由單一總檢腳本執行，不在文檔內重複維護長段腳本程式碼：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
 ```
 
 | 守門編號 | 檢核面向 | 掃描範圍 | 規則判定標準 | 核准白名單 / 閘控豁免 |
