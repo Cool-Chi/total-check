@@ -1,5 +1,11 @@
 package com.example.totalcheck.ui.main
 
+import com.example.totalcheck.data.local.ChecklistEntity
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
+import com.example.totalcheck.data.preferences.LiveSessionSource
+import com.example.totalcheck.ui.main.modal.buildDiagnosticActiveSessionRows
+import com.example.totalcheck.ui.main.settings.global.resolveQuickAddTargetChecklistId
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -203,5 +209,115 @@ class TotalCheckUiCoordinatorStateTest {
         assertFalse(idle.isModalPresent)
         assertFalse(idle.isModalOpen)
         assertFalse(idle.isGlobalSettingsOpen)
+    }
+
+    @Test
+    fun resolveQuickAddTargetChecklistId_prefersSavedThenActiveThenFirstChecklist() {
+        val checklists = listOf(
+            ChecklistEntity(id = 10L, name = "Carry-On", sortOrder = 0),
+            ChecklistEntity(id = 20L, name = "Lab", sortOrder = 1),
+            ChecklistEntity(id = 30L, name = "Trip Pack", sortOrder = 2),
+        )
+
+        // Saved ID exists -> keep saved ID
+        assertEquals(
+            20L,
+            resolveQuickAddTargetChecklistId(
+                savedChecklistId = 20L,
+                activeChecklistId = 30L,
+                checklists = checklists,
+            )
+        )
+
+        // Saved ID unset or deleted -> fall back to currently active checklist
+        assertEquals(
+            30L,
+            resolveQuickAddTargetChecklistId(
+                savedChecklistId = 99L,
+                activeChecklistId = 30L,
+                checklists = checklists,
+            )
+        )
+
+        // Neither saved nor active exists -> fall back to first checklist
+        assertEquals(
+            10L,
+            resolveQuickAddTargetChecklistId(
+                savedChecklistId = -1L,
+                activeChecklistId = 99L,
+                checklists = checklists,
+            )
+        )
+
+        // Empty checklists -> return -1L
+        assertEquals(
+            -1L,
+            resolveQuickAddTargetChecklistId(
+                savedChecklistId = 10L,
+                activeChecklistId = 10L,
+                checklists = emptyList(),
+            )
+        )
+    }
+
+    @Test
+    fun buildDiagnosticActiveSessionRows_filtersDismissedAndExpiredAndSortsByEndTime() {
+        val utc = ZoneId.of("UTC")
+        val nowMillis = 1_700_000_000_000L // 2023-11-14T22:13:20Z
+        val checklists = listOf(
+            ChecklistEntity(id = 1L, name = "Carry-On", sortOrder = 0),
+            ChecklistEntity(id = 2L, name = "Lab", sortOrder = 1),
+        )
+        val sessions = mapOf(
+            1L to ActiveLiveSessionRecord(
+                checklistId = 1L,
+                startAtMillis = nowMillis - 10_000L,
+                endAtMillis = nowMillis + 30 * 60_000L, // 22:43 UTC
+                source = LiveSessionSource.MANUAL,
+                dismissed = false,
+            ),
+            2L to ActiveLiveSessionRecord(
+                checklistId = 2L,
+                startAtMillis = nowMillis - 10_000L,
+                endAtMillis = nowMillis + 10 * 60_000L, // 22:23 UTC
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = true,
+            ),
+            3L to ActiveLiveSessionRecord(
+                checklistId = 3L,
+                startAtMillis = nowMillis - 60_000L,
+                endAtMillis = nowMillis - 1L, // expired
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+            ),
+            4L to ActiveLiveSessionRecord(
+                checklistId = 4L,
+                startAtMillis = nowMillis - 10_000L,
+                endAtMillis = nowMillis + 5 * 60_000L + 1_000L, // 22:18 UTC -> 6m ceiling
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+            ),
+        )
+
+        val rows = buildDiagnosticActiveSessionRows(
+            activeSessionsByChecklistId = sessions,
+            checklists = checklists,
+            nowMillis = nowMillis,
+            zoneId = utc,
+        )
+
+        assertEquals(2, rows.size)
+        // Sorted ascending by endAtMillis: #4 first (5m + 1s -> 6m ceiling), #1 second (30m)
+        assertEquals(4L, rows[0].checklistId)
+        assertNull(rows[0].checklistName)
+        assertEquals(LiveSessionSource.SCHEDULED, rows[0].source)
+        assertEquals(6L, rows[0].remainingMinutes)
+        assertEquals("22:18", rows[0].endTimeLabel)
+
+        assertEquals(1L, rows[1].checklistId)
+        assertEquals("Carry-On", rows[1].checklistName)
+        assertEquals(LiveSessionSource.MANUAL, rows[1].source)
+        assertEquals(30L, rows[1].remainingMinutes)
+        assertEquals("22:43", rows[1].endTimeLabel)
     }
 }

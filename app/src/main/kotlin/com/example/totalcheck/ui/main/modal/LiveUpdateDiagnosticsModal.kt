@@ -56,6 +56,9 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.liveupdate.LiveUpdatePocOutcome
 import com.example.totalcheck.data.liveupdate.LiveUpdatePocTester
 import com.example.totalcheck.data.liveupdate.LiveUpdateSettingsTarget
+import com.example.totalcheck.data.local.ChecklistEntity
+import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
+import com.example.totalcheck.ui.main.MainLiveUpdateState
 import com.example.totalcheck.ui.main.tactile.TactileButton
 import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
 import com.example.totalcheck.ui.main.tactile.TactileTextButton
@@ -66,13 +69,16 @@ private enum class LiveUpdateTestChannel {
 }
 
 /**
- * 隱藏工程診斷彈窗：長按 UI-05 頂欄設定鈕（500ms）觸發，
- * 用於實機驗證 Android 16 原生 Live Update 與 HyperIsland Kit 雙通道表現。
+ * 隱藏工程診斷彈窗（UI-52）：長按 UI-05 頂欄設定鈕（500ms）觸發，
+ * 保留 Phase 0 雙通道 PoC 測試，並提供渲染通道覆寫切換與目前活躍即時動態摘要。
  */
 @Composable
 internal fun LiveUpdateDiagnosticsModalBody(
     sessionKey: Int,
     isOpen: Boolean,
+    liveUpdateState: MainLiveUpdateState,
+    allChecklists: List<ChecklistEntity>,
+    onSelectChannelMode: (LiveUpdateChannelMode) -> Unit,
     panelProgressProvider: () -> Float,
     translateYPx: Float,
     isReducedMotion: Boolean,
@@ -309,6 +315,28 @@ internal fun LiveUpdateDiagnosticsModalBody(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LiveUpdateChannelOverrideCard(
+            selectedMode = liveUpdateState.channelMode,
+            onSelectMode = { mode, modeLabel ->
+                if (!isOpen) return@LiveUpdateChannelOverrideCard
+                onSelectChannelMode(mode)
+                statusSummary = context.getString(
+                    R.string.live_diag_result_channel_mode_updated,
+                    modeLabel
+                )
+                statusIsError = false
+            }
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        ActiveLiveSessionsSummaryCard(
+            activeSessionsByChecklistId = liveUpdateState.activeSessionsByChecklistId,
+            checklists = allChecklists
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
 

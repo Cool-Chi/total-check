@@ -49,6 +49,7 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.parser.ParsedItemDraft
+import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -58,6 +59,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import com.example.totalcheck.ui.main.ImmutableList
 import com.example.totalcheck.ui.main.ImmutableMap
+import com.example.totalcheck.ui.main.MainLiveUpdateState
 import com.example.totalcheck.ui.main.colorpicker.CustomizeThemeColorsModalBody
 import com.example.totalcheck.ui.main.reminder.CapsuleDatePickerOverlay
 import com.example.totalcheck.ui.main.reminder.ConfigureReminderModalBody
@@ -119,6 +121,8 @@ internal fun ScopedModalHost(
     onConfirmMigrateItem: (item: CheckItemEntity, targetChecklistId: Long, updatedLabel: String) -> Unit = { _, _, _ -> },
     onSwitchToCreateChecklist: () -> Unit = {},
     onSaveCustomThemeColors: (primaryArgb: Int?, tertiaryArgb: Int?) -> Unit = { _, _ -> },
+    liveUpdateState: MainLiveUpdateState = MainLiveUpdateState(),
+    onSelectLiveUpdateChannelMode: (LiveUpdateChannelMode) -> Unit = {},
     onExited: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -591,6 +595,9 @@ internal fun ScopedModalHost(
                 is ChecklistModalContent.LiveUpdateDiagnostics -> LiveUpdateDiagnosticsModalBody(
                     sessionKey = sessionKey,
                     isOpen = isOpen,
+                    liveUpdateState = liveUpdateState,
+                    allChecklists = allChecklists.items,
+                    onSelectChannelMode = onSelectLiveUpdateChannelMode,
                     panelProgressProvider = { panelProgress.value },
                     translateYPx = translateYPx,
                     isReducedMotion = isReducedMotion,

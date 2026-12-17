@@ -334,7 +334,19 @@
     <string name="global_settings_reliability_battery_desc">避免關閉 App 後遭到系統省電中止</string>
     <string name="global_settings_reliability_status_ok">已開啟</string>
     <string name="global_settings_reliability_action_enable">前往開啟</string>
+    <string name="global_settings_reliability_action_go_settings">前往設定</string>
+    <string name="global_settings_reliability_promoted_title">系統即時動態通知授權</string>
+    <string name="global_settings_reliability_promoted_desc">允許進行中的清點進度優先顯示於狀態列與鎖定畫面</string>
     <string name="global_settings_reliability_xiaomi_hint">小米／HyperOS 建議：請至應用程式資訊開啟「自啟動」與「無限制省電」。</string>
+    <string name="global_settings_quick_add_title">通知列常駐快速新增</string>
+    <string name="global_settings_quick_add_desc">於通知列常駐靜默快捷輸入，免開 App 直接置頂新增項目</string>
+    <string name="global_settings_quick_add_target_label">目標清單</string>
+    <string name="global_settings_quick_add_permission_hint">需要系統通知權限才能於通知列顯示常駐快速新增通知。</string>
+    <string name="global_settings_quick_add_empty_checklists">請先建立至少一張清單以啟用通知列快速新增。</string>
+    <string name="global_settings_quick_add_active_hint">已常駐綁定「%1$s」，可隨時從通知列直接輸入並置頂新增。</string>
+    <string name="global_settings_quick_add_inactive_hint">開啟後將於通知列常駐顯示所選清單，隨時可從通知列快速記項。</string>
+    <string name="snackbar_quick_add_permission_denied">需要開啟系統通知權限才能顯示常駐快速新增通知</string>
+    <string name="snackbar_quick_add_auto_disabled">目前無可用清單，已自動關閉通知列常駐快速新增</string>
     <string name="cd_global_settings_attention">應用程式設定（有提醒權限或省電項目待開啟）</string>
     <string name="reminder_reliability_banner_notif">通知權限未開啟，到點將無法顯示提醒</string>
     <string name="reminder_reliability_banner_exact_alarm">精準鬧鐘未授權，排程可能延遲觸發</string>
@@ -492,6 +504,20 @@
     <string name="live_diag_notif_native_body">隨身清點板進度驗證：第 %1$d / 共 %2$d 步</string>
     <string name="live_diag_notif_hyper_title">超級島測試 (%1$s)</string>
     <string name="live_diag_notif_hyper_body">隨身清點板進度驗證：第 %1$d / 共 %2$d 步</string>
+    <string name="live_diag_channel_mode_title">即時動態渲染通道覆寫</string>
+    <string name="live_diag_channel_mode_auto">自動</string>
+    <string name="live_diag_channel_mode_native">Android 16 原生</string>
+    <string name="live_diag_channel_mode_legacy">標準降級</string>
+    <string name="live_diag_channel_mode_desc_auto">自動（小米／HyperOS 優先使用 HyperIsland，異常時自動回退）</string>
+    <string name="live_diag_channel_mode_desc_native">強制使用 Android 16 原生 ProgressStyle（API 36 以下自動降級）</string>
+    <string name="live_diag_channel_mode_desc_legacy">強制所有裝置使用標準進行中進度條降級通道</string>
+    <string name="live_diag_result_channel_mode_updated">已切換即時動態渲染通道：%1$s</string>
+    <string name="live_diag_active_sessions_title">目前活躍即時動態</string>
+    <string name="live_diag_active_sessions_empty">目前沒有進行中的即時動態工作階段。</string>
+    <string name="live_diag_active_session_source_scheduled">排程</string>
+    <string name="live_diag_active_session_source_manual">手動</string>
+    <string name="live_diag_active_session_fallback_title">清單 #%1$d</string>
+    <string name="live_diag_active_session_until">結束 %1$s（剩餘 %2$d 分）</string>
 
     <!-- Live Session & Pinned Quick-Add Notifications -->
     <string name="notif_channel_live_session_name">清點即時動態</string>

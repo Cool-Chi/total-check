@@ -67,12 +67,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.example.totalcheck.R
+import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.parser.AppBackupParseResult
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.QuickAddNotificationSettings
 import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.preferences.VoiceInputMode
 import com.example.totalcheck.data.preferences.VoiceInputSettings
@@ -118,6 +120,11 @@ internal fun GlobalSettingsModalOverlay(
     onSetSoundsListAndDragEnabled: (Boolean) -> Unit,
     onSetSoundsHoldAndWheelEnabled: (Boolean) -> Unit,
     reliabilityStatus: ReminderReliabilityStatus,
+    checklists: List<ChecklistEntity>,
+    activeChecklistId: Long?,
+    quickAddSettings: QuickAddNotificationSettings,
+    onUpdateQuickAddNotification: (enabled: Boolean, checklistId: Long) -> Unit,
+    onQuickAddPermissionDenied: () -> Unit,
     offlineSpeechAvailability: OfflineSpeechAvailability,
     offlineSpeechDiagnostics: OfflineSpeechDiagnosticsController,
     voiceInputSettings: VoiceInputSettings,
@@ -448,7 +455,17 @@ internal fun GlobalSettingsModalOverlay(
                                 status = reliabilityStatus
                             )
 
-                            // 卡片 5：離線語音輸入
+                            // 卡片 5：通知列常駐快速新增（UI-51）
+                            QuickAddNotificationSettingsCard(
+                                settings = quickAddSettings,
+                                checklists = checklists,
+                                activeChecklistId = activeChecklistId,
+                                notificationsEnabled = reliabilityStatus.notificationsEnabled,
+                                onUpdateQuickAdd = onUpdateQuickAddNotification,
+                                onPermissionDenied = onQuickAddPermissionDenied
+                            )
+
+                            // 卡片 6：離線語音輸入
                             OfflineSpeechSettingsCard(
                                 availability = offlineSpeechAvailability,
                                 settings = voiceInputSettings,

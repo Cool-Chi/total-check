@@ -334,7 +334,19 @@
     <string name="global_settings_reliability_battery_desc">Prevent background killing after closing the app</string>
     <string name="global_settings_reliability_status_ok">Ready</string>
     <string name="global_settings_reliability_action_enable">Enable</string>
+    <string name="global_settings_reliability_action_go_settings">Settings</string>
+    <string name="global_settings_reliability_promoted_title">Promoted Live Updates</string>
+    <string name="global_settings_reliability_promoted_desc">Allow ongoing checklist progress to stay promoted on the status bar and lock screen</string>
     <string name="global_settings_reliability_xiaomi_hint">Xiaomi / HyperOS tip: enable Auto-start and Unrestricted battery in App Info.</string>
+    <string name="global_settings_quick_add_title">Pinned Quick Add Notification</string>
+    <string name="global_settings_quick_add_desc">Keep a silent ongoing notification in the shade to prepend items without opening the app</string>
+    <string name="global_settings_quick_add_target_label">Target Checklist</string>
+    <string name="global_settings_quick_add_permission_hint">Notification permission is required to show the pinned Quick Add notification.</string>
+    <string name="global_settings_quick_add_empty_checklists">Create a checklist first to pin Quick Add.</string>
+    <string name="global_settings_quick_add_active_hint">Pinned to %1$s. Submit text from the notification shade to prepend items.</string>
+    <string name="global_settings_quick_add_inactive_hint">Turn on to pin the selected checklist at the bottom of your notification shade.</string>
+    <string name="snackbar_quick_add_permission_denied">Notification permission is needed to pin Quick Add. Enable it in Settings.</string>
+    <string name="snackbar_quick_add_auto_disabled">No checklists available; pinned Quick Add was turned off.</string>
     <string name="cd_global_settings_attention">App settings, reminder reliability needs attention</string>
     <string name="reminder_reliability_banner_notif">Notifications are off — reminders won\'t appear</string>
     <string name="reminder_reliability_banner_exact_alarm">Exact alarms are off — schedules may be delayed</string>
@@ -492,6 +504,20 @@
     <string name="live_diag_notif_native_body">Checklist step %1$d of %2$d in progress</string>
     <string name="live_diag_notif_hyper_title">HyperIsland PoC (%1$s)</string>
     <string name="live_diag_notif_hyper_body">Checklist step %1$d of %2$d in progress</string>
+    <string name="live_diag_channel_mode_title">Live Update Render Channel</string>
+    <string name="live_diag_channel_mode_auto">Auto</string>
+    <string name="live_diag_channel_mode_native">Android 16</string>
+    <string name="live_diag_channel_mode_legacy">Standard</string>
+    <string name="live_diag_channel_mode_desc_auto">Auto (HyperIsland priority on Xiaomi/HyperOS, automatic fallback on failure)</string>
+    <string name="live_diag_channel_mode_desc_native">Force Android 16 native ProgressStyle (falls back to standard below API 36)</string>
+    <string name="live_diag_channel_mode_desc_legacy">Force standard ongoing notification fallback across all devices</string>
+    <string name="live_diag_result_channel_mode_updated">Render channel set to: %1$s</string>
+    <string name="live_diag_active_sessions_title">Active Live Updates</string>
+    <string name="live_diag_active_sessions_empty">No active Live Update sessions right now.</string>
+    <string name="live_diag_active_session_source_scheduled">Scheduled</string>
+    <string name="live_diag_active_session_source_manual">Manual</string>
+    <string name="live_diag_active_session_fallback_title">Checklist #%1$d</string>
+    <string name="live_diag_active_session_until">Until %1$s (%2$dm left)</string>
 
     <!-- Live Session & Pinned Quick-Add Notifications -->
     <string name="notif_channel_live_session_name">Live Checklist Sessions</string>

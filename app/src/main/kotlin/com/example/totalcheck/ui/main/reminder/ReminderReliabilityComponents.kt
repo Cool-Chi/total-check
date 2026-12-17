@@ -161,6 +161,19 @@ internal fun NotificationReliabilitySettingsCard(
                     rowTestTag = "global_settings_reliability_battery_row",
                     onClick = { ReminderReliabilityChecker.openBatteryOptimizationSettings(context) }
                 )
+
+                if (status.supportsPromotedNotificationsApi) {
+                    ReliabilityCheckItemRow(
+                        title = stringResource(R.string.global_settings_reliability_promoted_title),
+                        description = stringResource(R.string.global_settings_reliability_promoted_desc),
+                        isReady = status.canPostPromotedNotifications,
+                        isCriticalSeverity = false,
+                        actionLabel = stringResource(R.string.global_settings_reliability_action_go_settings),
+                        clickableWhenReady = true,
+                        rowTestTag = "global_settings_reliability_promoted_row",
+                        onClick = { ReminderReliabilityChecker.openPromotedNotificationSettings(context) }
+                    )
+                }
             }
 
             if (status.isXiaomiFamilyDevice) {
@@ -210,6 +223,8 @@ private fun ReliabilityCheckItemRow(
     isReady: Boolean,
     isCriticalSeverity: Boolean,
     rowTestTag: String,
+    actionLabel: String = stringResource(R.string.global_settings_reliability_action_enable),
+    clickableWhenReady: Boolean = false,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -230,7 +245,7 @@ private fun ReliabilityCheckItemRow(
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .slideOutCancelClickable(
-                enabled = !isReady,
+                enabled = !isReady || clickableWhenReady,
                 role = Role.Button,
                 onClick = onClick
             )
@@ -292,7 +307,7 @@ private fun ReliabilityCheckItemRow(
                     )
                 } else {
                     Text(
-                        text = stringResource(R.string.global_settings_reliability_action_enable),
+                        text = actionLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = badgeFg,
