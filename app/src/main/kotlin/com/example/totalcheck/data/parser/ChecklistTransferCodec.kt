@@ -38,7 +38,9 @@ data class TransferReminderSpec(
     val repeatDaysBitmask: Int = 0,
     val onlyIfUnchecked: Boolean = true,
     val isEnabled: Boolean = true,
-    val targetDateEpochDay: Long? = null
+    val targetDateEpochDay: Long? = null,
+    val liveUpdateEnabled: Boolean = false,
+    val windowEndMinuteOfDay: Int? = null
 )
 
 data class FullChecklistTransferPayload(
@@ -200,12 +202,20 @@ object ChecklistTransferCodec {
             } else {
                 itemIdToLocalId[rem.itemId] ?: continue
             }
+            val normalizedKind = normalizeScheduleKind(rem.scheduleKind)
+            val isChecklistReminder = mappedLocalId == null && normalizedKind == ReminderEntity.KIND_REMINDER
+            val sanitizedWindowEnd = if (isChecklistReminder) {
+                rem.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
+            } else {
+                null
+            }
+            val sanitizedLiveEnabled = isChecklistReminder && rem.liveUpdateEnabled
             val remObj = JSONObject().apply {
                 put("scope", if (mappedLocalId == null) SCOPE_CHECKLIST else SCOPE_ITEM)
                 if (mappedLocalId != null) {
                     put("itemLocalId", mappedLocalId)
                 }
-                put("scheduleKind", normalizeScheduleKind(rem.scheduleKind))
+                put("scheduleKind", normalizedKind)
                 put("hour", rem.hour.coerceIn(0, 23))
                 put("minute", rem.minute.coerceIn(0, 59))
                 val cleanMask = rem.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
@@ -215,6 +225,8 @@ object ChecklistTransferCodec {
                 }
                 put("onlyIfUnchecked", rem.onlyIfUnchecked)
                 put("isEnabled", rem.isEnabled)
+                put("liveUpdateEnabled", sanitizedLiveEnabled)
+                put("windowEndMinuteOfDay", sanitizedWindowEnd ?: JSONObject.NULL)
             }
             remindersArray.put(remObj)
         }
@@ -397,6 +409,17 @@ object ChecklistTransferCodec {
             }
             val onlyIfUnchecked = obj.optBoolean("onlyIfUnchecked", true)
             val isEnabled = obj.optBoolean("isEnabled", true)
+            val isChecklistReminder = itemLocalId == null && scheduleKind == ReminderEntity.KIND_REMINDER
+            val liveUpdateEnabled = if (isChecklistReminder) {
+                obj.optBoolean("liveUpdateEnabled", false)
+            } else {
+                false
+            }
+            val windowEndMinuteOfDay = if (isChecklistReminder) {
+                parseWindowEndMinuteOfDay(obj)
+            } else {
+                null
+            }
 
             parsedReminders.add(
                 TransferReminderSpec(
@@ -407,7 +430,9 @@ object ChecklistTransferCodec {
                     repeatDaysBitmask = repeatMask,
                     onlyIfUnchecked = onlyIfUnchecked,
                     isEnabled = isEnabled,
-                    targetDateEpochDay = targetDateEpochDay
+                    targetDateEpochDay = targetDateEpochDay,
+                    liveUpdateEnabled = liveUpdateEnabled,
+                    windowEndMinuteOfDay = windowEndMinuteOfDay
                 )
             )
         }
@@ -444,5 +469,24 @@ object ChecklistTransferCodec {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
         return runCatching { LocalDate.parse(trimmed).toEpochDay() }.getOrNull()
+    }
+
+    internal fun parseWindowEndMinuteOfDay(obj: JSONObject): Int? {
+        if (!obj.has("windowEndMinuteOfDay") || obj.isNull("windowEndMinuteOfDay")) return null
+        val raw = obj.opt("windowEndMinuteOfDay") ?: return null
+        val value = when (raw) {
+            is Int -> raw
+            is Long -> if (raw in 0L..1439L) raw.toInt() else return null
+            is Number -> {
+                val asDouble = raw.toDouble()
+                if (asDouble.isFinite() && asDouble == asDouble.toInt().toDouble()) {
+                    asDouble.toInt()
+                } else {
+                    return null
+                }
+            }
+            else -> return null
+        }
+        return value.takeIf { it in 0..1439 }
     }
 }

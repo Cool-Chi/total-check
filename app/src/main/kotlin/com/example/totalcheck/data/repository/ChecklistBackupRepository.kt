@@ -51,6 +51,7 @@ class ChecklistBackupRepository(
     private val seedIfEmptyInTx: suspend () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
     private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
+    private val liveUpdateSyncPort: LiveUpdateSyncPort = NoOpLiveUpdateSyncPort,
 ) {
     private suspend fun insertFullChecklistInTx(
         payload: FullChecklistTransferPayload,
@@ -149,6 +150,13 @@ class ChecklistBackupRepository(
             } else {
                 0L
             }
+            val isChecklistReminder = mappedItemId == null && remSpec.scheduleKind == ReminderEntity.KIND_REMINDER
+            val safeWindowEnd = if (isChecklistReminder) {
+                remSpec.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
+            } else {
+                null
+            }
+            val safeLiveUpdateEnabled = isChecklistReminder && remSpec.liveUpdateEnabled
             val entity = ReminderEntity(
                 checklistId = newChecklistId,
                 itemId = mappedItemId,
@@ -161,6 +169,8 @@ class ChecklistBackupRepository(
                 createdAt = now,
                 scheduleKind = remSpec.scheduleKind,
                 targetDateEpochDay = effectiveTargetDate,
+                liveUpdateEnabled = safeLiveUpdateEnabled,
+                windowEndMinuteOfDay = safeWindowEnd,
             )
             val savedId = reminderDao.insertReminder(entity)
             val saved = entity.copy(id = savedId)
@@ -238,6 +248,7 @@ class ChecklistBackupRepository(
         }
         scheduleImportedReminders(remindersToSchedule)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return outcome
     }
 
@@ -259,6 +270,7 @@ class ChecklistBackupRepository(
         }
         scheduleImportedReminders(remindersToSchedule)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return result
     }
 
@@ -293,6 +305,7 @@ class ChecklistBackupRepository(
         reminderPort.cancelAlarmsAndNotifications(existingReminders)
         scheduleImportedReminders(remindersToSchedule)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return result
     }
 }

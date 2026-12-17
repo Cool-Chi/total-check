@@ -24,6 +24,7 @@ import com.example.totalcheck.data.preferences.VoiceInputSettings
 import com.example.totalcheck.data.repository.AppBackupDbImportResult
 import com.example.totalcheck.data.repository.DeletedChecklistDbSnapshot
 import com.example.totalcheck.data.repository.FullChecklistImportOutcome
+import com.example.totalcheck.data.repository.LiveUpdateSyncPort
 import com.example.totalcheck.data.repository.MigratedItemUndoSnapshot
 import com.example.totalcheck.data.repository.ReminderLongPressOutcome
 import com.example.totalcheck.data.repository.ReminderLongPressResult
@@ -348,6 +349,32 @@ internal class RecordingRepositoryPorts(val events: MutableList<String>) {
         override suspend fun notifyDataChangedNow() {
             events.add("widget_notify_now")
         }
+    }
+
+    val liveUpdateSyncPort = FakeLiveUpdateSyncPort(events)
+}
+
+internal class FakeLiveUpdateSyncPort(
+    private val events: MutableList<String>? = null,
+) : LiveUpdateSyncPort {
+    var notifyCount: Int = 0
+        private set
+    var notifyNowCount: Int = 0
+        private set
+
+    fun reset() {
+        notifyCount = 0
+        notifyNowCount = 0
+    }
+
+    override fun notifyDataChanged() {
+        notifyCount += 1
+        events?.add("live_update_notify")
+    }
+
+    override suspend fun notifyDataChangedNow() {
+        notifyNowCount += 1
+        events?.add("live_update_notify_now")
     }
 }
 

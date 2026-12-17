@@ -94,6 +94,24 @@ class UserPreferencesRepository(context: Context) {
         ChecklistDisplayConfig.deserializeMap(prefs[UserPreferencesKeys.KEY_CHECKLIST_DISPLAY_CONFIGS_JSON])
     }
 
+    /** 本機限定：常駐快速新增通知開關與綁定清單 ID（不納入跨機備份覆寫） */
+    val quickAddNotificationSettings: Flow<QuickAddNotificationSettings> = dataStore.data.map { prefs ->
+        QuickAddNotificationSettings(
+            enabled = prefs[UserPreferencesKeys.KEY_QUICK_ADD_NOTIF_ENABLED] ?: false,
+            checklistId = prefs[UserPreferencesKeys.KEY_QUICK_ADD_CHECKLIST_ID] ?: -1L,
+        )
+    }
+
+    /** 本機限定：Live Update 渲染通道模式（AUTO / ANDROID_NATIVE / LEGACY，不納入跨機備份覆寫） */
+    val liveUpdateChannelMode: Flow<LiveUpdateChannelMode> = dataStore.data.map { prefs ->
+        LiveUpdateChannelMode.fromStorageCode(prefs[UserPreferencesKeys.KEY_LIVE_UPDATE_CHANNEL_MODE])
+    }
+
+    /** 本機限定：活躍時段視窗紀錄清單（容錯 JSON 編解碼，不納入跨機備份覆寫） */
+    val activeLiveSessions: Flow<List<ActiveLiveSessionRecord>> = dataStore.data.map { prefs ->
+        ActiveLiveSessionRecord.deserializeList(prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON])
+    }
+
     suspend fun addOrUpdateTag(tag: TagDefinition) {
         val cleanName = TagCatalog.sanitizeTagName(tag.name)
         if (cleanName.isEmpty()) return
@@ -640,5 +658,73 @@ class UserPreferencesRepository(context: Context) {
                 prefs.remove(UserPreferencesKeys.KEY_VOICE_PREFERRED_SERVICE)
             }
         }
+    }
+
+    // ---- Local-only Quick-Add & Live Session preferences (excluded from backup) ----
+
+    suspend fun readQuickAddNotificationSettings(): QuickAddNotificationSettings {
+        val prefs = dataStore.data.first()
+        return QuickAddNotificationSettings(
+            enabled = prefs[UserPreferencesKeys.KEY_QUICK_ADD_NOTIF_ENABLED] ?: false,
+            checklistId = prefs[UserPreferencesKeys.KEY_QUICK_ADD_CHECKLIST_ID] ?: -1L,
+        )
+    }
+
+    suspend fun setQuickAddNotificationEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[UserPreferencesKeys.KEY_QUICK_ADD_NOTIF_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setQuickAddChecklistId(checklistId: Long) {
+        dataStore.edit { prefs ->
+            prefs[UserPreferencesKeys.KEY_QUICK_ADD_CHECKLIST_ID] = if (checklistId > 0L) checklistId else -1L
+        }
+    }
+
+    suspend fun setQuickAddNotificationSettings(enabled: Boolean, checklistId: Long) {
+        dataStore.edit { prefs ->
+            prefs[UserPreferencesKeys.KEY_QUICK_ADD_NOTIF_ENABLED] = enabled
+            prefs[UserPreferencesKeys.KEY_QUICK_ADD_CHECKLIST_ID] = if (checklistId > 0L) checklistId else -1L
+        }
+    }
+
+    suspend fun readLiveUpdateChannelMode(): LiveUpdateChannelMode {
+        val prefs = dataStore.data.first()
+        return LiveUpdateChannelMode.fromStorageCode(prefs[UserPreferencesKeys.KEY_LIVE_UPDATE_CHANNEL_MODE])
+    }
+
+    suspend fun setLiveUpdateChannelMode(mode: LiveUpdateChannelMode) {
+        dataStore.edit { prefs ->
+            prefs[UserPreferencesKeys.KEY_LIVE_UPDATE_CHANNEL_MODE] = mode.storageCode
+        }
+    }
+
+    suspend fun readActiveLiveSessions(): List<ActiveLiveSessionRecord> {
+        val prefs = dataStore.data.first()
+        return ActiveLiveSessionRecord.deserializeList(prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON])
+    }
+
+    suspend fun setActiveLiveSessions(records: List<ActiveLiveSessionRecord>) {
+        val encoded = ActiveLiveSessionRecord.serializeList(records)
+        dataStore.edit { prefs ->
+            prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON] = encoded
+        }
+    }
+
+    suspend fun updateActiveLiveSessions(
+        transform: (List<ActiveLiveSessionRecord>) -> List<ActiveLiveSessionRecord>,
+    ): List<ActiveLiveSessionRecord> {
+        var nextRecords: List<ActiveLiveSessionRecord> = emptyList()
+        dataStore.edit { prefs ->
+            val current = ActiveLiveSessionRecord.deserializeList(
+                prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON]
+            )
+            val updated = transform(current)
+            val encoded = ActiveLiveSessionRecord.serializeList(updated)
+            prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON] = encoded
+            nextRecords = ActiveLiveSessionRecord.deserializeList(encoded)
+        }
+        return nextRecords
     }
 }

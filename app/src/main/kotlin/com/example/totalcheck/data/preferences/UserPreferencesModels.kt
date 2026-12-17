@@ -56,6 +56,321 @@ data class VoiceInputSettings(
     val preferredServiceComponent: String? = null
 )
 
+data class QuickAddNotificationSettings(
+    val enabled: Boolean = false,
+    val checklistId: Long = -1L,
+)
+
+enum class LiveUpdateChannelMode(val storageCode: String) {
+    AUTO("AUTO"),
+    ANDROID_NATIVE("ANDROID_NATIVE"),
+    LEGACY("LEGACY");
+
+    companion object {
+        fun fromStorageCode(raw: String?): LiveUpdateChannelMode {
+            val normalized = raw?.trim()?.uppercase()
+            return entries.firstOrNull { it.storageCode == normalized } ?: AUTO
+        }
+    }
+}
+
+enum class LiveSessionSource(val storageCode: String) {
+    SCHEDULED("SCHEDULED"),
+    MANUAL("MANUAL");
+
+    companion object {
+        fun fromStorageCodeOrNull(raw: String?): LiveSessionSource? {
+            val normalized = raw?.trim()?.uppercase()
+            return entries.firstOrNull { it.storageCode == normalized }
+        }
+
+        fun fromStorageCode(raw: String?): LiveSessionSource {
+            return fromStorageCodeOrNull(raw) ?: SCHEDULED
+        }
+    }
+}
+
+/**
+ * 本機活躍 Live Session 狀態紀錄（純 Kotlin 編解碼，0 org.json、0 android.* 依賴）。
+ */
+data class ActiveLiveSessionRecord(
+    val checklistId: Long,
+    val startAtMillis: Long,
+    val endAtMillis: Long,
+    val source: LiveSessionSource = LiveSessionSource.SCHEDULED,
+    val dismissed: Boolean = false,
+) {
+    companion object {
+        const val EMPTY_JSON = "[]"
+        private const val MAX_PARSE_DEPTH = 16
+
+        fun serializeList(records: List<ActiveLiveSessionRecord>): String {
+            if (records.isEmpty()) return EMPTY_JSON
+            val deduped = LinkedHashMap<Long, ActiveLiveSessionRecord>(records.size)
+            for (record in records) {
+                if (record.checklistId <= 0L || record.startAtMillis < 0L || record.endAtMillis <= record.startAtMillis) {
+                    continue
+                }
+                deduped[record.checklistId] = record
+            }
+            if (deduped.isEmpty()) return EMPTY_JSON
+            val sb = StringBuilder(deduped.size * 96)
+            sb.append('[')
+            var first = true
+            for (record in deduped.values) {
+                if (!first) sb.append(',')
+                first = false
+                sb.append("{\"checklistId\":")
+                sb.append(record.checklistId)
+                sb.append(",\"startAtMillis\":")
+                sb.append(record.startAtMillis)
+                sb.append(",\"endAtMillis\":")
+                sb.append(record.endAtMillis)
+                sb.append(",\"source\":\"")
+                sb.append(record.source.storageCode)
+                sb.append("\",\"dismissed\":")
+                sb.append(record.dismissed)
+                sb.append('}')
+            }
+            sb.append(']')
+            return sb.toString()
+        }
+
+        fun deserializeList(rawJson: String?): List<ActiveLiveSessionRecord> {
+            val trimmed = rawJson?.trim().orEmpty()
+            if (trimmed.isEmpty()) return emptyList()
+            val parsedArray = runCatching {
+                PureJsonReader(trimmed).parseRootArray()
+            }.getOrNull() ?: return emptyList()
+
+            val deduped = LinkedHashMap<Long, ActiveLiveSessionRecord>(parsedArray.size)
+            for (entry in parsedArray) {
+                val map = entry as? Map<*, *> ?: continue
+                val checklistId = (map["checklistId"] as? Long)?.takeIf { it > 0L } ?: continue
+                val startAtMillis = (map["startAtMillis"] as? Long)?.takeIf { it >= 0L } ?: continue
+                val endAtMillis = (map["endAtMillis"] as? Long)?.takeIf { it > startAtMillis } ?: continue
+                val source = LiveSessionSource.fromStorageCodeOrNull(map["source"] as? String) ?: continue
+                val dismissed = when (val rawDismissed = map["dismissed"]) {
+                    is Boolean -> rawDismissed
+                    null -> false
+                    else -> continue
+                }
+                deduped[checklistId] = ActiveLiveSessionRecord(
+                    checklistId = checklistId,
+                    startAtMillis = startAtMillis,
+                    endAtMillis = endAtMillis,
+                    source = source,
+                    dismissed = dismissed,
+                )
+            }
+            return deduped.values.toList()
+        }
+
+        private class PureJsonReader(private val input: String) {
+            private var pos = 0
+
+            fun parseRootArray(): List<Any?>? {
+                skipWhitespace()
+                if (pos >= input.length || input[pos] != '[') return null
+                val array = parseArray(depth = 0) ?: return null
+                skipWhitespace()
+                return if (pos == input.length) array else null
+            }
+
+            private fun parseValue(depth: Int): Any? {
+                if (depth > MAX_PARSE_DEPTH) throw IllegalArgumentException("Max JSON depth exceeded")
+                skipWhitespace()
+                if (pos >= input.length) throw IllegalArgumentException("Unexpected end of JSON")
+                return when (input[pos]) {
+                    '{' -> parseObject(depth + 1)
+                    '[' -> parseArray(depth + 1)
+                    '"' -> parseString()
+                    't', 'f' -> parseBoolean()
+                    'n' -> parseNull()
+                    '-', in '0'..'9' -> parseNumber()
+                    else -> throw IllegalArgumentException("Unexpected token at $pos")
+                }
+            }
+
+            private fun parseArray(depth: Int): List<Any?>? {
+                if (depth > MAX_PARSE_DEPTH) throw IllegalArgumentException("Max JSON depth exceeded")
+                expect('[')
+                skipWhitespace()
+                val result = ArrayList<Any?>()
+                if (pos < input.length && input[pos] == ']') {
+                    pos++
+                    return result
+                }
+                while (true) {
+                    result.add(parseValue(depth))
+                    skipWhitespace()
+                    if (pos >= input.length) throw IllegalArgumentException("Unterminated array")
+                    when (input[pos]) {
+                        ',' -> {
+                            pos++
+                            skipWhitespace()
+                        }
+                        ']' -> {
+                            pos++
+                            return result
+                        }
+                        else -> throw IllegalArgumentException("Expected ',' or ']' at $pos")
+                    }
+                }
+            }
+
+            private fun parseObject(depth: Int): Map<String, Any?> {
+                if (depth > MAX_PARSE_DEPTH) throw IllegalArgumentException("Max JSON depth exceeded")
+                expect('{')
+                skipWhitespace()
+                val result = LinkedHashMap<String, Any?>()
+                if (pos < input.length && input[pos] == '}') {
+                    pos++
+                    return result
+                }
+                while (true) {
+                    skipWhitespace()
+                    if (pos >= input.length || input[pos] != '"') {
+                        throw IllegalArgumentException("Expected object key at $pos")
+                    }
+                    val key = parseString()
+                    skipWhitespace()
+                    expect(':')
+                    val value = parseValue(depth)
+                    result[key] = value
+                    skipWhitespace()
+                    if (pos >= input.length) throw IllegalArgumentException("Unterminated object")
+                    when (input[pos]) {
+                        ',' -> {
+                            pos++
+                            skipWhitespace()
+                        }
+                        '}' -> {
+                            pos++
+                            return result
+                        }
+                        else -> throw IllegalArgumentException("Expected ',' or '}' at $pos")
+                    }
+                }
+            }
+
+            private fun parseString(): String {
+                expect('"')
+                val sb = StringBuilder()
+                while (pos < input.length) {
+                    val ch = input[pos++]
+                    when (ch) {
+                        '"' -> return sb.toString()
+                        '\\' -> {
+                            if (pos >= input.length) throw IllegalArgumentException("Unterminated escape")
+                            when (val esc = input[pos++]) {
+                                '"', '\\', '/' -> sb.append(esc)
+                                'b' -> sb.append('\b')
+                                'f' -> sb.append('\u000C')
+                                'n' -> sb.append('\n')
+                                'r' -> sb.append('\r')
+                                't' -> sb.append('\t')
+                                'u' -> {
+                                    if (pos + 4 > input.length) {
+                                        throw IllegalArgumentException("Incomplete unicode escape")
+                                    }
+                                    val hex = input.substring(pos, pos + 4)
+                                    val codePoint = hex.toIntOrNull(16)
+                                        ?: throw IllegalArgumentException("Invalid unicode escape")
+                                    sb.append(codePoint.toChar())
+                                    pos += 4
+                                }
+                                else -> throw IllegalArgumentException("Invalid escape char: $esc")
+                            }
+                        }
+                        else -> {
+                            if (ch.code < 0x20) throw IllegalArgumentException("Unescaped control char")
+                            sb.append(ch)
+                        }
+                    }
+                }
+                throw IllegalArgumentException("Unterminated string")
+            }
+
+            private fun parseBoolean(): Boolean {
+                return when {
+                    input.startsWith("true", pos) -> {
+                        pos += 4
+                        true
+                    }
+                    input.startsWith("false", pos) -> {
+                        pos += 5
+                        false
+                    }
+                    else -> throw IllegalArgumentException("Invalid boolean at $pos")
+                }
+            }
+
+            private fun parseNull(): Any? {
+                if (input.startsWith("null", pos)) {
+                    pos += 4
+                    return null
+                }
+                throw IllegalArgumentException("Invalid null at $pos")
+            }
+
+            private fun parseNumber(): Number {
+                val start = pos
+                if (pos < input.length && input[pos] == '-') pos++
+                if (pos >= input.length || input[pos] !in '0'..'9') {
+                    throw IllegalArgumentException("Invalid number at $start")
+                }
+                if (input[pos] == '0') {
+                    pos++
+                } else {
+                    while (pos < input.length && input[pos] in '0'..'9') pos++
+                }
+                var isFloat = false
+                if (pos < input.length && input[pos] == '.') {
+                    isFloat = true
+                    pos++
+                    if (pos >= input.length || input[pos] !in '0'..'9') {
+                        throw IllegalArgumentException("Invalid fraction at $pos")
+                    }
+                    while (pos < input.length && input[pos] in '0'..'9') pos++
+                }
+                if (pos < input.length && (input[pos] == 'e' || input[pos] == 'E')) {
+                    isFloat = true
+                    pos++
+                    if (pos < input.length && (input[pos] == '+' || input[pos] == '-')) pos++
+                    if (pos >= input.length || input[pos] !in '0'..'9') {
+                        throw IllegalArgumentException("Invalid exponent at $pos")
+                    }
+                    while (pos < input.length && input[pos] in '0'..'9') pos++
+                }
+                val token = input.substring(start, pos)
+                return if (isFloat) {
+                    token.toDoubleOrNull() ?: throw IllegalArgumentException("Invalid double: $token")
+                } else {
+                    token.toLongOrNull() ?: token.toDoubleOrNull()
+                        ?: throw IllegalArgumentException("Invalid number: $token")
+                }
+            }
+
+            private fun expect(expected: Char) {
+                if (pos >= input.length || input[pos] != expected) {
+                    throw IllegalArgumentException("Expected '$expected' at $pos")
+                }
+                pos++
+            }
+
+            private fun skipWhitespace() {
+                while (pos < input.length) {
+                    when (input[pos]) {
+                        ' ', '\t', '\r', '\n' -> pos++
+                        else -> return
+                    }
+                }
+            }
+        }
+    }
+}
+
 data class AppPreferencesSnapshot(
     val themeConfig: ThemeConfig,
     val appLanguage: AppLanguage,

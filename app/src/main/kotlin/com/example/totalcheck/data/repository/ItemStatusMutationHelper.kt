@@ -27,6 +27,7 @@ internal class ItemStatusMutationHelper(
     private val transactionRunner: TransactionRunner,
     private val widgetSyncPort: WidgetSyncPort,
     private val clock: () -> Long,
+    private val liveUpdateSyncPort: LiveUpdateSyncPort = NoOpLiveUpdateSyncPort,
 ) {
     suspend fun setItemChecked(itemId: Long, isChecked: Boolean) {
         val now = clock()
@@ -49,6 +50,7 @@ internal class ItemStatusMutationHelper(
             }
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun toggleItemChecked(itemId: Long) {
@@ -73,6 +75,7 @@ internal class ItemStatusMutationHelper(
         }
         if (didToggle) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
     }
 
@@ -97,6 +100,7 @@ internal class ItemStatusMutationHelper(
             snapshot
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return checkedSnapshot
     }
 
@@ -122,6 +126,7 @@ internal class ItemStatusMutationHelper(
             }
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun applyAutoRestoreForItem(itemId: Long): Boolean {
@@ -146,6 +151,7 @@ internal class ItemStatusMutationHelper(
         if (itemIds.isEmpty()) return
         dao.restoreCheckedStates(itemIds = itemIds, updatedAt = clock())
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun reorderChecklistItems(
@@ -170,6 +176,7 @@ internal class ItemStatusMutationHelper(
         }
         if (didUpdate) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
     }
 
@@ -220,6 +227,7 @@ internal class ItemStatusMutationHelper(
             )
         } ?: return null
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return snapshot
     }
 
@@ -242,6 +250,7 @@ internal class ItemStatusMutationHelper(
         }
         if (didUndo) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
     }
 

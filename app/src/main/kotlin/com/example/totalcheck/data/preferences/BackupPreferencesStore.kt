@@ -38,6 +38,10 @@ internal object UserPreferencesKeys {
     val KEY_TAG_POOL_JSON = stringPreferencesKey("tag_pool_json")
     val KEY_CHECKLIST_TAG_POOLS_JSON = stringPreferencesKey("checklist_tag_pools_json")
     val KEY_CHECKLIST_DISPLAY_CONFIGS_JSON = stringPreferencesKey("checklist_display_configs_json")
+    val KEY_QUICK_ADD_NOTIF_ENABLED = booleanPreferencesKey("quick_add_notif_enabled")
+    val KEY_QUICK_ADD_CHECKLIST_ID = longPreferencesKey("quick_add_checklist_id")
+    val KEY_LIVE_UPDATE_CHANNEL_MODE = stringPreferencesKey("live_update_channel_mode")
+    val KEY_ACTIVE_LIVE_SESSIONS_JSON = stringPreferencesKey("active_live_sessions_json")
 
     fun keySelectedChecklist(appWidgetId: Int) =
         longPreferencesKey("$WIDGET_SELECTED_PREFIX$appWidgetId")
