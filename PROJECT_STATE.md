@@ -4,11 +4,11 @@
 | :--- | :--- |
 | **專案名稱** | TotalCheck（繁中顯示：**隨身清點板**） |
 | **Application ID** | `com.example.totalcheck` |
-| **目前版本** | `v1.1.0`（`versionCode = 10100`，Git Tag：`v1.1.0`） |
-| **當前階段** | `feat/v1.2-live-updates-notifications` 開發驗證中（Phase 0～4 實作、單元／儀器驗證與文檔對齊完成，待實機驗收後封版；目前版本維持 `v1.1.0`） |
+| **目前版本** | `v1.2.0`（`versionCode = 10200`，Git Tag：`v1.2.0`） |
+| **當前階段** | `v1.2.0` 簡化封版完成（待基準文檔遷移完成後補齊 `CHANGELOG.md` 與推送發版） |
 | **工具鏈與建置** | AGP `9.0.1`・Kotlin Compose `2.3.20`・KSP `2.3.6`・Compose BOM `2026.03.01`・Room `2.8.5`・DataStore `1.3.0`・`hyperisland_kit` `0.4.5`（核准純離線開源套件）・JVM 17・`minSdk 26` / `targetSdk 36` / `compileSdk 36`・Release R8 + ShrinkResources 啟用・`app/compose_stability.conf` 啟用 |
 | **程式碼與驗證快照** | 共 **201 支 `.kt`**（`main` 184、`test` 16、`androidTest` 1）・`testDebugUnitTest` **120 tests, 0 failures**・`assembleDebugAndroidTest` 通過・`assembleRelease` 通過・8 項靜態守門全綠（Guard 3 遞迴掃描 `ui/main/**`、Guard 6 **0 豁免、0 債務**）・三語系各 **517 鍵**（`514 <string> + 3 <string-array>`）100% 對齊・**56 項**現役正式 UI 元件・**8 項**純離線權限（含 `POST_PROMOTED_NOTIFICATIONS`，0 `INTERNET`） |
-| **最後更新日期** | `2026-12-17` |
+| **最後更新日期** | `2026-12-21` |
 
 ---
 
