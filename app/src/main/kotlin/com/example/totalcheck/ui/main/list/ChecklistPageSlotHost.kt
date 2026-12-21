@@ -21,6 +21,8 @@ import com.example.totalcheck.ui.main.ImmutableMap
 import com.example.totalcheck.ui.main.MainViewModel
 import com.example.totalcheck.ui.main.TotalCheckUiCoordinatorState
 import com.example.totalcheck.ui.main.tabbar.DistantTabTransition
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * 單一清單分頁獨立訂閱宿主：
@@ -46,6 +48,14 @@ internal fun ChecklistPageSlotHost(
     val tagPool by viewModel.tagPool.collectAsStateWithLifecycle()
     val checklistTagPools by viewModel.checklistTagPools.collectAsStateWithLifecycle()
     val checklistDisplayConfigs by viewModel.checklistDisplayConfigs.collectAsStateWithLifecycle()
+    val activeLiveSessionFlow = remember(viewModel, checklist.id) {
+        viewModel.liveUpdateState
+            .map { state -> state.activeSessionsByChecklistId[checklist.id] }
+            .distinctUntilChanged()
+    }
+    val activeLiveSession by activeLiveSessionFlow.collectAsStateWithLifecycle(
+        initialValue = viewModel.liveUpdateState.value.activeSessionsByChecklistId[checklist.id]
+    )
 
     val rawItems = itemsByChecklist[checklist.id].orEmpty()
     val currentRawItemsState = rememberUpdatedState(rawItems)
@@ -166,6 +176,7 @@ internal fun ChecklistPageSlotHost(
             stableGlobalTagPool = stableGlobalTagPool,
             stableChecklistTagPool = stableChecklistTagPool,
             displayConfig = checklistDisplayConfig,
+            activeLiveSession = activeLiveSession,
             editingItemId = pageEditingItemId,
             isActivePageProvider = isActivePageProvider,
             isTopInsetFrozenProvider = isPageTopInsetFrozenProvider,

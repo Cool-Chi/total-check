@@ -20,8 +20,8 @@ android {
     applicationId = "com.example.totalcheck"
     minSdk = 26
     targetSdk = 36
-    versionCode = 10100
-    versionName = "1.1.0"
+    versionCode = 10200
+    versionName = "1.2.0"
   }
 
   val rootDebugKeystore = rootProject.file("debug.keystore")
@@ -53,6 +53,10 @@ android {
       signingConfigs.findByName("debugConfig")?.let { signingConfig = it }
     }
     release {
+      val rcBuild = providers.gradleProperty("rcBuild").orNull?.trim()
+      if (!rcBuild.isNullOrEmpty()) {
+        versionNameSuffix = "-$rcBuild"
+      }
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -129,4 +133,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   ksp(libs.androidx.room.compiler)
   implementation(libs.androidx.datastore.preferences)
+
+  // Live Updates / HyperOS Island PoC (offline-only, 0 INTERNET)
+  implementation(libs.hyperisland.kit)
 }

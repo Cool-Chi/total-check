@@ -9,11 +9,18 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [string]$Path
+    [ValidateNotNullOrEmpty()]
+    [string]$Path,
+    [int]$TimeoutSec = 120
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+if ([string]::IsNullOrWhiteSpace($Path)) {
+    Write-Error "Missing required -Path parameter."
+    exit 1
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $targetPath = if ([System.IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $repoRoot $Path }
@@ -84,6 +91,9 @@ try {
     $guardRegex = [regex]'Guard\s+(\d+)'
 
     for ($idx = 0; $idx -lt $mdLines.Count; $idx++) {
+        if ($sw.Elapsed.TotalSeconds -gt $TimeoutSec) {
+            throw "check-audit-refs.ps1 timed out after ${TimeoutSec}s."
+        }
         $lineNo = $idx + 1
         $line = $mdLines[$idx]
 

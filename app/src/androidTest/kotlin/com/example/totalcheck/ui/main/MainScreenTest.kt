@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.totalcheck.MainActivity
 import org.junit.Rule
 import org.junit.Test
@@ -52,6 +53,38 @@ class MainScreenTest {
                 .isNotEmpty()
         }
         composeTestRule.onNodeWithTag("global_settings_modal_sheet").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("close_global_settings_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule
+                .onAllNodesWithTag("global_settings_modal_sheet", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+    }
+
+    @Test
+    fun mainActivity_globalSettingsIncludesReliabilityAndQuickAddCards() {
+        waitForMainShellReady()
+
+        composeTestRule.onNodeWithTag("global_settings_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule
+                .onAllNodesWithTag("global_settings_modal_sheet", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("global_settings_reliability_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("global_settings_quick_add_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("global_settings_quick_add_master_switch")
+            .performScrollTo()
+            .assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("close_global_settings_button").performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000L) {

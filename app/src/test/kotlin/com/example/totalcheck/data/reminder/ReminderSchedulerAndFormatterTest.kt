@@ -424,6 +424,7 @@ class ReminderSchedulerAndFormatterTest {
             PendingIntentRequestCodes.REMINDER_FIRE,
             PendingIntentRequestCodes.REMINDER_SHOW_ALARM,
             PendingIntentRequestCodes.REMINDER_SNOOZE,
+            PendingIntentRequestCodes.KIND_LIVE_SESSION_END_ALARM,
         )
         for (kind in reminderKinds) {
             for (id in sampleIds) {
@@ -438,6 +439,11 @@ class ReminderSchedulerAndFormatterTest {
             PendingIntentRequestCodes.NOTIF_MARK_ALL_ACTION,
             PendingIntentRequestCodes.NOTIF_MARK_ITEM_ACTION,
             PendingIntentRequestCodes.NOTIF_SNOOZE_OVERLAY_ACTION,
+            PendingIntentRequestCodes.KIND_QUICK_ADD_REPLY,
+            PendingIntentRequestCodes.KIND_QUICK_ADD_OPEN,
+            PendingIntentRequestCodes.KIND_LIVE_SESSION_DISMISS,
+            PendingIntentRequestCodes.KIND_LIVE_SESSION_OPEN,
+            PendingIntentRequestCodes.NOTIF_LIVE_UPDATE_POC,
         )
         for (kind in notificationKinds) {
             for (id in sampleIds) {
@@ -445,6 +451,13 @@ class ReminderSchedulerAndFormatterTest {
                 assertTrue("Collision for notification kind=$kind id=$id code=$code", seenCodes.add(code))
             }
         }
+
+        assertEquals(0x13, PendingIntentRequestCodes.KIND_LIVE_SESSION_END_ALARM)
+        assertEquals(0x25, PendingIntentRequestCodes.KIND_QUICK_ADD_REPLY)
+        assertEquals(0x26, PendingIntentRequestCodes.KIND_QUICK_ADD_OPEN)
+        assertEquals(0x27, PendingIntentRequestCodes.KIND_LIVE_SESSION_DISMISS)
+        assertEquals(0x28, PendingIntentRequestCodes.KIND_LIVE_SESSION_OPEN)
+        assertEquals(0x2F, PendingIntentRequestCodes.NOTIF_LIVE_UPDATE_POC)
     }
 
     @Test

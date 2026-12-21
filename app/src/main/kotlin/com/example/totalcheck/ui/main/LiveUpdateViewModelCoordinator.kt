@@ -1,0 +1,139 @@
+package com.example.totalcheck.ui.main
+
+import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
+import com.example.totalcheck.data.liveupdate.LiveSessionStartStatus
+import com.example.totalcheck.data.liveupdate.QuickAddSyncOutcome
+import com.example.totalcheck.data.local.CheckItemEntity
+import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * Coordinates Live Update state (Track A live sessions + Track B quick-add notification +
+ * channel mode) for MainViewModel while keeping all logic pure-JVM testable via ports.
+ */
+internal class LiveUpdateViewModelCoordinator(
+    private val scope: CoroutineScope,
+    private val repository: MainRepositoryPort,
+    private val preferences: MainPreferencesPort,
+    private val liveUpdatePort: MainLiveUpdatePort,
+    private val itemsByChecklistProvider: () -> Map<Long, List<CheckItemEntity>>,
+) {
+    val liveUpdateState: StateFlow<MainLiveUpdateState> = combine(
+        preferences.activeLiveSessions,
+        preferences.quickAddNotificationSettings,
+        preferences.liveUpdateChannelMode,
+    ) { sessions, quickAddSettings, channelMode ->
+        MainLiveUpdateState(
+            activeSessionsByChecklistId = sessions
+                .asSequence()
+                .filterNot { it.dismissed }
+                .associateBy { it.checklistId },
+            quickAddSettings = quickAddSettings,
+            channelMode = channelMode,
+        )
+    }.stateIn(
+        scope = scope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = MainLiveUpdateState(),
+    )
+
+    fun startManualLiveSession(
+        checklistId: Long,
+        durationMinutes: Long = LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES,
+        onResult: (ManualLiveSessionStartOutcome) -> Unit = {},
+    ) {
+        if (checklistId <= 0L) {
+            onResult(ManualLiveSessionStartOutcome.Failed)
+            return
+        }
+        scope.launch {
+            val cachedItems = itemsByChecklistProvider()[checklistId]
+            val activeItems = cachedItems
+                ?: runSuspendCatching {
+                    repository.getItemsByChecklist(checklistId).filterNot { it.isArchived }
+                }.getOrElse {
+                    onResult(ManualLiveSessionStartOutcome.Failed)
+                    return@launch
+                }
+
+            if (activeItems.isEmpty()) {
+                onResult(ManualLiveSessionStartOutcome.EmptyChecklist)
+                return@launch
+            }
+            if (activeItems.all { it.isChecked }) {
+                onResult(ManualLiveSessionStartOutcome.AlreadyCompleted)
+                return@launch
+            }
+
+            val status = runSuspendCatching {
+                liveUpdatePort.startManualSession(
+                    checklistId = checklistId,
+                    durationMinutes = durationMinutes,
+                )
+            }.getOrNull()
+
+            val outcome = when (status) {
+                LiveSessionStartStatus.STARTED -> ManualLiveSessionStartOutcome.Started
+                LiveSessionStartStatus.ALREADY_COMPLETED -> ManualLiveSessionStartOutcome.AlreadyCompleted
+                LiveSessionStartStatus.CHECKLIST_NOT_FOUND,
+                LiveSessionStartStatus.INVALID_WINDOW,
+                null,
+                -> ManualLiveSessionStartOutcome.Failed
+            }
+            onResult(outcome)
+        }
+    }
+
+    fun stopLiveSession(
+        checklistId: Long,
+        onStopped: (Boolean) -> Unit = {},
+    ) {
+        if (checklistId <= 0L) {
+            onStopped(false)
+            return
+        }
+        scope.launch {
+            val stopped = runSuspendCatching {
+                liveUpdatePort.stopSession(checklistId)
+            }.getOrDefault(false)
+            onStopped(stopped)
+        }
+    }
+
+    fun updateQuickAddNotification(
+        enabled: Boolean,
+        checklistId: Long,
+        onSynced: (QuickAddSyncOutcome?) -> Unit = {},
+    ) {
+        val normalizedId = if (checklistId > 0L) checklistId else -1L
+        scope.launch {
+            val outcome = runSuspendCatching {
+                preferences.setQuickAddNotificationSettings(
+                    enabled = enabled,
+                    checklistId = normalizedId,
+                )
+                liveUpdatePort.syncQuickAddNotificationNow()
+            }.getOrNull()
+            onSynced(outcome)
+        }
+    }
+
+    fun setLiveUpdateChannelMode(
+        mode: LiveUpdateChannelMode,
+        onUpdated: () -> Unit = {},
+    ) {
+        scope.launch {
+            runSuspendCatching {
+                preferences.setLiveUpdateChannelMode(mode)
+                liveUpdatePort.syncActiveSessionsNow()
+            }
+            onUpdated()
+        }
+    }
+}

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.totalcheck.R
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.ui.main.tactile.TactileButton
 import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
@@ -67,7 +68,9 @@ internal fun ChecklistGeneralSettingsCard(
     onUpdateDisplayConfig: (ChecklistDisplayConfig) -> Unit,
     onResetDisplayConfig: () -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
-    cardTestTag: String
+    cardTestTag: String,
+    activeLiveSession: ActiveLiveSessionRecord? = null,
+    liveSessionActions: ChecklistLiveSessionActions = ChecklistLiveSessionActions(),
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
@@ -235,6 +238,11 @@ internal fun ChecklistGeneralSettingsCard(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                ChecklistLiveUpdateSection(
+                    activeLiveSession = activeLiveSession,
+                    actions = liveSessionActions,
+                )
+
                 // 3 組語意範本（清點 / 待辦 / 採買），確保英文語系下字寬充裕不截斷
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -51,6 +51,7 @@ docs/implementation_plan.md
 scripts/__pycache__/
 .bridge_tmp/
 .aistudio-relay.json
+.local-plans/
 
 # Local IDE agent skills & lockfile
 .agents/

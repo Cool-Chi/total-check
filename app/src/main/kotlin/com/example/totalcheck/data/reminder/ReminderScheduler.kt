@@ -2,6 +2,7 @@ package com.example.totalcheck.data.reminder
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -34,6 +35,11 @@ sealed interface AlarmTarget {
         val onlyIfUnchecked: Boolean,
         val stableKey: Long,
     ) : AlarmTarget
+
+    data class LiveSessionEnd(
+        val checklistId: Long,
+        val endAtMillis: Long,
+    ) : AlarmTarget
 }
 
 /**
@@ -46,6 +52,7 @@ interface AlarmGateway {
     fun setAndAllowWhileIdle(triggerAtMillis: Long, target: AlarmTarget)
     fun cancelFireAlarm(reminderId: Long)
     fun cancelSnoozeAlarm(reminderId: Long, stableKey: Long)
+    fun cancelLiveSessionEndAlarm(checklistId: Long) = Unit
 }
 
 /**
@@ -142,6 +149,28 @@ class ReminderScheduleEngine(
         reminders.forEach { cancelReminder(it.id) }
     }
 
+    fun scheduleLiveSessionEnd(checklistId: Long, endAtMillis: Long) {
+        if (checklistId <= 0L) return
+        if (endAtMillis <= clock()) {
+            cancelLiveSessionEnd(checklistId)
+            return
+        }
+        scheduleExactOrFallback(
+            triggerAtMillis = endAtMillis,
+            target = AlarmTarget.LiveSessionEnd(
+                checklistId = checklistId,
+                endAtMillis = endAtMillis,
+            ),
+            useAlarmClock = false,
+            checklistId = checklistId,
+        )
+    }
+
+    fun cancelLiveSessionEnd(checklistId: Long) {
+        if (checklistId <= 0L) return
+        alarmGateway.cancelLiveSessionEndAlarm(checklistId)
+    }
+
     private fun scheduleExactOrFallback(
         triggerAtMillis: Long,
         target: AlarmTarget,
@@ -235,9 +264,18 @@ internal class AndroidAlarmGateway(
         manager.cancel(pi)
     }
 
+    override fun cancelLiveSessionEndAlarm(checklistId: Long) {
+        val manager = alarmManager() ?: return
+        manager.cancel(buildLiveSessionEndPendingIntent(checklistId = checklistId, endAtMillis = -1L))
+    }
+
     private fun buildTargetPendingIntent(target: AlarmTarget): PendingIntent = when (target) {
         is AlarmTarget.FireReminder -> buildFirePendingIntent(target.reminderId)
         is AlarmTarget.SnoozeReminder -> buildSnoozePendingIntent(target)
+        is AlarmTarget.LiveSessionEnd -> buildLiveSessionEndPendingIntent(
+            checklistId = target.checklistId,
+            endAtMillis = target.endAtMillis,
+        )
     }
 
     private fun buildFirePendingIntent(reminderId: Long): PendingIntent {
@@ -290,6 +328,42 @@ internal class AndroidAlarmGateway(
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    private fun buildLiveSessionEndPendingIntent(
+        checklistId: Long,
+        endAtMillis: Long,
+    ): PendingIntent {
+        val intent = Intent().apply {
+            component = ComponentName.createRelative(
+                appContext.packageName,
+                LIVE_NOTIFICATION_ACTION_RECEIVER_CLASS,
+            )
+            action = ACTION_LIVE_SESSION_END
+            putExtra(EXTRA_LIVE_CHECKLIST_ID, checklistId)
+            if (endAtMillis > 0L) {
+                putExtra(EXTRA_LIVE_END_AT_MILLIS, endAtMillis)
+            }
+            data = Uri.parse("totalcheck://live_session/end/$checklistId")
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encode(
+                PendingIntentRequestCodes.KIND_LIVE_SESSION_END_ALARM,
+                checklistId,
+            ),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    companion object {
+        private const val LIVE_NOTIFICATION_ACTION_RECEIVER_CLASS =
+            ".data.liveupdate.LiveNotificationActionReceiver"
+        private const val ACTION_LIVE_SESSION_END =
+            "com.example.totalcheck.liveupdate.ACTION_LIVE_SESSION_END"
+        private const val EXTRA_LIVE_CHECKLIST_ID = "extra_live_checklist_id"
+        private const val EXTRA_LIVE_END_AT_MILLIS = "extra_live_end_at_millis"
     }
 }
 
@@ -515,5 +589,16 @@ object ReminderScheduler {
 
     fun cancelReminders(context: Context, reminders: List<ReminderEntity>) {
         ReminderScheduleEngine(AndroidAlarmGateway(context)).cancelReminders(reminders)
+    }
+
+    fun scheduleLiveSessionEnd(context: Context, checklistId: Long, endAtMillis: Long) {
+        ReminderScheduleEngine(AndroidAlarmGateway(context)).scheduleLiveSessionEnd(
+            checklistId = checklistId,
+            endAtMillis = endAtMillis,
+        )
+    }
+
+    fun cancelLiveSessionEnd(context: Context, checklistId: Long) {
+        ReminderScheduleEngine(AndroidAlarmGateway(context)).cancelLiveSessionEnd(checklistId)
     }
 }

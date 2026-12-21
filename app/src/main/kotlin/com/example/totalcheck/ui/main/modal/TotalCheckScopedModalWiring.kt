@@ -7,6 +7,7 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.ui.main.ImmutableList
 import com.example.totalcheck.ui.main.ImmutableMap
+import com.example.totalcheck.ui.main.MainLiveUpdateState
 import com.example.totalcheck.ui.main.MainViewModel
 import com.example.totalcheck.ui.main.TotalCheckUiCoordinatorState
 import com.example.totalcheck.ui.main.tactile.TactileSounds
@@ -41,6 +42,11 @@ internal fun TotalCheckScopedModalWiring(
         viewModel.itemsByChecklist.collectAsStateWithLifecycle().value
     } else {
         emptyMap()
+    }
+    val liveUpdateState = if (coordinator.modalContent is ChecklistModalContent.LiveUpdateDiagnostics) {
+        viewModel.liveUpdateState.collectAsStateWithLifecycle().value
+    } else {
+        MainLiveUpdateState()
     }
 
     val stableTagPool = remember(tagPool) { ImmutableList(tagPool) }
@@ -90,7 +96,7 @@ internal fun TotalCheckScopedModalWiring(
                 }
             }
         },
-        onSaveReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked, scheduleKind, targetDateEpochDay ->
+        onSaveReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked, scheduleKind, targetDateEpochDay, liveUpdateEnabled, windowEndMinuteOfDay ->
             coordinator.closeModal(restoreFocus = true)
             viewModel.saveReminder(
                 checklistId = checklistId,
@@ -101,6 +107,8 @@ internal fun TotalCheckScopedModalWiring(
                 onlyIfUnchecked = onlyIfUnchecked,
                 scheduleKind = scheduleKind,
                 targetDateEpochDay = targetDateEpochDay,
+                liveUpdateEnabled = liveUpdateEnabled,
+                windowEndMinuteOfDay = windowEndMinuteOfDay,
             ) { saved, wasRolledOverToTomorrow ->
                 feedbackCoordinator.showReminderSaved(
                     saved = saved,
@@ -182,6 +190,10 @@ internal fun TotalCheckScopedModalWiring(
                     R.string.snackbar_custom_colors_applied
                 }
             )
+        },
+        liveUpdateState = liveUpdateState,
+        onSelectLiveUpdateChannelMode = { mode ->
+            viewModel.setLiveUpdateChannelMode(mode)
         },
         onExited = {
             coordinator.onModalExited()

@@ -2,6 +2,7 @@ package com.example.totalcheck.data.repository
 
 import android.content.Context
 import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.AndroidLiveUpdateSyncPort
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistDao
@@ -39,6 +40,7 @@ class ChecklistRepository(
     private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
     backupRepository: ChecklistBackupRepository? = null,
     reminderRepository: ReminderRepository? = null,
+    private val liveUpdateSyncPort: LiveUpdateSyncPort = NoOpLiveUpdateSyncPort,
 ) {
     private val seeder = DefaultChecklistSeeder(
         dao = dao,
@@ -51,6 +53,7 @@ class ChecklistRepository(
         transactionRunner = transactionRunner,
         widgetSyncPort = widgetSyncPort,
         clock = clock,
+        liveUpdateSyncPort = liveUpdateSyncPort,
     )
 
     private val itemStatusHelper = ItemStatusMutationHelper(
@@ -60,6 +63,7 @@ class ChecklistRepository(
         transactionRunner = transactionRunner,
         widgetSyncPort = widgetSyncPort,
         clock = clock,
+        liveUpdateSyncPort = liveUpdateSyncPort,
     )
 
     val backupRepository: ChecklistBackupRepository = backupRepository ?: ChecklistBackupRepository(
@@ -72,6 +76,7 @@ class ChecklistRepository(
         seedIfEmptyInTx = seeder::seedInitialDataInTx,
         clock = clock,
         zoneProvider = zoneProvider,
+        liveUpdateSyncPort = liveUpdateSyncPort,
     )
 
     val reminderRepository: ReminderRepository = reminderRepository ?: ReminderRepository(
@@ -82,6 +87,7 @@ class ChecklistRepository(
         widgetSyncPort = widgetSyncPort,
         clock = clock,
         zoneProvider = zoneProvider,
+        liveUpdateSyncPort = liveUpdateSyncPort,
     )
 
     constructor(
@@ -90,6 +96,7 @@ class ChecklistRepository(
         reminderDao: ReminderDao = AppDatabase.getInstance(context).reminderDao(),
         itemStatusLogDao: ItemStatusLogDao = AppDatabase.getInstance(context).itemStatusLogDao(),
         database: AppDatabase = AppDatabase.getInstance(context),
+        liveUpdateSyncPort: LiveUpdateSyncPort = AndroidLiveUpdateSyncPort(context),
     ) : this(
         dao = dao,
         reminderDao = reminderDao,
@@ -98,6 +105,7 @@ class ChecklistRepository(
         reminderPort = AndroidReminderPort(context),
         widgetSyncPort = AndroidWidgetSyncPort(context),
         seedContentProvider = AndroidSeedContentProvider(context),
+        liveUpdateSyncPort = liveUpdateSyncPort,
     )
 
     fun observeAllChecklists(): Flow<List<ChecklistEntity>> = dao.observeAllChecklists()
@@ -120,6 +128,7 @@ class ChecklistRepository(
             dao.insertChecklist(ChecklistEntity(name = name, sortOrder = nextSortOrder))
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return id
     }
 
@@ -141,6 +150,7 @@ class ChecklistRepository(
             dao.createChecklistWithItems(checklist = checklist, items = entities)
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return newId
     }
 
@@ -180,6 +190,52 @@ class ChecklistRepository(
         }
         if (insertedIds.isNotEmpty()) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
+        }
+        return insertedIds
+    }
+
+    suspend fun prependItemsToChecklist(
+        checklistId: Long,
+        items: List<ParsedItemDraft>,
+    ): List<Long> {
+        if (checklistId <= 0L || items.isEmpty()) return emptyList()
+        val now = clock()
+        val insertedIds = transactionRunner.runInTransaction {
+            val validDrafts = items.mapNotNull { draft ->
+                val cleanLabel = draft.label.trim()
+                if (cleanLabel.isEmpty()) null else draft.copy(label = cleanLabel)
+            }
+            if (validDrafts.isEmpty()) return@runInTransaction emptyList()
+
+            val baseMin = dao.getMinItemSortOrder(checklistId) ?: 1
+            val entities = validDrafts.mapIndexed { index, draft ->
+                CheckItemEntity(
+                    checklistId = checklistId,
+                    label = draft.label,
+                    isChecked = draft.isChecked,
+                    sortOrder = baseMin - validDrafts.size + index,
+                    createdAt = now,
+                    updatedAt = now,
+                    lastCheckedAt = if (draft.isChecked) now else null,
+                )
+            }
+            val ids = dao.insertItemsReturningIds(entities)
+            val logs = ids.mapIndexed { idx, itemId ->
+                ItemStatusLogEntity(
+                    itemId = itemId,
+                    checklistId = checklistId,
+                    actionType = ItemStatusLogEntity.ActionType.CREATED,
+                    newValue = entities[idx].label,
+                    occurredAt = now,
+                )
+            }
+            runSuspendCatching { itemStatusLogDao.insertLogs(logs) }
+            ids
+        }
+        if (insertedIds.isNotEmpty()) {
+            widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
         return insertedIds
     }
@@ -193,16 +249,19 @@ class ChecklistRepository(
         }
         reminderPort.cancelAlarmsAndNotifications(itemSchedules)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun renameChecklist(id: Long, newName: String) {
         dao.updateChecklistName(id = id, newName = newName)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun updateChecklist(checklist: ChecklistEntity) {
         dao.updateChecklist(checklist)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun deleteChecklist(id: Long) {
@@ -213,6 +272,7 @@ class ChecklistRepository(
         }
         reminderPort.cancelAlarmsAndNotifications(associated)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun deleteChecklist(checklist: ChecklistEntity) {
@@ -223,6 +283,7 @@ class ChecklistRepository(
         }
         reminderPort.cancelAlarmsAndNotifications(associated)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun deleteChecklistWithSnapshot(checklist: ChecklistEntity): DeletedChecklistDbSnapshot {
@@ -238,6 +299,7 @@ class ChecklistRepository(
         }
         reminderPort.cancelAlarmsAndNotifications(snapshot.reminders)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return snapshot
     }
 
@@ -266,6 +328,7 @@ class ChecklistRepository(
             runSuspendCatching { reminderPort.scheduleReminder(reminder) }
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun restoreChecklistWithItems(
@@ -302,6 +365,7 @@ class ChecklistRepository(
         }
         if (didUpdate) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
     }
 
@@ -329,6 +393,7 @@ class ChecklistRepository(
             insertedId
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return id
     }
 
@@ -336,6 +401,7 @@ class ChecklistRepository(
         val now = clock()
         dao.updateItem(item.copy(updatedAt = now))
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun updateItemLabel(itemId: Long, newLabel: String) {
@@ -355,6 +421,7 @@ class ChecklistRepository(
             }
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun updateItemTags(itemId: Long, serializedTags: String) {
@@ -374,6 +441,7 @@ class ChecklistRepository(
             }
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun stripTagFromAllItems(
@@ -399,6 +467,7 @@ class ChecklistRepository(
         val now = clock()
         dao.insertItem(item.copy(updatedAt = now))
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun archiveItem(item: CheckItemEntity) {
@@ -418,6 +487,7 @@ class ChecklistRepository(
         }
         reminderPort.cancelAlarmsAndNotifications(schedulesToCancel)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun unarchiveItem(item: CheckItemEntity) {
@@ -459,6 +529,7 @@ class ChecklistRepository(
             runSuspendCatching { reminderPort.scheduleReminder(refreshed) }
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun deleteItem(item: CheckItemEntity) {
@@ -469,6 +540,7 @@ class ChecklistRepository(
         }
         reminderPort.cancelAlarmsAndNotifications(schedulesToCancel)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun migrateItem(
@@ -518,6 +590,10 @@ class ChecklistRepository(
         widgetSyncPort.notifyDataChangedNow()
     }
 
+    suspend fun syncLiveUpdatesNow() {
+        liveUpdateSyncPort.notifyDataChangedNow()
+    }
+
     internal suspend fun seedInitialDataInTx(): Boolean = seeder.seedInitialDataInTx()
 
     suspend fun seedInitialDataIfNeeded() {
@@ -526,6 +602,7 @@ class ChecklistRepository(
         }
         if (didSeed) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
     }
 
@@ -561,6 +638,8 @@ class ChecklistRepository(
         onlyIfUnchecked: Boolean,
         scheduleKind: String = ReminderEntity.KIND_REMINDER,
         targetDateEpochDay: Long? = null,
+        liveUpdateEnabled: Boolean = false,
+        windowEndMinuteOfDay: Int? = null,
     ): UpsertReminderResult = reminderRepository.upsertReminder(
         checklistId = checklistId,
         itemId = itemId,
@@ -570,6 +649,8 @@ class ChecklistRepository(
         onlyIfUnchecked = onlyIfUnchecked,
         scheduleKind = scheduleKind,
         targetDateEpochDay = targetDateEpochDay,
+        liveUpdateEnabled = liveUpdateEnabled,
+        windowEndMinuteOfDay = windowEndMinuteOfDay,
     )
 
     suspend fun handleReminderLongPress(

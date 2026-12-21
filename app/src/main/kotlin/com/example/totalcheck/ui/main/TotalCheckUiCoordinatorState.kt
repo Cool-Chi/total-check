@@ -210,6 +210,10 @@ internal class TotalCheckUiCoordinatorState(
         }
     }
 
+    val onOpenLiveUpdateDiagnosticsStable: () -> Unit = {
+        openModal(ChecklistModalContent.LiveUpdateDiagnostics, null)
+    }
+
     fun openModal(content: ChecklistModalContent, triggerFocus: FocusRequester?) {
         val result = UiOverlayStateMachine.openModal(overlayState)
         if (result.hadActiveEdit) {

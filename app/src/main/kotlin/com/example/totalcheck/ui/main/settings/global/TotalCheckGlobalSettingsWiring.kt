@@ -44,6 +44,8 @@ internal fun TotalCheckGlobalSettingsWiring(
 
     val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
     val reminderState by viewModel.reminderState.collectAsStateWithLifecycle()
+    val liveUpdateState by viewModel.liveUpdateState.collectAsStateWithLifecycle()
+    val selectedChecklistId by viewModel.selectedChecklistId.collectAsStateWithLifecycle()
     val checklists by viewModel.checklists.collectAsStateWithLifecycle()
     val itemsByChecklist by viewModel.itemsByChecklist.collectAsStateWithLifecycle()
     val archivedItemsByChecklist by viewModel.archivedItemsByChecklist.collectAsStateWithLifecycle()
@@ -121,6 +123,22 @@ internal fun TotalCheckGlobalSettingsWiring(
             viewModel.setSoundsHoldAndWheelEnabled(enabled)
         },
         reliabilityStatus = reliabilityStatus,
+        checklists = checklists,
+        activeChecklistId = selectedChecklistId,
+        quickAddSettings = liveUpdateState.quickAddSettings,
+        onUpdateQuickAddNotification = { enabled, checklistId ->
+            viewModel.updateQuickAddNotification(
+                enabled = enabled,
+                checklistId = checklistId,
+            ) { outcome ->
+                if (outcome?.didAutoDisable == true) {
+                    feedbackCoordinator.showGlobalMessage(R.string.snackbar_quick_add_auto_disabled)
+                }
+            }
+        },
+        onQuickAddPermissionDenied = {
+            feedbackCoordinator.showGlobalMessage(R.string.snackbar_quick_add_permission_denied)
+        },
         offlineSpeechAvailability = offlineSpeechAvailability,
         offlineSpeechDiagnostics = offlineSpeechDiagnostics,
         voiceInputSettings = settingsState.voiceInputSettings,

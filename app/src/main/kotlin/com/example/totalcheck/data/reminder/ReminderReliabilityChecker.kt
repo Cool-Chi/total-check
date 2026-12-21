@@ -2,6 +2,8 @@ package com.example.totalcheck.data.reminder
 
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -22,6 +24,8 @@ data class ReminderReliabilityStatus(
     val supportsExactAlarmSetting: Boolean,
     val ignoringBatteryOptimizations: Boolean,
     val isXiaomiFamilyDevice: Boolean,
+    val supportsPromotedNotificationsApi: Boolean = false,
+    val canPostPromotedNotifications: Boolean = false,
 ) {
     val hasAnyIssue: Boolean
         get() = !notificationsEnabled || !exactAlarmAllowed || !ignoringBatteryOptimizations
@@ -69,12 +73,24 @@ object ReminderReliabilityChecker {
             powerManager?.isIgnoringBatteryOptimizations(appContext.packageName) ?: true
         }.getOrDefault(true)
 
+        val supportsPromotedNotificationsApi = Build.VERSION.SDK_INT >= API_LEVEL_ANDROID_16
+        val canPostPromotedNotifications = if (supportsPromotedNotificationsApi) {
+            runCatching {
+                val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.canPostPromotedNotifications() == true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
         return ReminderReliabilityStatus(
             notificationsEnabled = notificationsEnabled,
             exactAlarmAllowed = exactAlarmAllowed,
             supportsExactAlarmSetting = supportsExactAlarmSetting,
             ignoringBatteryOptimizations = ignoringBatteryOptimizations,
             isXiaomiFamilyDevice = isXiaomiOrHyperOsDevice(),
+            supportsPromotedNotificationsApi = supportsPromotedNotificationsApi,
+            canPostPromotedNotifications = canPostPromotedNotifications,
         )
     }
 
@@ -124,6 +140,27 @@ object ReminderReliabilityChecker {
         }
     }
 
+    fun openPromotedNotificationSettings(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= API_LEVEL_ANDROID_16) {
+            val promotedIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            if (launchSafely(context, promotedIntent)) {
+                return true
+            }
+        }
+        val notifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        if (launchSafely(context, notifIntent)) {
+            return true
+        }
+        val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+        }
+        return launchSafely(context, detailsIntent)
+    }
+
     fun openAppDetailsSettings(context: Context) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", context.packageName, null)
@@ -132,12 +169,20 @@ object ReminderReliabilityChecker {
     }
 
     private fun launchSafely(context: Context, intent: Intent): Boolean {
-        return runCatching {
+        return try {
             if (context !is Activity) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
             true
-        }.getOrDefault(false)
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Throwable) {
+            false
+        }
     }
+
+    private const val API_LEVEL_ANDROID_16 = 36
 }

@@ -7,6 +7,7 @@ import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.parser.AppBackupChecklistEntry
 import com.example.totalcheck.data.parser.AppBackupPayload
 import com.example.totalcheck.data.parser.FullChecklistTransferPayload
+import com.example.totalcheck.data.parser.ParsedItemDraft
 import com.example.totalcheck.data.parser.TransferItemSpec
 import com.example.totalcheck.data.parser.TransferReminderSpec
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
@@ -57,6 +58,7 @@ class ChecklistRepositoryTest {
             seedContentProvider = seedProvider,
             clock = { clockBox[0] },
             zoneProvider = { zone },
+            liveUpdateSyncPort = ports.liveUpdateSyncPort,
         )
         return Harness(repo, dao, reminderDao, logDao, ports, events, clockBox)
     }
@@ -86,7 +88,16 @@ class ChecklistRepositoryTest {
         assertEquals(listOf(secondId, firstId), items.map { it.id })
         assertTrue(items[0].sortOrder < items[1].sortOrder)
         assertEquals(
-            listOf("tx_begin", "tx_commit", "widget_notify", "tx_begin", "tx_commit", "widget_notify"),
+            listOf(
+                "tx_begin",
+                "tx_commit",
+                "widget_notify",
+                "live_update_notify",
+                "tx_begin",
+                "tx_commit",
+                "widget_notify",
+                "live_update_notify",
+            ),
             h.events,
         )
 
@@ -525,15 +536,166 @@ class ChecklistRepositoryTest {
 
         h.repo.toggleItemChecked(itemId)
         assertTrue(h.dao.getItemById(itemId)!!.isChecked)
-        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify"), h.events)
+        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify", "live_update_notify"), h.events)
         assertEquals(1, h.logDao.logs.size)
         assertEquals(ItemStatusLogEntity.ActionType.CHECKED, h.logDao.logs[0].actionType)
 
         h.events.clear()
         h.repo.toggleItemChecked(itemId)
         assertFalse(h.dao.getItemById(itemId)!!.isChecked)
-        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify"), h.events)
+        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify", "live_update_notify"), h.events)
         assertEquals(2, h.logDao.logs.size)
         assertEquals(ItemStatusLogEntity.ActionType.UNCHECKED, h.logDao.logs[1].actionType)
+    }
+
+    @Test
+    fun prependItemsToChecklist_preservesInputOrderAtTopFiltersBlanksAndNotifiesPostCommit() = runBlocking {
+        val h = createHarness(initialNowMillis = 1_770_000_000_000L)
+        val listId = h.repo.addChecklist("出國")
+        val existingId = h.repo.addItem(listId, "錢包")
+        h.events.clear()
+        h.ports.liveUpdateSyncPort.reset()
+        h.logDao.logs.clear()
+
+        // Prepend two items with a blank entry in between: "護照" must sit at top, "充電器" right below, both above "錢包"
+        val prependedIds = h.repo.prependItemsToChecklist(
+            checklistId = listId,
+            items = listOf(
+                ParsedItemDraft(label = "  護照  ", isChecked = false),
+                ParsedItemDraft(label = "   ", isChecked = false),
+                ParsedItemDraft(label = "充電器", isChecked = true),
+            ),
+        )
+        assertEquals(2, prependedIds.size)
+        val orderedAfterPrepend = h.repo.getItemsByChecklist(listId)
+        assertEquals(listOf("護照", "充電器", "錢包"), orderedAfterPrepend.map { it.label })
+        assertTrue(orderedAfterPrepend[0].sortOrder < orderedAfterPrepend[1].sortOrder)
+        assertTrue(orderedAfterPrepend[1].sortOrder < orderedAfterPrepend[2].sortOrder)
+        assertFalse(orderedAfterPrepend[0].isChecked)
+        assertTrue(orderedAfterPrepend[1].isChecked)
+        assertEquals(existingId, orderedAfterPrepend[2].id)
+        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify", "live_update_notify"), h.events)
+        assertEquals(1, h.ports.liveUpdateSyncPort.notifyCount)
+        assertEquals(2, h.logDao.logs.count { it.actionType == ItemStatusLogEntity.ActionType.CREATED })
+
+        // Appending must keep tail semantics intact (ADR-01)
+        h.events.clear()
+        val appendedIds = h.repo.appendItemsToChecklist(
+            checklistId = listId,
+            items = listOf(ParsedItemDraft(label = "雨傘", isChecked = false)),
+        )
+        assertEquals(1, appendedIds.size)
+        assertEquals(listOf("護照", "充電器", "錢包", "雨傘"), h.repo.getItemsByChecklist(listId).map { it.label })
+        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify", "live_update_notify"), h.events)
+
+        // All-blank or invalid checklistId inputs must be no-op with zero sync triggers
+        h.events.clear()
+        h.ports.liveUpdateSyncPort.reset()
+        assertTrue(
+            h.repo.prependItemsToChecklist(listId, listOf(ParsedItemDraft("  "), ParsedItemDraft(""))).isEmpty()
+        )
+        assertTrue(
+            h.repo.prependItemsToChecklist(0L, listOf(ParsedItemDraft("無效"))).isEmpty()
+        )
+        assertEquals(0, h.ports.liveUpdateSyncPort.notifyCount)
+        assertFalse("widget_notify" in h.events)
+        assertFalse("live_update_notify" in h.events)
+
+        // Prepending into an empty checklist uses baseMin = 1 and preserves input order
+        val emptyListId = h.repo.addChecklist("空清單")
+        h.events.clear()
+        val emptyPrepended = h.repo.prependItemsToChecklist(
+            checklistId = emptyListId,
+            items = listOf(ParsedItemDraft("護照"), ParsedItemDraft("充電器")),
+        )
+        assertEquals(2, emptyPrepended.size)
+        assertEquals(listOf("護照", "充電器"), h.repo.getItemsByChecklist(emptyListId).map { it.label })
+        assertEquals(listOf("tx_begin", "tx_commit", "widget_notify", "live_update_notify"), h.events)
+    }
+
+    @Test
+    fun liveUpdateSyncPort_triggersOnDeleteOverwriteRestoreUpsertReminderAndSyncNow() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(LocalDate.of(2026, 9, 1), LocalTime.of(7, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
+        )
+        val listId = h.repo.addChecklist("通勤")
+        val itemId = h.repo.addItem(listId, "門禁卡")
+
+        // Checklist-level reminder persists valid live window; item-level or equal-window gets sanitized
+        h.events.clear()
+        val validWindowRem = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = null,
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+            onlyIfUnchecked = true,
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 9 * 60,
+        ).reminder
+        assertTrue(validWindowRem.liveUpdateEnabled)
+        assertEquals(9 * 60, validWindowRem.windowEndMinuteOfDay)
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
+
+        val itemRem = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = itemId,
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            onlyIfUnchecked = true,
+            scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 9 * 60,
+        ).reminder
+        assertFalse(itemRem.liveUpdateEnabled)
+        assertNull(itemRem.windowEndMinuteOfDay)
+
+        // deleteChecklist triggers post-commit liveUpdateSyncPort for quick-add binding fallback
+        h.events.clear()
+        h.repo.deleteChecklist(listId)
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
+
+        // Full overwrite restore persists imported reminder window fields and triggers liveUpdateSyncPort
+        h.events.clear()
+        val overwritePayload = AppBackupPayload(
+            exportedAtMillis = 1_765_000_000_000L,
+            schemaVersion = 1,
+            preferences = null,
+            globalTags = emptyList(),
+            checklists = listOf(
+                AppBackupChecklistEntry(
+                    name = "還原清單",
+                    sortOrder = 0,
+                    displayConfig = ChecklistDisplayConfig(),
+                    checklistTags = emptyList(),
+                    items = listOf(TransferItemSpec(localId = 1, label = "鑰匙")),
+                    reminders = listOf(
+                        TransferReminderSpec(
+                            itemLocalId = null,
+                            hour = 23,
+                            minute = 0,
+                            repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
+                            liveUpdateEnabled = true,
+                            windowEndMinuteOfDay = 30,
+                        )
+                    ),
+                )
+            ),
+        )
+        h.repo.importAppBackupOverwrite(overwritePayload, fallbackChecklistName = "Fallback")
+        val restoredRem = h.reminderDao.getAllReminders().single()
+        assertTrue(restoredRem.liveUpdateEnabled)
+        assertEquals(30, restoredRem.windowEndMinuteOfDay)
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
+
+        // Background receiver direct sync hook
+        h.events.clear()
+        h.ports.liveUpdateSyncPort.reset()
+        h.repo.syncLiveUpdatesNow()
+        assertEquals(1, h.ports.liveUpdateSyncPort.notifyNowCount)
+        assertEquals(listOf("live_update_notify_now"), h.events)
     }
 }

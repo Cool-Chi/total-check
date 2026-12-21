@@ -19,17 +19,23 @@ object PendingIntentRequestCodes {
     const val WIDGET_OPEN_APP = 0x08
     const val WIDGET_OPEN_APP_ADD = 0x09
 
-    // ---- 提醒與延後鬧鐘子系統（0x10..0x12） ----
+    // ---- 提醒與延後鬧鐘子系統（0x10..0x13） ----
     const val REMINDER_FIRE = 0x10
     const val REMINDER_SHOW_ALARM = 0x11
     const val REMINDER_SNOOZE = 0x12
+    const val KIND_LIVE_SESSION_END_ALARM = 0x13
 
-    // ---- 通知欄動作子系統（0x20..0x24） ----
+    // ---- 通知欄動作子系統（0x20..0x28，0x2F 保留給 PoC 測試） ----
     const val NOTIF_CONTENT = 0x20
     const val NOTIF_SNOOZE_ACTION = 0x21
     const val NOTIF_MARK_ALL_ACTION = 0x22
     const val NOTIF_MARK_ITEM_ACTION = 0x23
     const val NOTIF_SNOOZE_OVERLAY_ACTION = 0x24
+    const val KIND_QUICK_ADD_REPLY = 0x25
+    const val KIND_QUICK_ADD_OPEN = 0x26
+    const val KIND_LIVE_SESSION_DISMISS = 0x27
+    const val KIND_LIVE_SESSION_OPEN = 0x28
+    const val NOTIF_LIVE_UPDATE_POC = 0x2F
 
     fun encode(kind: Int, id: Int): Int =
         ((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)

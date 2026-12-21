@@ -21,7 +21,7 @@
 - [ ] **更新基準文檔**：若新增或變更正式元件行為、卡片結構或 `testTag`，同步修訂 `docs/COMPONENTS.md`。
 - [ ] **執行靜態守門與測試驗證**：
   ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+  powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew testDebugUnitTest
   ```
   - 若異動 `androidTest/` 或核心 `testTag`，加跑 `.\gradlew assembleDebugAndroidTest` 驗證儀器測試編譯。
@@ -92,7 +92,7 @@
   - 若回傳 Exit Code `10`（長任務逾時、Diff 尚在計算或配額中斷導致未自動存檔），先確認 AI Studio applet 已存檔並關閉殘留遮罩，再補跑 `--sync-only --no-wait-push` 確認 `currently in sync`。
 - [ ] **Stage 4 — `aistudio/main` 差異白名單唯讀拉取與本地總驗證**：
   - 先執行 `git fetch aistudio` 並以 `git diff --name-status <前次基線>..aistudio/main` 逐檔核對本輪實際異動，**僅拉取本次白名單異動檔案**（嚴禁覆蓋未異動的本機專屬檔：`AGENTS.md`、`PROJECT_STATE.md`、`CHANGELOG.md`、`app/build.gradle.kts`、`app/compose_stability.conf`、`scripts/verify-guards.ps1`、`keystore.properties`、`.github/` 或帶入任何 Web 污染檔；收尾 Phase 改由本機依 AI Studio 回覆末段數據包統一更新 `PROJECT_STATE.md`）。
-  - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`；若含盤點或架構引用類 `.md` 報告，加跑 `scripts/check-audit-refs.ps1 <報告路徑>` 驗證引用）與原子提交。
+  - 確認 `git status -s` 與 `git diff --stat` 無越界改動後，執行總驗證指令（`verify-guards.ps1` + `.\gradlew testDebugUnitTest`，必要時加跑 `assembleDebugAndroidTest`；若含盤點或架構引用類 `.md` 報告，加跑 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/check-audit-refs.ps1 -Path <報告路徑>` 驗證引用）與原子提交。
 
 ---
 
@@ -107,11 +107,11 @@
   - 建立對應之 Git Annotated Tag `vX.Y.Z`。
 - [ ] **執行收尾總驗證（發版前強制重跑單元測試，避免快取掩蓋）**：
   ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+  powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
   .\gradlew cleanTestDebugUnitTest testDebugUnitTest
   ```
 - [ ] **分級分支合併、提交紀律與打標（依 `git-workflow-and-versioning` Skill）**：
-  - **顯式路徑原子提交與敏感字掃描**：檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，一律顯式指定路徑 `git add`（禁止 `git add .`），提交前執行敏感關鍵字掃描（`password|secret|api_key|private_key|keystore|bearer`），嚴禁於派工單寫死 commit 訊息。
+  - **顯式路徑原子提交與敏感字掃描**：檢查 `git status` 確認無 `.kotlin/`、`.bridge_tmp/` 或未追蹤暫存檔，一律顯式指定路徑 `git add`（禁止 `git add .`），提交前執行 `scripts/test-sensitive-words.ps1` 敏感關鍵字掃描，嚴禁於派工單寫死 commit 訊息。
   - **分級分支治理預設**：
     - **Minor / Major（`vX.Y.0`）**：自最新 `main` 切出 `feat/vX.Y-<topic>`（或以版本層級為準之 `refactor/vX.Y-*`），驗收後一律以 `git merge --no-ff` 合併回 `main` 並打 `vX.Y.0` Tag；**封版後凍結並永久保留於本地**，嚴禁刪除或追加提交。
     - **大規模 Patch / 重構（`>= 3` 筆提交或觸及核心架構）**：自 `main` 切出 `fix/vX.Y-<topic>` 或 `refactor/vX.Y-<topic>`，驗收後以 `--no-ff` 合併回 `main` 並打 Tag；**合併確認無誤後立即刪除該本地分支**。
@@ -144,8 +144,52 @@
 - [ ] **執行驗證與獨立提交**：
   - 執行靜態守門與單元測試：
     ```powershell
-    powershell -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
+    powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/verify-guards.ps1
     .\gradlew testDebugUnitTest
     ```
   - 連線實機時執行 `.\gradlew :app:installDebug` 並手動檢查桌面形狀裁切與主題圖標效果（未連機時執行 `.\gradlew :app:compileDebugKotlin` 驗證資源編譯）。
   - 確認無誤後以獨立原子 Commit 提交（`chore(icon): ...`，顯式指定異動路徑）。
+
+---
+
+## SOP 7：`/goal` 連續執行、手動推進與雙軌熔斷規範
+
+> 本 SOP 適用於所有透過 `.local-plans/` 進度檔推進之多 Phase 任務；單次 `/goal` 連續執行與分次手動推進共用同一份進度檔與同一組本機腳本（`goal-snapshot.ps1`、`phase-closeout.ps1`、`goal-assert.ps1`）。
+
+### 7.1 工具與腳本邊界（嚴禁臨時自動化腳本）
+- **嚴禁臨時自動化腳本**：執行 AI Studio 派工、橋接重試、回流或驗證時，**只能使用 `aistudio_bridge.py` 既有旗標**（含 `--clear-overlay`、`--new-chat`、`--health-check`、`--sync-only`）與本機既有腳本（`scripts/*.ps1`）；嚴禁臨時撰寫一次性的 Playwright / CDP / Selenium / PowerShell / Python 自動化點擊或繞過腳本。
+- **Agent PowerShell 呼叫慣例**：一律以 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ...` 執行；所有可能超過 60 秒之腳本須內建逾時機制。
+- **`aistudio_bridge.py` 結束碼判讀**：`0` 成功、`6` `--new-chat` 失敗、`10` 需補 `--sync-only` 或手動推送、`11` 空回、`12` 模型中止（`Canceled` / `Precondition check failed`）、`13` 等待逾時。
+
+### 7.2 雙軌失敗熔斷與卡住偵測
+- **基礎設施失敗（橋接異常、UI 遮擋、`Canceled`、空回、`Precondition check failed`、Google Drive 403 限流）**：
+  - 每個派工步驟最多重試 **3 次**，單次 `/goal` 累計最多重試 **6 次**，且重試只能使用 `aistudio_bridge.py` 既有旗標（Drive 限流依 `20/60/120` 秒退避）。
+  - 每次派工重試前，必須先執行 `git fetch aistudio` 並比對派工前記錄的 `aistudio/main` 雜湊；**若雜湊已變動，立即停止並回報**（不可盲目重送）。
+- **內容失敗（實作不符規格、守門失敗或單元測試失敗）**：同一 Phase 連續失敗達 **2 次**即停止回報。
+- **卡住偵測**：背景命令超過預期 **2 倍時間**（Plan 約 **7 分鐘**、Max 約 **20 分鐘**、本機驗證約 **5 分鐘**）時，必須先檢查背景狀態／日誌，確認無進展才終止該任務；因卡住而終止計為 **1 次基礎設施失敗**。
+- **停止回報必備 5 項**：觸發任一熔斷停止時，回報須包含：(1) 當前 Phase、(2) 已完成提交（雜湊與摘要）、(3) 目前工作區狀態（`git status --short`）、(4) 失敗類別（基礎設施或內容失敗）、(5) 關鍵證據片段。
+
+### 7.3 分段上限與標準啟動模板
+- **分段執行上限**：單次 `/goal` 最多連續推進 **3 個 Phase**；超過 3 個 Phase 須拆批執行，降低上下文膨脹與中途狀態漂移風險。
+- **模板一（單次連續 `/goal`）**：
+  ```text
+  /goal 依 SOP「/goal 連續執行」與進度檔 <路徑> 自主推進 <Phase 範圍>。開工先執行 goal-snapshot，每 Phase 以 phase-closeout 收尾，結束前以 goal-assert 全過才宣告完成。<本次特別禁令>
+  ```
+- **模板二（手動單 Phase 推進）**：
+  ```text
+  依進度檔推進 <Phase X>：只讀該 Phase 錨點，派工、審核、回流，以 phase-closeout 收尾，回報精簡格式後停止。
+  ```
+
+### 7.4 本機配套腳本規格清單（`scripts/` 與 `.local-plans/`）
+1. **`.local-plans/`（已納入 `.gitignore` 與 `.aistudio-relay.json` `excludePaths`）**：
+   - 僅含本機進度劇本、臨時草稿與 `.local-plans/tools/goal_transcript_audit.py`（單次輸出回合數、工具呼叫統計、AI Studio 派工次數與耗時、每回合上下文大小、讀檔範圍與重複次數、前 5 大輸出與狀態變更點數量）；版本更新大綱仍置於 `docs/*_SPEC.md` 並於結案後歸檔至 `docs/archive/`。
+2. **`scripts/goal-snapshot.ps1` 與 `scripts/goal-assert.ps1`**：
+   - 開工快照目前分支、所有 `refs/remotes/origin`、Tag 清單與版號宣告檔（`app/build.gradle.kts`、`PROJECT_STATE.md`、`CHANGELOG.md`）SHA-256 雜湊至 `.local-plans/goal-snapshot.json`；`/goal` 結束前與每次 `phase-closeout` 必須執行 `goal-assert.ps1`，不符即非 `0` 結束。
+3. **`scripts/phase-closeout.ps1`（參數：`-Phase`、`-CommitMessage`、可選 `-StagePaths` / 專案旗標）**：
+   - 依序執行：`goal-assert` -> 無 `-Force` 白名單回流並列出遠端 `D` 檔案 -> 靜態守門與單元測試（依「自上次綠燈提交後 `app/src/` 無差異」機械判斷是否沿用快取，輸出明標「實跑」或「沿用快取」並彙總測試數與失敗數）-> `scripts/test-sensitive-words.ps1` 敏感字掃描 -> 顯式路徑 `git add` 與 pathspec `git commit` -> 全部成功才回寫進度檔 `[x]` -> 輸出 `<= 10` 行精簡摘要。
+4. **`scripts/test-sensitive-words.ps1`（搭配 `scripts/sensitive-scan-whitelist.txt`）**：
+   - 專案唯一敏感字正則定義處，最多印出 20 行未白名單命中並以非 `0` 結束。
+5. **`scripts/check-audit-refs.ps1`**：
+   - `-Path` 為 `Mandatory`，缺少時直接報錯，並內建逾時保護。
+6. **`scripts/release.ps1`**：
+   - 預設 DryRun 絕不自動 `git push`；納入專案專屬發版檢核（`apksigner verify` + `aapt2 dump badging` + 簽章 SHA-256 指紋 + 本機 MD5 + Drive 403 退避查詢與下載 MD5 校驗通過才輪替）。

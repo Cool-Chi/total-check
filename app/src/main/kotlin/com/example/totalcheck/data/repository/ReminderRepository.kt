@@ -1,6 +1,7 @@
 package com.example.totalcheck.data.repository
 
 import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.ItemStatusLogDao
 import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.local.ReminderDao
@@ -85,6 +86,7 @@ class ReminderRepository(
     private val widgetSyncPort: WidgetSyncPort,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
+    private val liveUpdateSyncPort: LiveUpdateSyncPort = NoOpLiveUpdateSyncPort,
 ) {
     fun observeAllReminders(): Flow<List<ReminderEntity>> = reminderDao.observeAllReminders()
 
@@ -99,11 +101,22 @@ class ReminderRepository(
         onlyIfUnchecked: Boolean,
         scheduleKind: String = ReminderEntity.KIND_REMINDER,
         targetDateEpochDay: Long? = null,
+        liveUpdateEnabled: Boolean = false,
+        windowEndMinuteOfDay: Int? = null,
     ): UpsertReminderResult {
         val resolvedKind = if (itemId == null) ReminderEntity.KIND_REMINDER else scheduleKind
         val clampedHour = hour.coerceIn(0, 23)
         val clampedMinute = minute.coerceIn(0, 59)
         val maskedDays = repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+        val isChecklistReminder = itemId == null && resolvedKind == ReminderEntity.KIND_REMINDER
+        val sanitizedWindowEnd = if (isChecklistReminder) {
+            windowEndMinuteOfDay?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
+        } else {
+            null
+        }
+        val sanitizedLiveUpdateEnabled = isChecklistReminder &&
+            liveUpdateEnabled &&
+            LiveSessionWindowMath.isValidWindow(clampedHour, clampedMinute, sanitizedWindowEnd)
         val now = clock()
         val zone = zoneProvider()
         val initialResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
@@ -144,6 +157,8 @@ class ReminderRepository(
                     isEnabled = true,
                     scheduleKind = resolvedKind,
                     targetDateEpochDay = resolved.targetDateEpochDay,
+                    liveUpdateEnabled = sanitizedLiveUpdateEnabled,
+                    windowEndMinuteOfDay = sanitizedWindowEnd,
                 )
                 reminderDao.updateReminder(updated)
                 updated
@@ -159,6 +174,8 @@ class ReminderRepository(
                     isEnabled = true,
                     scheduleKind = resolvedKind,
                     targetDateEpochDay = resolved.targetDateEpochDay,
+                    liveUpdateEnabled = sanitizedLiveUpdateEnabled,
+                    windowEndMinuteOfDay = sanitizedWindowEnd,
                 )
                 val newId = reminderDao.insertReminder(created)
                 created.copy(id = newId)
@@ -181,6 +198,7 @@ class ReminderRepository(
         }
         reminderPort.scheduleReminder(saved)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return UpsertReminderResult(
             reminder = saved,
             wasRolledOverToTomorrow = resolved.wasRolledOverToTomorrow,
@@ -308,6 +326,7 @@ class ReminderRepository(
             reminderPort.scheduleReminder(scheduleEntity)
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
         return result
     }
 
@@ -350,6 +369,7 @@ class ReminderRepository(
             reminderPort.cancelReminder(restored.id)
         }
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     suspend fun deleteReminder(reminderId: Long) {
@@ -359,6 +379,7 @@ class ReminderRepository(
         reminderPort.cancelReminder(reminderId)
         reminderPort.cancelNotificationForReminder(reminderId)
         widgetSyncPort.notifyDataChanged()
+        liveUpdateSyncPort.notifyDataChanged()
     }
 
     private suspend fun recordScheduleLog(

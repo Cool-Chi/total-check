@@ -17,6 +17,7 @@ internal class TagSyncHelper(
     private val transactionRunner: TransactionRunner,
     private val widgetSyncPort: WidgetSyncPort,
     private val clock: () -> Long,
+    private val liveUpdateSyncPort: LiveUpdateSyncPort = NoOpLiveUpdateSyncPort,
 ) {
     suspend fun stripTagFromAllItems(
         tagToken: String,
@@ -56,6 +57,7 @@ internal class TagSyncHelper(
         }
         if (previousTagsByItemId.isNotEmpty()) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
         return previousTagsByItemId
     }
@@ -103,6 +105,7 @@ internal class TagSyncHelper(
         }
         if (updatedCount > 0) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
         return updatedCount
     }
@@ -140,6 +143,7 @@ internal class TagSyncHelper(
         }
         if (didUpdate) {
             widgetSyncPort.notifyDataChanged()
+            liveUpdateSyncPort.notifyDataChanged()
         }
     }
 }

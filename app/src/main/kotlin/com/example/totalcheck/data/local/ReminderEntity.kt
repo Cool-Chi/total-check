@@ -38,7 +38,9 @@ data class ReminderEntity(
     val isEnabled: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
     val scheduleKind: String = KIND_REMINDER,
-    val targetDateEpochDay: Long? = null
+    val targetDateEpochDay: Long? = null,
+    val liveUpdateEnabled: Boolean = false,
+    val windowEndMinuteOfDay: Int? = null
 ) {
     companion object {
         const val KIND_REMINDER = "REMINDER"

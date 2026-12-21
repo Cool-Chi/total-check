@@ -78,6 +78,19 @@ class AndroidWidgetSyncPort(
     }
 }
 
+/**
+ * Pure JVM abstraction over Live Session and Quick-Add notification synchronization triggers.
+ */
+interface LiveUpdateSyncPort {
+    fun notifyDataChanged()
+    suspend fun notifyDataChangedNow()
+}
+
+object NoOpLiveUpdateSyncPort : LiveUpdateSyncPort {
+    override fun notifyDataChanged() = Unit
+    override suspend fun notifyDataChangedNow() = Unit
+}
+
 data class SeedChecklistData(
     val name: String,
     val itemLabels: List<String>,

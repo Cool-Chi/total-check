@@ -140,6 +140,7 @@ internal object UiOverlayStateMachine {
         return committed.copy(
             nextState = committed.nextState.copy(
                 suppressMainImeUntilClosed = true,
+                isGlobalSettingsOpen = false,
                 modalSessionKey = committed.nextState.modalSessionKey + 1,
                 hasModalContent = true,
                 isModalOpen = true,
@@ -162,6 +163,7 @@ internal object UiOverlayStateMachine {
         return committed.copy(
             nextState = committed.nextState.copy(
                 suppressMainImeUntilClosed = true,
+                isModalOpen = false,
                 isGlobalSettingsMounted = true,
                 isGlobalSettingsOpen = true,
             )

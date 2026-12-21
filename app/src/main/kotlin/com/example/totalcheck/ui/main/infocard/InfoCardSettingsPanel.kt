@@ -52,6 +52,7 @@ import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.model.TagScope
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.ui.main.ImmutableList
 import com.example.totalcheck.ui.main.tactile.rememberTactileHaptics
@@ -146,6 +147,8 @@ internal fun InfoCardSettingsPanelContent(
     onUpdateDisplayConfig: (ChecklistDisplayConfig) -> Unit,
     onResetDisplayConfig: () -> Unit,
     onSettingsTextInputFocusChanged: (Boolean) -> Unit = {},
+    activeLiveSession: ActiveLiveSessionRecord? = null,
+    liveSessionActions: ChecklistLiveSessionActions = ChecklistLiveSessionActions(),
     headerRevealProvider: () -> Float,
     activeCardRevealProvider: () -> Float,
     neighborCardsRevealProvider: () -> Float,
@@ -455,7 +458,9 @@ internal fun InfoCardSettingsPanelContent(
                         onUpdateDisplayConfig = onUpdateDisplayConfig,
                         onResetDisplayConfig = onResetDisplayConfig,
                         onTextInputFocusChanged = onSettingsTextInputFocusChanged,
-                        cardTestTag = "settings_card_general"
+                        cardTestTag = "settings_card_general",
+                        activeLiveSession = activeLiveSession,
+                        liveSessionActions = liveSessionActions,
                     )
                 }
 
