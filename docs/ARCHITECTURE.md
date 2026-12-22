@@ -68,7 +68,7 @@ App 前景雙 Activity、桌面小工具 Receiver 與背景鬧鐘 Receiver 統�
 | `data/preferences` | Preferences DataStore、`SharedPreferences`（僅 `AppLanguage`）、`data/model`、`org.json` | `ui/*`、`androidx.compose.*`、Room DAO |
 | `data/reminder` | `data/common`、`data/local`、`data/liveupdate`、`data/repository`、`data/preferences`、`AlarmManager` / `NotificationCompat` / `PowerManager`（透過 `SnoozeOverlayContract` 顯式 `ComponentName` 啟動 `UI-50`） | `ui/*`、`androidx.compose.*` |
 | `data/repository` | `data/common`、`data/local`、`data/liveupdate`、`data/model`、`data/preferences`、`data/parser`、`data/reminder`、`data/widget`（透過 `RepositoryPorts` 注入 `WidgetSyncPort` 與 `LiveUpdateSyncPort` 可測邊界） | `ui/*`、`androidx.compose.*` |
-| `data/liveupdate` | `data/common`、`data/local`、`data/parser`、`data/preferences`、`data/reminder`、`data/repository`、`data/theme`、`MainActivity`（開啟清單 `PendingIntent`）、以及核准之純離線 `io.github.d4viddf:hyperisland_kit`（`ADR-16`） | `ui/*`、`androidx.compose.*`、任何網路權限或網路 API |
+| `data/liveupdate` | `data/common`,`data/local`,`data/parser`,`data/preferences`,`data/reminder`,`data/repository`,`data/theme`,`MainActivity`(開啟清單 `PendingIntent`),以及核准之純離線 `io.github.d4viddf:hyperisland_kit`(`ADR-016`) | `ui/*`,`androidx.compose.*`,任何網路權限或網路 API |
 | `data/widget` | `data/common`、`data/liveupdate`、`data/local`、`data/model`、`data/theme`、`data/preferences`、`data/reminder`、`data/repository`、原生 `RemoteViews` / `AppWidgetManager` | `androidx.glance.*`、無 API 31+ 閘控之 `setColorStateList`、`ui/*`、`androidx.compose.*` |
 | `ui/theme` | `data/theme`、Jetpack Compose Material 3 / Graphics、`android.os.Build`（Dynamic Color） | `data/local`、`data/repository`、`data/reminder` |
 | `ui/main`（根目錄協調層） | `ui/theme`、`ui/main/*` 10 子套件、`data/*`（經 `MainViewModel`、`LiveUpdateViewModelCoordinator` 或顯式協調器）、Compose M3、Android 系統 API | 直接繞過 `AppDatabase.getInstance` 自建資料庫連線；反向被 `data/` 依賴 |
@@ -77,7 +77,7 @@ App 前景雙 Activity、桌面小工具 Receiver 與背景鬧鐘 Receiver 統�
 | `ui/main/infocard` | `ui/main` 狀態原語、`ui/main/modal`、`ui/main/tactile`、`ui/theme`、`data/local` Entity、`data/model`、`data/preferences`、`data/parser`、`data/reminder` | 直接繞過 `MainViewModel` 操作 Room DAO（含 `ChecklistLiveUpdateSection.kt` 經狀態回呼驅動手動即時動態） |
 | `ui/main/input` | `ui/main` 狀態原語、`ui/main/speech`、`ui/main/tactile`、`ui/theme`、`data/preferences` | 直接操作 Room DAO |
 | `ui/main/speech` | `ui/main` 狀態原語、`ui/main/modal`、`ui/main/tactile`、`ui/theme`、`data/preferences`、`android.speech.*` | 宣告 `INTERNET` 或納入雲端語音依賴；將裝置語音設定寫入全量備份 |
-| `ui/main/reminder` | `ui/main` 狀態原語、`ui/main/modal`、`ui/main/tactile`、`ui/theme`、`data/liveupdate`（僅 `LiveSessionWindowMath` 純數學計算）、`data/local` Entity、`data/reminder` | 違反 `ADR-11`/`ADR-13` 安全閉環或恢復 `UI-27` 點擊事件 |
+| `ui/main/reminder` | `ui/main` 狀態原語,`ui/main/modal`,`ui/main/tactile`,`ui/theme`,`data/liveupdate`(僅 `LiveSessionWindowMath` 純數學計算),`data/local` Entity,`data/reminder` | 違反 `ADR-011`/`ADR-013` 安全閉環或恢復 `UI-27` 點擊事件 |
 | `ui/main/colorpicker` | `ui/main` 狀態原語、`ui/main/modal`、`ui/main/tactile`、`ui/theme`、`data/theme` | 於 `ThemeColorPickerModal.kt` 以外引入硬編碼 `Color(0x...)`（Guard 3 唯一豁免檔） |
 | `ui/main/tactile` | `ui/theme`、`data/preferences`（`HapticSettings` / `SoundSettings`）、Android `Vibrator` / `SoundPool` | 依賴其他業務 UI 子套件（保持純底層感官／動效原語層） |
 | `ui/main/modal` | `ui/main` 狀態原語、`ui/main/colorpicker`、`ui/main/reminder`、`ui/main/tactile`、`ui/theme`、`data/io`、`data/liveupdate`（`UI-52` 呼叫 `LiveUpdatePocTester`）、`data/local` Entity、`data/model`、`data/parser`、`data/preferences` | 直接繞過 `MainViewModel` 操作 Room DAO |

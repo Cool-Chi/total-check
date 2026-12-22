@@ -6,7 +6,7 @@
 
 ## SOP 1：新增／修改 UI 元件或互動動效
 
-- [ ] **定位元件與不變量**：先查閱 `docs/COMPONENTS.md` 確認對應之正式元件名稱（`UI-01`～`UI-50`）與原始檔，並核對 `docs/DECISIONS.md` 確認不觸犯既有防回歸紅線（如 `ADR-05`～`ADR-09`）。
+- [ ] **定位元件與不變量**:先查閱 `docs/COMPONENTS.md` 確認對應之正式元件名稱(`UI-01`～`UI-50`)與原始檔,並核對 `docs/DECISIONS.md` 確認不觸犯既有防回歸紅線(如 `ADR-005`～`ADR-009`).
 - [ ] **套用設計系統與零重組管線**：
   - 所有色彩一律透過 `MaterialTheme.colorScheme` 語意 Token（參考 `docs/DESIGN_SYSTEM.md` §1），嚴禁硬編碼 `Color(0x<AARRGGBB>)`。
   - 互動按鈕統一使用 `ui/main/tactile/` 之 `SlideOutCancelModifier` / `Tactile*` 原語；若有自訂 `.drawBehind`/`.background`，務必將 `.slideOutCancelClickable` 置於繪製層之前。
@@ -35,7 +35,7 @@
   - 於 `data/local/*Entity.kt` 新增欄位或索引時，遞增 `AppDatabase` `@Database(version = N)`，並撰寫明確之 `MIGRATION_<N-1>_<N>` 掛入 `addMigrations` 鏈；**嚴禁使用 `fallbackToDestructiveMigration()`**。
   - 若新增偏好鍵至 `UserPreferencesRepository.kt`，先確認該偏好是否屬裝置相依（如語音引擎元件須排除於全量備份）。
 - [ ] **維持查詢與備份契約**：
-  - 檢查 `ChecklistDao` 任何查詢均維持主列表 `ORDER BY sortOrder ASC, id DESC` 原位排序不沉底（`ADR-01`）。
+  - 檢查 `ChecklistDao` 任何查詢均維持主列表 `ORDER BY sortOrder ASC, id DESC` 原位排序不沉底(`ADR-001`).
   - 若跨表多步驟寫入，於 `ChecklistRepository`（或 `ChecklistBackupRepository` / `ReminderRepository`）以 `database.withTransaction` 包覆，所有外部副作用（鬧鐘／通知／小工具刷新）一律於交易提交後觸發。
   - 同步擴充 `AppBackupCodec`（與必要時之 `ChecklistTransferCodec`），確保讀取舊版 JSON 缺省欄位可平滑降級且不拋出例外。
 - [ ] **檢查分層邊界**：確認 `data/` 維持 0 筆 `ui.*` / `androidx.compose.*` 依賴（純資料模型穩定性統一登記於 `app/compose_stability.conf`），且純編解碼器（`data/parser/`）維持 0 筆 `android.*` 依賴。
@@ -48,12 +48,12 @@
 
 ## SOP 3：新增／調整桌面小工具或提醒排程
 
-- [ ] **遵守原生小工具紅線（`ADR-02`）**：
+- [ ] **遵守原生小工具紅線(`ADR-002`)**:
   - 桌面小工具一律透過 `DirectWidgetRenderer` 原生 `RemoteViews` XML 與 `WidgetThemePalette` 渲染，**嚴禁導入 Jetpack Glance**。
   - 呼叫 `RemoteViews.setColorStateList` **必須包覆於 `if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)` 官方 API 閘控分支**，API 26–30 改以靜態 Drawable 與 `TotalCheckWidgetViewsService` 回退。
   - 確認所有小工具偏好鍵嚴格按 `appWidgetId` 隔離（`widget_selected_checklist_<id>` / `widget_show_unchecked_<id>`），`onDeleted` 以 `goAsync()` 清理偏好並搭配孤兒鍵清掃；`PendingIntent` `RequestCode` 統一由 `data/common/PendingIntentRequestCodes.kt` 採無重疊位元位移編碼（`((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)`）。
   - 確認異動均透過 `WidgetSyncManager`（`WidgetSnapshotStore` 單通道序列化與失敗回滾、零小工具快速跳過、`45ms` 防抖、`260ms` 水波紋延遲）同步，且小工具勾選／重置均包入 `withTransaction` 並寫入 `ItemStatusLogEntity`。
-- [ ] **遵守離線提醒與安全閉環紅線（`ADR-11`～`ADR-13`）**：
+- [ ] **遵守離線提醒與安全閉環紅線(`ADR-011`～`ADR-013`)**:
   - `KIND_REMINDER` 與延後維持 `setAlarmClock` 免疫 Doze，`KIND_AUTO_RESTORE` 維持 `setExactAndAllowWhileIdle` 靜默復原，嚴禁讓自動復原發送通知或點亮小工具鈴鐺。
   - `ReminderBroadcastReceiver` 與 `ReminderBootReceiver` 內所有非同步作業均須透過 `BroadcastWakeLock.kt`（`withBroadcastWakeLock`）受 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 保護，並於 `finally` 釋放喚醒鎖與呼叫 `pendingResult.finish()`。
   - 通知三鍵 Direct Actions 須維持短文案防截斷；啟動透明浮層（`UI-50`）**強制使用 `PendingIntent.getActivity`**，並確保唯有 `scheduleSnooze` 成功後方清除原通知。

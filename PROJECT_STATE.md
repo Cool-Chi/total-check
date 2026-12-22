@@ -65,7 +65,7 @@
 - [x] **Phase 2（雙軌通知基礎設施引擎）**：三層策略渲染器（`HyperIsland` -> `Android 16 Native` -> `Legacy`）、`LiveSessionCoordinator`（`Mutex` + `45ms` 防抖）、`QuickAddNotificationManager`（`0x30000001` + 顯式 `FLAG_MUTABLE` `RemoteInput`）、`LiveNotificationActionReceiver`（Manifest + ProGuard `-keep`）與排程／開機／小工具同步接線
 - [x] **Phase 3A（ViewModel 與清單端即時動態互動）**：`MainViewModel` 細粒度 `liveUpdateState` 切片、`UI-42` 清單級提醒時段視窗設定、`UI-22c` 頂部 60 分鐘手動上島操作列與 Android 13+ 權限請求流
 - [x] **Phase 3B（全域設定與診斷面板升級）**：`UI-47c` 新增常駐快速新增設定卡（`UI-51`）與 API 36+ `Promoted Notifications` 授權健檢列；升級長按 `UI-05` 隱藏診斷面板（`UI-52`，含通道覆寫與活躍摘要）；三語系 517 鍵 100% 對齊
-- [x] **Phase 4（治理文檔校正與實測 RC APK 分發）**：校正 5 份 `docs/*.md` 分冊（新增 `ADR-16`/`ADR-17`）、同步 `AGENTS.md` / `PROJECT_STATE.md`、通過完整驗證矩陣與 Release R8 建置並上傳 RC APK 至 Google Drive 待實機驗收
+- [x] **Phase 4(治理文檔校正與實測 RC APK 分發)**:校正 5 份 `docs/*.md` 分冊(新增 `ADR-016`/`ADR-017`),同步 `AGENTS.md` / `PROJECT_STATE.md`,通過完整驗證矩陣與 Release R8 建置並上傳 RC APK 至 Google Drive 待實機驗收
 
 ### 2.3 預留擴充掛鉤狀態（`[HOOK-01]` ～ `[HOOK-06]`）
 
@@ -113,7 +113,7 @@
 | `speech/` | 7 | `OfflineSpeechController.kt`、`OfflineSpeechChecker.kt`、`OfflineSpeechDiagnostics.kt`、`OfflineSpeechLocaleMatcher.kt`、`OfflineSpeechModels.kt`、`OfflineSpeechSettingsCard.kt`、`OfflineSpeechDiagnosticsPanel.kt` |
 | `reminder/` | 12 | `ReminderModalContent.kt`（`UI-42`）、`ReminderConfigContent.kt`、`ReminderConfigChips.kt`、`ReminderConfigSections.kt`、`ReminderLiveWindowSection.kt`（清單級提醒即時動態時段視窗開關與結束時間列）、`ReminderReliabilityComponents.kt`（含 API 36+ `Promoted Notifications` 狀態列）、`TactileDrumWheel.kt`（`UI-43`）、`SmartFourSlotTimeInput.kt`、`SmartTimeInputState.kt`、`CapsuleDatePickerOverlay.kt`（`[HOOK-05]`）、`SnoozeSliderTrack.kt`、`SnoozeOverlayContent.kt`（`UI-50` 介面） |
 | `colorpicker/` | 4 | `ThemeColorPickerModal.kt`（`UI-47d`，Guard 3 唯一色盤白名單）、`ColorPickerState.kt`、`HsvColorControls.kt`、`MiniAppColorPreviewWindow.kt` |
-| `tactile/` | 8 | `SlideOutCancelModifier.kt`（`ADR-09`）、`TactileButtons.kt`、`KeyboardFocusTracker.kt`、`TactileHaptics.kt`、`HapticWaveformCatalog.kt`、`TactileSounds.kt`、`SoundEffectCatalog.kt`（`[HOOK-06]`）、`MotionMath.kt` |
+| `tactile/` | 8 | `SlideOutCancelModifier.kt`(`ADR-009`),`TactileButtons.kt`,`KeyboardFocusTracker.kt`,`TactileHaptics.kt`,`HapticWaveformCatalog.kt`,`TactileSounds.kt`,`SoundEffectCatalog.kt`(`[HOOK-06]`),`MotionMath.kt` |
 | `modal/` | 15 | `ScopedModalOverlay.kt`（`UI-37`）、`TotalCheckScopedModalWiring.kt`、`ModalPanelContainer.kt`、`ChecklistModalContent.kt`、`ChecklistActionModals.kt`（`UI-40`/`41`/`47b`）、`CreateChecklistModalContent.kt`（`UI-39`）、`CreateChecklistPreviewSection.kt`、`TagModalsContent.kt`（`UI-45`/`46`）、`LiquidTabBar.kt`（`UI-38`）、`LiquidFixedTagIconRow.kt`、`MoreTagIconsPopup.kt`、`TagPoolEditorSection.kt`、`TagIconCatalog.kt`、`LiveUpdateDiagnosticsModal.kt`（`UI-52` 隱藏診斷面板）、`LiveUpdateDiagnosticsSections.kt` |
 | `settings/global/` | 7 | `GlobalSettingsModal.kt`（`UI-47c`）、`TotalCheckGlobalSettingsWiring.kt`、`GlobalPreferenceCards.kt`、`QuickAddNotificationSettingsCard.kt`（`UI-51` 通知列常駐快速新增設定卡）、`AppBackupSettingsCard.kt`、`AppBackupConfirmCard.kt`、`BackupSessionController.kt` |
 

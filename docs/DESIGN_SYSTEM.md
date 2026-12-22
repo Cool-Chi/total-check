@@ -66,7 +66,7 @@
 
 | 原語 / 元件 | 所在檔案 | 設計用途與關鍵紀律 |
 | :--- | :--- | :--- |
-| **`SlideOutCancelModifier` + `Tactile*` 按鈕家族** | `ui/main/tactile/SlideOutCancelModifier.kt`、`ui/main/tactile/TactileButtons.kt` | 提供 `Modifier.slideOutCancelClickable`、`TactileButton`、`TactileTextButton`、`TactileIconButton`（按下 `0.94f` 下沉、`44.dp` 滑出衰減取消、派發 `TactileClickFeedback`）。**使用自訂 `.drawBehind`/`.background` 時，本修飾符必須置於繪製層之前**（見 `ADR-09`）。 |
+| **`SlideOutCancelModifier` + `Tactile*` 按鈕家族** | `ui/main/tactile/SlideOutCancelModifier.kt`,`ui/main/tactile/TactileButtons.kt` | 提供 `Modifier.slideOutCancelClickable`,`TactileButton`,`TactileTextButton`,`TactileIconButton`(按下 `0.94f` 下沉,`44.dp` 滑出衰減取消,派發 `TactileClickFeedback`).**使用自訂 `.drawBehind`/`.background` 時,本修飾符必須置於繪製層之前**(見 `ADR-009`). |
 | **`LiquidTabBar`** | `ui/main/modal/LiquidTabBar.kt` | 非對稱雙彈簧液態分段指示器（`UI-38`），用於 2–4 段模式與角色切換。 |
 | **`ScopedModalHost` / `ModalPanelContainer`** | `ui/main/modal/ScopedModalOverlay.kt`、`ui/main/modal/ModalPanelContainer.kt` | 局部模態彈窗宿主（`UI-37`），記憶軟鍵盤高度首幀零跳動定錨並凍結背景 IME。 |
 | **`LiquidFixedTagIconRow` / `TagPoolEditorSection`** | `ui/main/modal/LiquidFixedTagIconRow.kt`、`ui/main/modal/TagPoolEditorSection.kt`、`ui/main/modal/TagIconCatalog.kt` | 固定 6 格非滑動液態圖示選擇列＋「⋯」氣泡浮窗，以及全域／清單共用標籤池原地再編輯原語。 |
