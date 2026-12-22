@@ -36,7 +36,7 @@ import kotlin.math.hypot
 import com.example.totalcheck.ui.main.FloatValueHolder
 
 /**
- * 嚴守 ADR-05：單項進入原地編輯時之「單次目標鎖定＋臨界阻尼無過衝曲線」置中副作用。
+ * 嚴守 ADR-005：單項進入原地編輯時之「單次目標鎖定＋臨界阻尼無過衝曲線」置中副作用。
  *
  * 1. Android 11+ 優先以 WindowInsets.imeAnimationTarget（110ms 逾時備援）單次鎖定鍵盤目標高度，
  *    不隨鍵盤微幅動畫二次重校。

@@ -46,7 +46,7 @@ import com.example.totalcheck.ui.main.tactile.smoothstep
 /**
  * UI-14 資訊卡重置鈕（88×40dp ⇄ 30×30dp 關閉鈕同步形變元件）。
  *
- * 嚴守 ADR-09（INV-05）：`.slideOutCancelClickable(...)` 必須置於 `.clip(morphShape)` 與
+ * 嚴守 ADR-009（INV-05）：`.slideOutCancelClickable(...)` 必須置於 `.clip(morphShape)` 與
  * `.drawBehind { ... }` 之前，避免按壓縮小時外層 1x 背景露出一圈淺色邊框。
  */
 @Composable
@@ -95,7 +95,7 @@ internal fun MorphingResetCloseButton(
                     placeable.placeRelative(0, 0)
                 }
             }
-            // [ADR-09 / INV-05] 須先套用 slideOutCancelClickable（內含縮放 graphicsLayer 與按壓暗化），再繪製背景與邊框
+            // [ADR-009 / INV-05] 須先套用 slideOutCancelClickable（內含縮放 graphicsLayer 與按壓暗化），再繪製背景與邊框
             .slideOutCancelClickable(
                 enabled = morphButtonEnabled,
                 shape = morphShape,

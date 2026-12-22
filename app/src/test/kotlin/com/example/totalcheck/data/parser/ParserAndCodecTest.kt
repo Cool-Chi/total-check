@@ -474,7 +474,7 @@ class ParserAndCodecTest {
             exportedAtMillis = 1_765_000_000_000L,
         )
 
-        // ADR-04: Offline voice settings are device-bound and MUST NOT be persisted in backup JSON
+        // ADR-004: Offline voice settings are device-bound and MUST NOT be persisted in backup JSON
         assertFalse(json.contains("voice", ignoreCase = true))
         assertFalse(json.contains("speech", ignoreCase = true))
 

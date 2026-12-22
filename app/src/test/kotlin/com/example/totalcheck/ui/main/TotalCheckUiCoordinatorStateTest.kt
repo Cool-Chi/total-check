@@ -15,7 +15,7 @@ import org.junit.Test
 /**
  * Pure JVM tests covering [UiOverlayStateMachine] and [UiOverlayState] invariants:
  * modal/global-settings/inline-edit mutual exclusion, exit-animation race guards,
- * settings panel focus tracking, and ADR-05 IME freeze rules.
+ * settings panel focus tracking, and ADR-005 IME freeze rules.
  */
 class TotalCheckUiCoordinatorStateTest {
 

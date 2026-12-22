@@ -26,7 +26,7 @@ import java.lang.ref.WeakReference
  * 1. **View 系統手勢直通通道**：於 [ProvideTactileHaptics] 透過 [WeakReference] 綁定 [LocalView]，
  *    核心互動直通 OEM 主動煞車系統手勢波形（帶 [HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING]），
  *    若系統全域觸控震動關閉則自動無縫回退至 `Vibrator` 觸控通道，確保仍嚴格獨立依 App 內 [HapticSettings] 運作。
- * 2. **三順位零拖尾波形分派**：透過 [HapticWaveformCatalog] 預建單一不可變波形庫（詳見 ADR-14）。
+ * 2. **三順位零拖尾波形分派**：透過 [HapticWaveformCatalog] 預建單一不可變波形庫（詳見 ADR-014）。
  * 3. **充足煞車靜音間隔（48–65ms）**：所有雙段組合拉開靜音煞停空檔，確保段落分明不糊成一團。
  * 4. **搶佔式 `vibrator.cancel()`**：連續快速點擊（`< 60ms`）與高優先權事件先切斷殘餘佇列再擊發，杜絕波形重疊。
  * 5. **橋接操作音效（解耦開關）**：於 [ProvideTactileHaptics] 自動掛載 [LocalTactileSounds]，

@@ -198,7 +198,7 @@ fun CapsuleProgressModule(
                 scaleY = s
                 transformOrigin = TransformOrigin(0.5f, 0.5f)
             }
-            // ADR-06 零重組外層高度插值：僅於 Layout 階段讀取 transitionProgressAnim，同步 1:1 推動下方項目堆疊列表
+            // ADR-006 零重組外層高度插值：僅於 Layout 階段讀取 transitionProgressAnim，同步 1:1 推動下方項目堆疊列表
             .infoCardExpandHeightLayout(
                 state = holdExpandState,
                 minNaturalCardHeightPx = minNaturalCardHeightPx,
@@ -334,7 +334,7 @@ fun CapsuleProgressModule(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        // ADR-07：鎖定於 2x + 16dp 目標高度，避免展開彈簧或高度變化期間反覆重測內部輪播造成卡頓
+                        // ADR-007：鎖定於 2x + 16dp 目標高度，避免展開彈簧或高度變化期間反覆重測內部輪播造成卡頓
                         .layout { measurable, constraints ->
                             val fixedHeight = (
                                 holdExpandState.baseCardHeightPxHolder[0].coerceAtLeast(minNaturalCardHeightPx) * 2 +

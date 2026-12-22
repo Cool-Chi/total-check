@@ -52,7 +52,7 @@ import kotlin.math.sin
 import com.example.totalcheck.ui.main.tactile.rememberTactileHaptics
 
 /**
- * UI-23 項目堆疊列表：自訂零重組 Layout 與 Placement 物理計算引擎（嚴守 ADR-06 1:1 高度推移）。
+ * UI-23 項目堆疊列表：自訂零重組 Layout 與 Placement 物理計算引擎（嚴守 ADR-006 1:1 高度推移）。
  * 於 Measure 階段一次建構 O(1) indexByKey 查詢表，消除 Placement 階段 O(N^2) indexOf 掃描。
  */
 @Composable

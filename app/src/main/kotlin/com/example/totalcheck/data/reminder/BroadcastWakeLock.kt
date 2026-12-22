@@ -10,7 +10,7 @@ private const val REMINDER_WAKE_LOCK_TAG = "totalcheck:reminder_wake"
 private const val REMINDER_WAKE_LOCK_TIMEOUT_MS = 10_000L
 
 /**
- * 背景 [BroadcastReceiver] 共用安全執行骨架（嚴守 ADR-12）：
+ * 背景 [BroadcastReceiver] 共用安全執行骨架（嚴守 ADR-012）：
  * 統一以 [BroadcastReceiver.goAsync] 延長廣播存活時間並取得 10 秒 [PowerManager.PARTIAL_WAKE_LOCK]，
  * 於協程結束或異常退出之 `finally` 區塊內保證釋放喚醒鎖並呼叫 `pendingResult.finish()`。
  */

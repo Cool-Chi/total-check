@@ -217,7 +217,7 @@ internal fun rememberTotalCheckUiCoordinatorState(
     val isSettingsTextInputFocused = overlay.isSettingsTextInputFocused
     val isSettingsEditingText = overlay.isSettingsEditingText(activeChecklistId)
     val isModalPresent = coordinator.isModalPresent
-    // 嚴守 ADR-05：頁籤改名或目前作用中清單設定面板展開期間，主資訊卡維持凍結不塌縮
+    // 嚴守 ADR-005：頁籤改名或目前作用中清單設定面板展開期間，主資訊卡維持凍結不塌縮
     val shouldFreezeMainIme = isModalPresent || overlay.shouldFreezeMainIme(activeChecklistId)
     val shouldFreezeQuickBarIme = isModalPresent || overlay.shouldFreezeQuickBarIme(activeChecklistId)
 

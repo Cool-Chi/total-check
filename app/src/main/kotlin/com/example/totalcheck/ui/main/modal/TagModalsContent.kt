@@ -49,7 +49,7 @@ import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
 import com.example.totalcheck.ui.main.tactile.slideOutCancelClickable
 
 /**
- * UI-45 項目標籤彈窗內容（合併列表、依 ADR-10 區分全域實心／清單空心圖示）。
+ * UI-45 項目標籤彈窗內容（合併列表、依 ADR-010 區分全域實心／清單空心圖示）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
