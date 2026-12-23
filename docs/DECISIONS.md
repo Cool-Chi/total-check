@@ -33,3 +33,5 @@
 | **ADR-015** | 三語系同步與台灣繁中標準 | 嚴禁於 UI 硬編碼字串, 引入簡體或大陸用語; 修改 strings.xml 必須三語系鍵集合 100% 同步零差集 | ADR-015.md |
 | **ADR-016** | 超級島與即時動態降級鏈 | 即時動態嚴禁宣告 INTERNET 或繞過三層降級鏈與 runCatching 強呼單一通道防閃退; 嚴禁將 PoC 頻道混入正式排程 | ADR-016.md |
 | **ADR-017** | 雙軌通知隔離與防轉圈安全 | 雙軌通知頻道與 ID 嚴禁合併; 僅 0x25 允 FLAG_MUTABLE 且須顯式 Receiver 與 finally 重發防轉圈; 本機鍵禁跨機備份覆寫 | ADR-017.md |
+| **ADR-018** | SAF 匯入上限與協程取消安全 | SAF 匯入一律經 DocumentUriReader 施 2 MB 雙上限防 OOM; 協程容錯必須用 runSuspendCatching, 嚴禁吞 CancellationException | ADR-018.md |
+| **ADR-019** | 零重組動效, 等寬數字與無障礙 | 高頻動效一律下沉繪製或排版層禁每幀重組並須尊 LocalReducedMotion; 時間計數必須啟用 tnum; 互動目標須維持 48.dp, 補齊語意與非手勢替代路徑 | ADR-019.md |
