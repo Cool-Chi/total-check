@@ -53,7 +53,7 @@ internal class HapticEffectBank(
 )
 
 /**
- * 單一標準觸覺波形庫建構器（嚴守 ADR-14）：
+ * 單一標準觸覺波形庫建構器（嚴守 ADR-014）：
  * 集中管理硬體原語探測、三順位零拖尾回退鏈與 View 手勢常數映射。
  */
 internal object HapticWaveformCatalog {

@@ -101,7 +101,7 @@ class ChecklistRepositoryTest {
             h.events,
         )
 
-        // Checking an item must never alter its in-place ordering (ADR-01)
+        // Checking an item must never alter its in-place ordering (ADR-001)
         h.repo.setItemChecked(secondId, true)
         val afterCheck = h.repo.getItemsByChecklist(listId)
         assertEquals(listOf(secondId, firstId), afterCheck.map { it.id })
@@ -578,7 +578,7 @@ class ChecklistRepositoryTest {
         assertEquals(1, h.ports.liveUpdateSyncPort.notifyCount)
         assertEquals(2, h.logDao.logs.count { it.actionType == ItemStatusLogEntity.ActionType.CREATED })
 
-        // Appending must keep tail semantics intact (ADR-01)
+        // Appending must keep tail semantics intact (ADR-001)
         h.events.clear()
         val appendedIds = h.repo.appendItemsToChecklist(
             checklistId = listId,

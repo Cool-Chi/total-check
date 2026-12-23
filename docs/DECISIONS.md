@@ -1,23 +1,38 @@
-# TotalCheck — 架構與防回歸決策紀錄（`docs/DECISIONS.md`）
+<!-- tpl: DECISIONS v1.1 | snapshot: tpl-2026.12.4 -->
+# TotalCheck 決策索引 (DECISIONS.md)
 
-> 所有架構變更或重構前必須先核對本表，**嚴禁推翻下列已定案決策或改回禁止事項**。
+> 冷啟動只讀本檔. 任務觸及某 ADR 所涵蓋之區域時, 才讀 docs/decisions/ADR-NNN.md 全文 (檔名見索引「全文位置」). 新增 ADR 須同次提交寫入索引列與葉節點; 葉節點含檔頭表 (ID, 標題, 狀態, 日期, 取代關係) 與四節 (決策內容, 為何如此設計 (Why), 嚴禁改回事項, 對應程式碼位置). 索引結論為摘要, 與全文衝突時以全文為準.
 
-| 編號 | 決策內容 | 為何如此設計（Why） | 嚴禁改回事項 | 對應程式碼位置 |
-| :--- | :--- | :--- | :--- | :--- |
-| **`ADR-01`** | **主列表原位勾選不沉底** | 隨身清點強調高頻肌肉記憶與空間穩定性，勾選後項目立即跳動或沉底會破壞視覺錨點並增加誤觸率。 | 嚴禁於 `ChecklistDao` 或 `MainViewModel` 依 `isChecked` 排序；查詢必須固定 `ORDER BY sortOrder ASC, id DESC`。 | `data/local/ChecklistDao.kt`、`data/repository/ChecklistRepository.kt`、`ui/main/MainViewModel.kt` |
-| **`ADR-02`** | **棄 Jetpack Glance 改原生 `RemoteViews` 直出引擎** | Glance 在多欄自適應 `<ListView>`、API 26–30 相容性、水波紋延遲與即時色彩同步上限制多且耗電；原生 `RemoteViews` 可做到 `< 3ms` 熱路徑與精準版面。 | 嚴禁引入 `androidx.glance.*`；嚴禁無版本閘控或透過反射呼叫 `setColorStateList`（僅允許於 `SDK_INT >= S` 閘控分支呼叫官方 API）。 | `data/widget/DirectWidgetRenderer.kt`、`data/widget/GridWidgetRenderer.kt`、`data/widget/GridWidgetTileBinder.kt`、`data/widget/CounterBarWidgetRenderer.kt`、`data/widget/WidgetSyncManager.kt`、`data/widget/WidgetSnapshotStore.kt`、`data/widget/WidgetThemePalette.kt` |
-| **`ADR-03`** | **維持單一 `:app` 模組＋Package 分層隔離** | 本專案為單頁純離線 App，拆多模組只會增加 Gradle 同步成本與建置複雜度；以 Package 契約＋`Guard 6` 靜態守門腳本即可守住依賴方向並達 0 債務隔離。 | 嚴禁無故拆分 Gradle multi-module；嚴禁在 `data/` 新增對 `ui/` 或 Compose 的反向依賴。 | `app/build.gradle.kts`、`app/compose_stability.conf`、`docs/ARCHITECTURE.md` §2 |
-| **`ADR-04`** | **100% 純離線零 `INTERNET`＋離線語音排除於全量備份** | 隱私與零網路依賴為核心產品承諾；離線語音仰賴裝置本地 `RecognitionService`（`RECORD_AUDIO` + `<queries>`），不同手機引擎元件不互通。 | 嚴禁宣告 `INTERNET` 權限或導入網路套件；嚴禁將裝置相依之 `voice_input_mode` / `voice_preferred_service` 寫入全量備份覆蓋他機設定。 | `AndroidManifest.xml`、`ui/main/speech/OfflineSpeechController.kt`、`data/parser/AppBackupCodec.kt` |
-| **`ADR-05`** | **行內編輯 `imeAnimationTarget` 單次鎖定置中與資訊卡收合凍結** | 鍵盤動畫過程中多次重算座標會導致卡片「上、下、上」跳動；設定面板或頁籤改名期間收合資訊卡會導致輸入框塌縮；一般結束編輯呼叫退場錨點鎖定會將中間項目頂到最上方。 | 嚴禁在行內編輯期間隨鍵盤微幅動畫重算目標位置；嚴禁在一般結束編輯時呼叫 `beginExitAnchorLock`（僅限編輯中封存移除）；嚴禁在設定面板或頁籤改名期間允許資訊卡收合。 | `ui/main/list/ChecklistPageContent.kt`、`ui/main/list/BidirectionalStackedCardList.kt`、`ui/main/list/StackedCardScrollLayout.kt`、`ui/main/list/InlineEditCenteringEffect.kt`、`ui/main/TotalCheckScreen.kt` |
-| **`ADR-06`** | **資訊卡設定面板展開 1:1 零重組向下推移項目堆疊列表** | 設定面板直接從**清單資訊卡**原地展開至 `2x (+16.dp)`，透過 `progressCardHeightState` 在 `Layout` Placement 階段直驅 `topInsetPxProvider`，確保 60/120fps 零重組且不遮擋清單項目。 | 嚴禁改為重組驅動的 `Spacer` / `padding` 動畫，或改以蓋住列表的傳統底部彈窗取代原地推移。 | `ui/main/list/ChecklistPageContent.kt`、`ui/main/infocard/CapsuleProgressModule.kt`、`ui/main/infocard/InfoCardHoldExpandState.kt`、`ui/main/list/BidirectionalStackedCardList.kt`、`ui/main/list/StackedCardScrollLayout.kt` |
-| **`ADR-07`** | **資訊卡設定面板幾何隔離與 Center-focus Scaling 焦點／業務解耦** | 頂部 `22.dp` 液態指示條與 `30.dp` 關閉鈕同軸齊平，輪播固定始於 `Y = 48.dp` 搭 `pivotY = 0.90f` 與 `+4.dp` 微降可杜絕重疊；視覺縮放走 Draw/GraphicsLayer、業務狀態走 `settledPage` 可免於滑動掉幀。 | 嚴禁將設定輪播起點上移重疊關閉鈕區域；嚴禁在 `HorizontalPager` 捲動每幀回寫 Composition 業務狀態。 | `ui/main/infocard/InfoCardSettingsPanel.kt`、`ui/main/infocard/LiquidSettingsPageIndicator.kt`、`ui/main/infocard/InfoCardSettingsContract.kt`、`ui/main/infocard/CapsuleProgressModule.kt`、`ui/main/infocard/MorphingResetCloseButton.kt` |
-| **`ADR-08`** | **全域設定面板頂部留白 `62.dp` 與無副標精簡卡片** | 保留 `top = 62.dp`（高於 `56.dp` **頂部標題列**）讓**頂欄設定鈕**維持可見並形成明確關閉／回溯錨點；去除設定卡片右上角 `labelSmall` 副標小字可大幅降低視覺噪訊。 | 嚴禁將**全域設定面板**覆蓋**頂部標題列**；嚴禁於全域或資訊卡設定卡片標題右上角加回多餘副標小字。 | `ui/main/settings/global/GlobalSettingsModal.kt`、`ui/main/settings/global/GlobalPreferenceCards.kt`、`ui/main/settings/global/AppBackupSettingsCard.kt`、`ui/main/speech/OfflineSpeechSettingsCard.kt`、`ui/main/infocard/*` |
-| **`ADR-09`** | **自訂繪製按鈕修飾符順序與自訂色彩自動關動態取色** | 若 `.slideOutCancelClickable` 置於 `.drawBehind` 之後，按壓 `0.94f` 縮放時外圍會露出一圈 `1.0x` 未縮放背景；套用自訂色若不關閉 `use_dynamic_color` 會被系統 Monet 色盤靜默覆蓋。 | 嚴禁將 `.slideOutCancelClickable` 寫在自訂 `.clip()` / `.drawBehind` / `.background` 之後；嚴禁儲存 `UI-47d` 自訂色卻未關閉動態取色或未通知小工具刷新。 | `ui/main/tactile/SlideOutCancelModifier.kt`、`ui/main/tactile/TactileButtons.kt`、`ui/main/infocard/MorphingResetCloseButton.kt`、`ui/main/infocard/ProgressSummaryContent.kt`、`data/preferences/UserPreferencesRepository.kt`、`data/theme/ThemeColorMath.kt` |
-| **`ADR-10`** | **雙層標籤 Token（全域實心 vs `#list:` 清單空心）與原地再編輯** | 以實心／空心圖示與 `#list:` 前綴區分作用域，既可在合併式彈窗免去冗長分組標題，又能在切頁與跨清單遷移時精準隔離清單專屬標籤；原地再編輯需一次同步全部套用項目。 | 嚴禁混用全域與清單標籤圖示風格；嚴禁取消 `#list:` 前綴區隔；嚴禁改名標籤後遺漏同步既有項目 `tags` 與小工具。 | `data/model/TagCatalog.kt`、`ui/main/modal/TagIconCatalog.kt`、`ui/main/modal/TagPoolEditorSection.kt`、`ui/main/modal/LiquidFixedTagIconRow.kt`、`data/repository/ChecklistRepository.kt`、`data/repository/TagSyncHelper.kt` |
-| **`ADR-11`** | **提醒純視覺雙行排版與 `REMINDER` / `AUTO_RESTORE` 語意分離** | **項目提醒時間（`UI-27`）**過往可點擊容易在勾選卡片時誤觸，移除點擊事件並採置中雙行垂直排版（週期略過緊接「略過」前綴）大幅提升辨識度；自動復原屬靜默還原，不可混淆為鬧鐘鈴鐺。 | 嚴禁恢復 `UI-27` 獨立點擊攔截；嚴禁讓 `AUTO_RESTORE` 發出提醒通知、點亮小工具鈴鐺或於項目卡片疊加多餘徽章。 | `ui/main/list/CapsuleCheckItemSubComponents.kt`、`ui/main/list/CapsuleItemStatusFlipWindow.kt`、`ui/main/list/CapsuleCheckItemRow.kt`、`data/repository/ReminderRepository.kt`、`data/widget/WidgetSyncManager.kt` |
-| **`ADR-12`** | **`setAlarmClock` + 10 秒 `PARTIAL_WAKE_LOCK` + 12 小時過期補發** | 離線 App 在深度 Doze 或 OEM 省電策略下易遺漏一般精準鬧鐘，且 `BroadcastReceiver` 非同步協程若無喚醒鎖會在休眠中斷；12 小時補發窗口可在關機重開後挽救重要清點提醒。 | 嚴禁將 `KIND_REMINDER` 退回一般不準時排程；嚴禁移除雙 Receiver 的 `goAsync()` 與 `finally` 釋放之 `PARTIAL_WAKE_LOCK`。 | `data/reminder/ReminderScheduler.kt`、`data/reminder/ReminderBroadcastReceiver.kt`、`data/reminder/ReminderBootReceiver.kt`、`data/reminder/BroadcastWakeLock.kt` |
-| **`ADR-13`** | **`SnoozeOverlayActivity`（`UI-50`）隔離透明任務棧與安全取消閉環** | 從通知列調整延後時間若拉起 `MainActivity` 會打斷使用者當前 App；使用 `PendingIntent.getActivity` 遵守 Android 12+ Notification Trampoline 禁令，搭配隔離任務棧與「排程成功才清通知」守住零遺漏底線。 | 嚴禁改用 Broadcast 轉發啟動 Activity（違反 Trampoline 禁令）；嚴禁讓延後浮層拉起主畫面或留存多工紀錄；嚴禁在使用者取消滑動或點擊遮罩時誤刪原通知。 | `ui/main/SnoozeOverlayActivity.kt`、`ui/main/reminder/SnoozeOverlayContent.kt`、`ui/main/reminder/SnoozeSliderTrack.kt`、`data/reminder/SnoozeOverlayContract.kt`、`data/reminder/NotificationHelper.kt`、`AndroidManifest.xml` |
-| **`ADR-14`** | **統一單一標準觸覺波形組並與 16 語意操作音效完全解耦** | 實測多檔震動強度在線性馬達與系統手勢通道上差異微弱且徒增維護複雜度，改採單一最佳主動煞車波形組（`48–65ms` 煞停間隔、`60ms` 搶佔）並與純離線 `SoundPool` 音效解耦開關（完全跟隨系統音量、靜音模式自動靜音）。 | 嚴禁恢復 `HapticIntensity` / `haptics_intensity` 三檔強度；嚴禁將音效開關綁死於觸覺開關或加入 App 內音量滑桿；嚴禁破壞舊版備份忽略 `haptics.intensity` 之向下相容性。 | `ui/main/tactile/TactileHaptics.kt`、`ui/main/tactile/HapticWaveformCatalog.kt`、`ui/main/tactile/TactileSounds.kt`、`ui/main/tactile/SoundEffectCatalog.kt` |
-| **`ADR-15`** | **三語系 100% 同步與台灣繁體中文慣用語標準** | 支援 App 內即時切換語系且冷啟動與小工具同步呈現，任何缺鍵（現行鍵數基準見 `PROJECT_STATE.md`）或硬編碼都會造成特定語系退回錯字；統一台灣繁體中文慣用語維持產品口吻一致。 | 嚴禁於 UI 硬編碼可見字串；嚴禁引入簡體字或中國大陸用語；嚴禁只改單一語系 `strings.xml` 而造成三語系鍵集合差集。 | `app/src/main/res/values*/strings.xml`、`data/preferences/AppLanguage.kt` |
-| **`ADR-16`** | **核准純離線 `io.github.d4viddf:hyperisland_kit:0.4.5` 與三層策略降級防線** | 小米 HyperOS 超級島與 Android 16 原生 Promoted Live Update 分屬不同裝置通道，`io.github.d4viddf:hyperisland_kit:0.4.5` 為純離線開源套件（0 網路權限與遙測），可於 HyperOS 輸出雙島進度；搭配 `LiveSurfaceRendererRouter` 三層策略鏈（`HyperIslandLiveRenderer` → `Android16LiveUpdateRenderer` → `LegacyOngoingLiveRenderer`）與 `runCatching` 逐層回退，可確保非目標機型與權限未開時不閃退且維持即時進度通知。 | 嚴禁為超級島或即時動態宣告 `INTERNET` 權限、接入雲端推播或遙測；嚴禁繞過三層降級鏈強呼單一通道而不捕捉異常；嚴禁將 PoC 頻道（`totalcheck_live_poc_channel` / `0x200000F1..F2`）混用於正式排程。 | `data/liveupdate/LiveSurfaceRenderer.kt`、`data/liveupdate/HyperIslandLiveRenderer.kt`、`data/liveupdate/Android16LiveUpdateRenderer.kt`、`data/liveupdate/LegacyOngoingLiveRenderer.kt`、`data/liveupdate/LiveUpdatePocTester.kt` |
-| **`ADR-17`** | **雙軌通知隔離、`0x25` 唯一 `FLAG_MUTABLE` 安全紅線與防轉圈契約** | 軌道 A（Live Session `totalcheck_live_session_channel`，`0x20000000` 空間）具時段生命週期與手動滑掉 `DISMISSED` 防重彈語意，軌道 B（常駐快速新增 `totalcheck_quick_add_channel`，單例 `0x30000001` 完全靜音）為長期單一入口，分道隔離可免於互相覆蓋並與定時提醒（`totalcheck_reminders_channel`）分離；`RemoteInput` 依系統規範須採 `FLAG_MUTABLE`，以顯式 `LiveNotificationActionReceiver`（`exported="false"`）＋唯一 `data` URI 封堵劫持風險，並於 `finally` 立即重發 `0x30000001` 消除系統轉圈卡死。 | 嚴禁合併軌道 A 與軌道 B 頻道或共用通知 ID；嚴禁對 `KIND_QUICK_ADD_REPLY (0x25)` 以外任何通知 `PendingIntent` 使用 `FLAG_MUTABLE` 或省略顯式 Receiver 與唯一 URI；嚴禁移除 `finally` 重發 `0x30000001` 防轉圈；嚴禁將 4 組本機專屬鍵納入跨機備份覆寫。 | `data/liveupdate/LiveSessionCoordinator.kt`、`data/liveupdate/QuickAddNotificationManager.kt`、`data/liveupdate/LiveNotificationActionReceiver.kt`、`data/liveupdate/LiveSurfaceModels.kt`、`data/common/PendingIntentRequestCodes.kt`、`data/parser/AppBackupCodec.kt` |
+## 1. 核心約束
+
+- 行內編輯僅以 imeAnimationTarget 單次鎖定置中; 一般結束禁呼 beginExitAnchorLock; 改名或開設定禁收合資訊卡 (ADR-005)
+- 全域設定面板須保留頂部 62.dp 留白免覆蓋頂部標題列; 全域與資訊卡設定卡片標題右上角嚴禁加回副標小字 (ADR-008)
+- .slideOutCancelClickable 嚴禁置於 .clip/.drawBehind/.background 之後; 存自訂色須關動態取色並刷小工具 (ADR-009)
+- 項目提醒時間 (UI-27) 嚴禁恢復獨立點擊; AUTO_RESTORE 屬靜默復原, 禁發提醒通知, 點亮小工具鈴鐺或疊加徽章 (ADR-011)
+- 延後浮層 (UI-50) 嚴禁用 Broadcast 轉發啟 Activity, 禁拉起主畫面或留多工, 僅排程成功才清原通知 (ADR-013)
+- 即時動態嚴禁繞過三層策略降級鏈與 runCatching 強呼單一通道; 嚴禁將 PoC 頻道混用於正式排程 (ADR-016)
+- 雙軌通知頻道與 ID 嚴禁合併; 僅 0x25 允 FLAG_MUTABLE (須顯式 Receiver/URI 與 finally 重發防轉圈); 本機鍵禁跨機覆寫 (ADR-017)
+
+## 2. ADR 索引
+
+| ID | 標題 | 一句話結論 | 全文位置 |
+| :--- | :--- | :--- | :--- |
+| **ADR-001** | 主列表原位勾選排序 | 勾選項目必須原位保留不沉底不跳動, 嚴禁依 isChecked 排序, 查詢一律固定 ORDER BY sortOrder ASC, id DESC | ADR-001.md |
+| **ADR-002** | 桌面小工具原生引擎 | 小工具一律以原生 RemoteViews 直出, 嚴禁引入 Glance; setColorStateList 僅限 API 31+ 官方閘控, 禁用反射 | ADR-002.md |
+| **ADR-003** | 單模組與套件分層隔離 | 必須維持單一 :app 模組並以 Package 隔離, 嚴禁拆多模組, 嚴禁 data/ 反向依賴 ui/ 或 Compose | ADR-003.md |
+| **ADR-004** | 純離線權限與語音備份 | 嚴禁宣告 INTERNET 權限或網路套件; 離線語音偏好 (voice_input_mode/preferred_service) 嚴禁寫入備份覆蓋他機 | ADR-004.md |
+| **ADR-005** | 行內編輯置中與收合凍結 | 編輯期間嚴禁隨鍵盤動畫重算置中致上下跳動; 一般結束禁呼 beginExitAnchorLock; 改名或開設定不得收合資訊卡 | ADR-005.md |
+| **ADR-006** | 資訊卡展開推移列表動效 | 資訊卡設定展開必須以 Layout Placement 零重組下推列表, 嚴禁改用 Spacer/padding 動畫或底部彈窗遮擋 | ADR-006.md |
+| **ADR-007** | 資訊卡設定輪播幾何解耦 | 設定輪播嚴禁上移重疊頂部關閉鈕與指示條; HorizontalPager 滑動每幀嚴禁回寫業務狀態, 必須走 settledPage | ADR-007.md |
+| **ADR-008** | 全域設定頂部留白與卡片 | 全域設定面板必須留頂部 62.dp 嚴禁覆蓋頂部標題列; 全域與資訊卡設定卡片右上角嚴禁加回副標小字 | ADR-008.md |
+| **ADR-009** | 按鈕按壓順序與自訂色彩 | .slideOutCancelClickable 嚴禁置於 clip/drawBehind/background 後防縮放露底; 存自訂色必須關動態取色並刷小工具 | ADR-009.md |
+| **ADR-010** | 雙層標籤作用域與改名同步 | 嚴禁混用全域實心與清單空心標籤圖示或取消 #list: 前綴; 原地改名標籤必須同步全部既有項目與小工具 | ADR-010.md |
+| **ADR-011** | 提醒排版與自動復原分離 | 項目提醒時間 (UI-27) 嚴禁恢復點擊防誤觸; AUTO_RESTORE 屬靜默復原, 嚴禁發通知, 亮小工具鈴鐺或疊徽章 | ADR-011.md |
+| **ADR-012** | 精準鬧鐘喚醒鎖與補發 | KIND_REMINDER 必須採 setAlarmClock 防休眠漏響並留 12 小時補發; 嚴禁移除 Receiver 之 goAsync 與 10 秒喚醒鎖 | ADR-012.md |
+| **ADR-013** | 延後提醒浮層與安全取消 | 延後浮層 (UI-50) 嚴禁 Broadcast 轉發啟頁, 拉起主畫面或留多工; 必須排程成功才清原通知, 取消不得誤刪 | ADR-013.md |
+| **ADR-014** | 觸覺波形與操作音效解耦 | 嚴禁恢復三檔震動強度或將音效綁死於觸覺與加音量滑桿; 音效必須隨系統音量並相容忽略舊備份 haptics.intensity | ADR-014.md |
+| **ADR-015** | 三語系同步與台灣繁中標準 | 嚴禁於 UI 硬編碼字串, 引入簡體或大陸用語; 修改 strings.xml 必須三語系鍵集合 100% 同步零差集 | ADR-015.md |
+| **ADR-016** | 超級島與即時動態降級鏈 | 即時動態嚴禁宣告 INTERNET 或繞過三層降級鏈與 runCatching 強呼單一通道防閃退; 嚴禁將 PoC 頻道混入正式排程 | ADR-016.md |
+| **ADR-017** | 雙軌通知隔離與防轉圈安全 | 雙軌通知頻道與 ID 嚴禁合併; 僅 0x25 允 FLAG_MUTABLE 且須顯式 Receiver 與 finally 重發防轉圈; 本機鍵禁跨機備份覆寫 | ADR-017.md |
+| **ADR-018** | SAF 匯入上限與協程取消安全 | SAF 匯入一律經 DocumentUriReader 施 2 MB 雙上限防 OOM; 協程容錯必須用 runSuspendCatching, 嚴禁吞 CancellationException | ADR-018.md |
+| **ADR-019** | 零重組動效, 等寬數字與無障礙 | 高頻動效一律下沉繪製或排版層禁每幀重組並須尊 LocalReducedMotion; 時間計數必須啟用 tnum; 互動目標須維持 48.dp, 補齊語意與非手勢替代路徑 | ADR-019.md |

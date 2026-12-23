@@ -1,4 +1,4 @@
-# TotalCheck — 操作音效系統與替換指南 (`docs/SOUND_EFFECTS_GUIDE.md`)
+# TotalCheck: 操作音效系統與替換指南 (`docs/SOUND_EFFECTS_GUIDE.md`)
 
 本文件說明 TotalCheck 純離線操作音效系統的架構、語意對照表，以及日後替換自訂音效檔（`res/raw`）或微調音量、音高與合成配方的方法。
 

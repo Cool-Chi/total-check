@@ -24,7 +24,7 @@ metadata:
 > **TotalCheck 專案適用邊界（強制優先遵守）**
 > - **核心受稽核元件清單**：`MainActivity`（launcher）、`SnoozeOverlayActivity`（`singleInstance`、`exported="false"` + `onNewIntent` `sessionId` 重置）、`ReminderBroadcastReceiver`（`exported="false"`）、`ReminderBootReceiver`（僅接收系統 Protected Broadcasts）、`TotalCheckWidgetReceiver` / `TotalCheckCounterWidgetReceiver`（`AppWidgetProvider`）、`TotalCheckWidgetViewsService`（API 26–30 `RemoteViewsService`，須具 `BIND_REMOTEVIEWS` 權限）、以及 SAF `DocumentUriReader`（強制 `2 MB` 上限）。
 > - **專案專屬契約**：
->   - `ADR-13`：通知啟動 `SnoozeOverlayActivity` 須以 `PendingIntent.getActivity` 搭配 `ComponentName.createRelative(context.packageName, SnoozeOverlayContract.ACTIVITY_CLASS_NAME)` 與 `PendingIntent.FLAG_IMMUTABLE` 直啟，嚴禁經由 BroadcastReceiver Trampoline。
+>   - `ADR-013`:通知啟動 `SnoozeOverlayActivity` 須以 `PendingIntent.getActivity` 搭配 `ComponentName.createRelative(context.packageName, SnoozeOverlayContract.ACTIVITY_CLASS_NAME)` 與 `PendingIntent.FLAG_IMMUTABLE` 直啟,嚴禁經由 BroadcastReceiver Trampoline.
 >   - `PendingIntent` `RequestCode`：一律採無重疊位元位移編碼（`(kind shl 24) or (id.toInt() and 0xFFFFFF)`）。
 >   - 本專案無自訂 `ContentProvider` 與跨 App AIDL `Service`，無須引入對應樣板。
 
@@ -77,7 +77,7 @@ preventing privilege escalation and unauthorized access.
 | Flag Name | Mutability | Recommended Use Case |
 |---|---|---|
 | `PendingIntent.FLAG_IMMUTABLE` | Immutable | **Default for all TotalCheck PendingIntents** (alarms, notifications, snooze overlay, widget buttons) |
-| `PendingIntent.FLAG_MUTABLE` | Mutable | Only when system must fill in extras (e.g., `RemoteViews` collection fill-in template — **MUST** pin explicit target component on the base `Intent`) |
+| `PendingIntent.FLAG_MUTABLE` | Mutable | Only when system must fill in extras (e.g., `RemoteViews` collection fill-in template; **MUST** pin explicit target component on the base `Intent`) |
 
 ### 3. Intent handling and redirection logic
 

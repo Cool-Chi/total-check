@@ -98,7 +98,7 @@ private val GlobalSettingsCollapseEasing = CubicBezierEasing(0.3f, 0.0f, 0.2f, 1
  * 全域設定面板（UI-47c）：
  * - 採全螢幕浮動彈窗架構，佔據安全區域內近乎完整螢幕空間（水平 12.dp、頂部保留 62.dp 露出頂欄設定鈕 UI-05、底邊距 10.dp、26.dp 圓角）。
  * - 進出場以頂欄設定鈕中心為真實 TransformOrigin 錨點，零重組平滑縮放展開並收縮回按鈕位置，同步帶動齒輪按鈕旋轉。
- * - 內容採單頁垂直捲動、分組膠囊卡片版面（嚴守 ADR-08 零副標小字）。
+ * - 內容採單頁垂直捲動、分組膠囊卡片版面（嚴守 ADR-008 零副標小字）。
  */
 @Composable
 internal fun GlobalSettingsModalOverlay(

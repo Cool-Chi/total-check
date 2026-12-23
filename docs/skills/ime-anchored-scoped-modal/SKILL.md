@@ -38,7 +38,7 @@ description: 輸入型彈窗跨會話記憶軟鍵盤高度，開啟首幀即定�
 ## 零重組與渲染管線設計 (Zero-Recomposition Pipeline)
 
 1. **面板進場全走 `panelProgressProvider: () -> Float`**：縮放 `lerp(0.92f, 1f, progress)`、位移 `lerp(20.dp, 0, progress)`、alpha 皆在 `graphicsLayer` 內讀取，動畫期間 0 重組。
-2. **抬升用 `graphicsLayer { translationY }`，不用 `imePadding()`**：避免鍵盤動畫每幀重新量測，並且「凍結背景 IME 傳遞」——置中面板不吃 IME inset，只吃自己的 `Animatable`。
+2. **抬升用 `graphicsLayer { translationY }`, 不用 `imePadding()`**: 避免鍵盤動畫每幀重測, 並「凍結背景 IME 傳遞」: 置中面板不吃 IME inset, 只吃 `Animatable`.
 3. **遮罩 alpha 走 `graphicsLayer { alpha = scrim.value }`**，色塊在 `drawBehind` 繪製，不隨 alpha 重組。
 4. **IME 觀測在 `snapshotFlow`**：把 inset 變化轉為 Flow，僅在符合門檻時更新記憶值。
 5. **session 隔離**：所有 state 用 `remember(sessionKey)`，每次開窗重置，記憶值則留在 Host 層跨會話保存。

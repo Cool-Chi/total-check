@@ -17,7 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 
 /**
  * 雙軌通知背景動作接收器（exported="false"）：
- * 全程包覆 withBroadcastWakeLock（ADR-12）與 runSuspendCatching（禁吞 CancellationException），
+ * 全程包覆 withBroadcastWakeLock（ADR-012）與 runSuspendCatching（禁吞 CancellationException），
  * 處理到點收島、手動滑掉標記 DISMISSED 與常駐快速新增 RemoteInput 置頂寫入。
  */
 class LiveNotificationActionReceiver : BroadcastReceiver() {
