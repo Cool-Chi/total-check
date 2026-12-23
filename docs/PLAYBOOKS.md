@@ -1,3 +1,4 @@
+<!-- tpl: PLAYBOOKS v1.0 | snapshot: tpl-2026.12.4 -->
 # TotalCheck 標準作業劇本 (`docs/PLAYBOOKS.md`)
 
 > 執行前先依 `AGENTS.md` §1 路由表讀權威文件. 寫入權限見 `AGENTS.md` §5.3; 版號字樣不入本檔.
@@ -67,6 +68,7 @@
 - [ ] **背景, 單色層與 README 圖示**: 確認 `ic_launcher_background.xml` 與 `#0B0D10` 一致並保留 `mipmap-anydpi-v26/ic_launcher*.xml` 適應性宣告; 提取 Alpha 生成純白剪影覆蓋 `drawable-*/ic_launcher_monochrome.png`; 同步更新 `docs/images/` 透明圖示與展示底圖供 `README.md` 引用.
 - [ ] **驗證與提交**: 跑通 `LOCAL_VERIFY_CMD`, 有實機 `.\gradlew :app:installDebug` 檢查裁切與主題圖標 (無實機跑 `.\gradlew :app:compileDebugKotlin`), 以 `chore(icon): ...` 顯式路徑提交.
 
+<!-- tpl: SOP7 v1.1 | snapshot: tpl-2026.12.4 -->
 ## SOP 7: `/goal` 連續執行與熔斷
 
 > 適用透過 `.local-plans/` 進度檔推進之多 Phase 任務; 連續 `/goal` 與手動推進共用進度檔與腳本 (`goal-snapshot`, `phase-closeout`, `goal-assert`). 通則見 `AGENTS.md` §5.1 (PowerShell 呼叫慣例), §5.2 (派工審核), §5.3 (寫入邊界與 `.local-plans/`).

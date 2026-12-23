@@ -1,3 +1,4 @@
+<!-- tpl: COMPONENTS v1.0 | snapshot: tpl-2026.12.4 -->
 # TotalCheck 元件清冊 (`COMPONENTS.md`)
 
 > 寫入者: AI Studio 於收尾 Phase 寫入 (AGENTS §5.3), 本機審. 所有需求, 規格與註解提及 UI 元件時一律使用本表「正式名稱」. 編號範圍: `UI-01~UI-52` (含已退役與子號; 詳見末節退役規則).

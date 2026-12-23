@@ -1,3 +1,4 @@
+<!-- tpl: PROJECT_STATE v1.0 | snapshot: tpl-2026.12.4 -->
 # TotalCheck 專案狀態 (`PROJECT_STATE.md`)
 
 > 本檔為本機專屬, AI Studio 嚴禁修改 (見 `AGENTS.md` §5.3); 收尾 Phase 之數據包由本機回流時統一寫入. 易變統計僅存於下表「現行實測基準」列, 他處以指標引用.
@@ -9,7 +10,7 @@
 | **目前版本** | `v1.2.0` (`versionCode = 10200`) |
 | **當前階段** | `v1.2.0` 簡化封版完成 (Phase 0~4 交付, 待基準文件遷移完成後補齊 `CHANGELOG.md` 與推送發版) |
 | **工具鏈與建置** | AGP `9.0.1`, Kotlin Compose `2.3.20`, KSP `2.3.6`, Compose BOM `2026.03.01`, Room `2.8.5`, DataStore `1.3.0`, `hyperisland_kit` `0.4.5` (核准純離線套件), JVM 17, `minSdk 26` / `targetSdk 36` / `compileSdk 36`, Release R8 + ShrinkResources, `app/compose_stability.conf` |
-| **現行實測基準** | `.kt` 201 支 (`main` 184 / `test` 16 / `androidTest` 1); 純 JVM 單元測試 14 suites / 120 tests (0 failures); `assembleDebugAndroidTest` 與 `assembleRelease` 通過; 靜態守門 8 項全綠 (Guard 3 遞迴掃描 `ui/main/**`, Guard 6 0 豁免 0 債務); 三語系 517 鍵 (`514 <string> + 3 <string-array>`) 100% 對齊; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 17 筆 |
+| **現行實測基準** | `.kt` 201 支 (`main` 184 / `test` 16 / `androidTest` 1); 純 JVM 單元測試 14 suites / 120 tests (0 failures); `assembleDebugAndroidTest` 與 `assembleRelease` 通過; 靜態守門 8 項全綠 (Guard 3 遞迴掃描 `ui/main/**`, Guard 6 0 豁免 0 債務); 三語系 517 鍵 (`514 <string> + 3 <string-array>`) 100% 對齊; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
 | **最後更新** | 2026-12-23 |
 
 ---
@@ -18,7 +19,7 @@
 
 | 主題 | 權威來源 |
 | :--- | :--- |
-| 決策與 Why (純離線, 單模組隔離, 原生小工具, 動效感官解耦, 即時動態等) | `docs/DECISIONS.md` (索引與 `ADR-001`~`ADR-017` 葉節點) |
+| 決策與 Why (純離線, 單模組隔離, 原生小工具, 動效感官解耦, 即時動態等) | `docs/DECISIONS.md` (索引與 `ADR-001`~`ADR-019` 葉節點) |
 | 分層與邊界 | `docs/ARCHITECTURE.md`; 鐵律見 `AGENTS.md` §3 |
 | 持久層, 偏好鍵, 備份與權限契約 | `docs/DATA_CONTRACTS.md` |
 | 視覺規範, UI 原語紅線與靜態守門 | `docs/DESIGN_SYSTEM.md`; `AGENTS.md` §4; `GUARD_CMD` |

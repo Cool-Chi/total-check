@@ -1,9 +1,13 @@
+<!-- tpl: CHANGELOG v1.0 | snapshot: tpl-2026.12.4 -->
 # TotalCheck 更新日誌 (`CHANGELOG.md`)
 
 本檔為各版變更與測試規模唯一家 (同步規則見 `AGENTS.md` §6.2).
 歷史版本 (`v0.10.0` ~ `v0.33.0`) 已歸檔至 `docs/archive/CHANGELOG_ARCHIVE.md`.
 
 ## [Unreleased]
+
+### 測試與工程品質
+- **基準文件重構**: 基準文件依跨專案模板重構 (snapshot tpl-2026.12.4): DECISIONS 轉為 7 條核心約束加索引加逐筆 ADR 葉節點 (ADR-001 至 ADR-019), ARCHITECTURE, COMPONENTS, DESIGN_SYSTEM, DATA_CONTRACTS, PLAYBOOKS, PROJECT_STATE 與 CHANGELOG 精簡或歸檔至預算內, AGENTS 補齊專案設定表與雙端寫入邊界, PLAYBOOKS 對齊 SOP 4/5/7 編號, 全倉文件與程式碼註解之 ADR 引用統一為三位補零.
 
 ## [v1.2.0] - 2026-12-21
 

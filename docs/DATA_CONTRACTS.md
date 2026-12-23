@@ -1,3 +1,4 @@
+<!-- tpl: DATA_CONTRACTS v1.0 | snapshot: tpl-2026.12.4 -->
 # TotalCheck 資料與介面契約 (`DATA_CONTRACTS.md`)
 
 > 寫入者: AI Studio 於收尾 Phase 寫入 (AGENTS §5.3), 本機審. 本檔為持久層, 鍵值, 備份與權限契約唯一家; 數值與版號以實碼為準, 遷移歷史不入.
