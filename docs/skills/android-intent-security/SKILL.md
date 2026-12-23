@@ -77,7 +77,7 @@ preventing privilege escalation and unauthorized access.
 | Flag Name | Mutability | Recommended Use Case |
 |---|---|---|
 | `PendingIntent.FLAG_IMMUTABLE` | Immutable | **Default for all TotalCheck PendingIntents** (alarms, notifications, snooze overlay, widget buttons) |
-| `PendingIntent.FLAG_MUTABLE` | Mutable | Only when system must fill in extras (e.g., `RemoteViews` collection fill-in template — **MUST** pin explicit target component on the base `Intent`) |
+| `PendingIntent.FLAG_MUTABLE` | Mutable | Only when system must fill in extras (e.g., `RemoteViews` collection fill-in template; **MUST** pin explicit target component on the base `Intent`) |
 
 ### 3. Intent handling and redirection logic
 

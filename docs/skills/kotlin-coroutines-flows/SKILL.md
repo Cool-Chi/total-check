@@ -1,6 +1,6 @@
 ---
 name: kotlin-coroutines-flows
-description: Kotlin Coroutines and Flow patterns for TotalCheck native Android — structured concurrency, FIFO serialization, StateFlow slicing, BroadcastReceiver goAsync, error handling, and pure JVM kotlinx-coroutines-test patterns. Use when writing or auditing coroutines, Flows, ViewModel state, widget sync, or unit tests.
+description: Kotlin Coroutines and Flow patterns for TotalCheck native Android: structured concurrency, FIFO serialization, StateFlow slicing, BroadcastReceiver goAsync, error handling, and pure JVM kotlinx-coroutines-test patterns. Use when writing or auditing coroutines, Flows, ViewModel state, widget sync, or unit tests.
 metadata:
   origin: ECC (tailored for TotalCheck)
   last-updated: '2026-12-16'
@@ -34,16 +34,16 @@ Process / AppDatabase Singleton
   └── BroadcastReceiver goAsync() bounded coroutine (with PARTIAL_WAKE_LOCK & finally finish)
 ```
 
-Always use structured concurrency — never `GlobalScope`:
+Always use structured concurrency, never `GlobalScope`:
 
 ```kotlin
 // BAD
 GlobalScope.launch { repository.sync() }
 
-// GOOD — scoped to ViewModel lifecycle
+// GOOD: scoped to ViewModel lifecycle
 viewModelScope.launch { repository.addItem(checklistId, label) }
 
-// GOOD — scoped to composable lifecycle
+// GOOD: scoped to composable lifecycle
 LaunchedEffect(key) { snackbarHostState.showSnackbar(message) }
 ```
 
@@ -163,7 +163,7 @@ try {
 }
 ```
 
-Never swallow `CancellationException` inside `runCatching` or `catch (t: Throwable)` — always rethrow it:
+Never swallow `CancellationException` inside `runCatching` or `catch (t: Throwable)`; always rethrow it:
 
 ```kotlin
 val result = runCatching { repository.updateItemTags(itemId, serialized) }
@@ -217,14 +217,14 @@ For unit tests directly exercising `OptimisticOverlayStore` or `TagFilterCoordin
 
 ### Rule 3: Zero Real Wall-Clock Dependencies
 
-Never use `Thread.sleep`, `System.currentTimeMillis()`, `LocalDate.now()`, or `ZoneId.systemDefault()` in coroutine tests — inject `clock: () -> Long`, `zone: ZoneId`, and `uptimeMillisProvider = { testScheduler.currentTime }`.
+Never use `Thread.sleep`, `System.currentTimeMillis()`, `LocalDate.now()`, or `ZoneId.systemDefault()` in coroutine tests; inject `clock: () -> Long`, `zone: ZoneId`, and `uptimeMillisProvider = { testScheduler.currentTime }`.
 
 ## Anti-Patterns to Avoid
 
-- Using `GlobalScope` — leaks coroutines with no structured cancellation
+- Using `GlobalScope`: leaks coroutines with no structured cancellation
 - Swallowing `CancellationException` inside `runCatching` or `catch (_: Throwable)`
 - Calling `Dispatchers.resetMain()` inside `runTest` instead of outside it
-- Mutating collections inside `MutableStateFlow` — always emit a new immutable copy via `_state.update { ... }`
-- Using `flowOn(Dispatchers.Main)` to collect — collection dispatcher belongs to the collector
+- Mutating collections inside `MutableStateFlow`: always emit a new immutable copy via `_state.update { ... }`
+- Using `flowOn(Dispatchers.Main)` to collect: collection dispatcher belongs to the collector
 - Creating a new `Flow` inside a `@Composable` body without `remember`
 - Launching a `BroadcastReceiver` coroutine without `goAsync()` + `finally { pendingResult.finish() }`
