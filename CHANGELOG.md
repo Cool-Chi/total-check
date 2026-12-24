@@ -6,12 +6,23 @@
 
 ## [Unreleased]
 
+## [v1.2.0] - 2026-12-24
+
+> 建立可長期擴充的雙軌即時動態通知 (Live Updates) 與通知列常駐快速新增基礎設施, 完成 Room `v6` 無損升級與三層策略降級渲染器, 並同步完成跨專案治理基準文件重構與自動化發版管線對齊.
+
+### 新增
+- **雙軌即時動態與三層策略渲染**: 新增獨立頻道 `totalcheck_live_session_channel` 與 `data/liveupdate/` 模組, 依裝置環境自動降級選擇 `HyperIslandLiveRenderer` (接入核准純離線套件 `hyperisland_kit:0.4.5`, 支援 HyperOS 焦點通知與進度環), `Android16LiveUpdateRenderer` (API 36 `NotificationCompat.ProgressStyle` 與 `POST_PROMOTED_NOTIFICATIONS`) 或 `LegacyOngoingLiveRenderer` (API 26~35 標準進行中進度條), 並以 `LiveSessionCoordinator` 單通道序列化與 45ms 防抖確保 App, 桌面小工具與即時動態三端同步.
+- **清單時段視窗與手動上島 (`UI-42`, `UI-22c`)**: 提醒設定彈窗 (`UI-42`) 為清單級提醒新增「啟用即時動態」開關與自訂結束時間點 (支援跨午夜「隔日 HH:mm」計算與起訖防呆); 資訊卡一般設定 (`UI-22c`) 新增「啟動即時動態 (60 分鐘) / 結束即時動態」手動臨時上島入口; 全勾完自動收島, 到點自動結束, 手動滑掉後本輪不再重複彈出, 點擊通知本體直接跳轉對應清單.
+- **通知列常駐快速新增 (`UI-51`)**: 新增獨立常駐頻道 `totalcheck_quick_add_channel`, 於全域設定面板加入「通知列常駐快速新增」設定卡 (`UI-51`), 選定目標清單常駐通知列並透過 `RemoteInput` 免開主程式單筆或多筆快速新增 (採 `prependItemsToChecklist` 批次置頂寫入, 與既有批次匯入尾端附加語意分離); 刪除目標清單時自動安全回退或關閉.
+- **即時動態診斷面板與可靠度健檢 (`UI-52`)**: 長按頂部設定鈕開啟隱藏即時動態診斷面板 (`UI-52`), 支援環境檢視, 測試 A/B 通道, 三段式渲染模式覆寫 (`AUTO` / `ANDROID_NATIVE` / `LEGACY`) 與活躍 Session 狀態檢視; 全域通知可靠度健檢補齊 API 36 `canPostPromotedNotifications()` 狀態檢測與安全跳轉.
+
+### 變更與資料契約
+- **Room `v6` 無損升級與 DataStore 擴充**: `AppDatabase` 升級至 `v6` (`MIGRATION_5_6` 無損遷移), `ReminderEntity` 新增 `liveUpdateEnabled` 與 `windowEndMinuteOfDay` 欄位並維持 `AppBackupCodec` 雙向相容舊備份; Preferences DataStore 新增 4 組本機專屬鍵 (排除跨機備份覆寫).
+- **IPC 安全邊界與 R8 規則補強**: `PendingIntentRequestCodes` 擴充即時動態與快速新增專用編碼, 嚴格將 `FLAG_MUTABLE` 限縮於顯式綁定 `LiveNotificationActionReceiver` 之 `RemoteInput` 唯一例外, 全程包覆喚醒鎖並補齊 `app/proguard-rules.pro` `-keep` 保護.
+
 ### 測試與工程品質
-- **基準文件重構**: 基準文件依跨專案模板重構 (snapshot tpl-2026.12.4): DECISIONS 轉為 7 條核心約束加索引加逐筆 ADR 葉節點 (ADR-001 至 ADR-019), ARCHITECTURE, COMPONENTS, DESIGN_SYSTEM, DATA_CONTRACTS, PLAYBOOKS, PROJECT_STATE 與 CHANGELOG 精簡或歸檔至預算內, AGENTS 補齊專案設定表與雙端寫入邊界, PLAYBOOKS 對齊 SOP 4/5/7 編號, 全倉文件與程式碼註解之 ADR 引用統一為三位補零.
-
-## [v1.2.0] - 2026-12-21
-
-> 待基準文件遷移完成後補齊正式更新內容.
+- **基準文件重構**: 基準文件依跨專案模板重構: DECISIONS 轉為核心約束加索引加逐筆 ADR 葉節點 (ADR-001 至 ADR-019), ARCHITECTURE, DATA_CONTRACTS, COMPONENTS, DESIGN_SYSTEM, PLAYBOOKS 精簡至預算內, 易變統計獨立至本機專屬 PROJECT_STATE (歷史與舊規格歸檔至 `docs/archive/`), AGENTS 補專案設定表, 文件與程式碼註解之 ADR 引用統一為三位補零.
+- **測試與守門基準**: 補齊跨午夜時段計算, 三層渲染策略, `MIGRATION_5_6`, 批次置頂寫入與常駐通知回退等純 JVM 單元測試 (累計 14 suites / 120 tests 全過), 8 項靜態守門全綠, 三語系 517 鍵 100% 對齊, 確認 Release Merged Manifest 維持 0 `INTERNET` 權限.
 
 ## [v1.1.0] - 2026-12-17
 
@@ -50,7 +61,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.0...HEAD
+[v1.2.0]: https://github.com/Cool-Chi/total-check/compare/v1.1.0...v1.2.0
 [v1.1.0]: https://github.com/Cool-Chi/total-check/compare/v1.0.1...v1.1.0
 [v1.0.1]: https://github.com/Cool-Chi/total-check/compare/v1.0.0...v1.0.1
 [v1.0.0]: https://github.com/Cool-Chi/total-check/compare/v0.33.0...v1.0.0

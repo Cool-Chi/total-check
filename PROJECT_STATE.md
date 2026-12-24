@@ -8,10 +8,10 @@
 | **專案名稱** | TotalCheck (繁中顯示: **隨身清點板**) |
 | **Application ID** | `com.example.totalcheck` |
 | **目前版本** | `v1.2.0` (`versionCode = 10200`) |
-| **當前階段** | `v1.2.0` 簡化封版完成 (Phase 0~4 交付, 待基準文件遷移完成後補齊 `CHANGELOG.md` 與推送發版) |
+| **當前階段** | `v1.2.0` 正式封版完成 (Phase 0~4 與基準文件重構交付, 進入 `v1.2.*` 實機體驗打磨階段) |
 | **工具鏈與建置** | AGP `9.0.1`, Kotlin Compose `2.3.20`, KSP `2.3.6`, Compose BOM `2026.03.01`, Room `2.8.5`, DataStore `1.3.0`, `hyperisland_kit` `0.4.5` (核准純離線套件), JVM 17, `minSdk 26` / `targetSdk 36` / `compileSdk 36`, Release R8 + ShrinkResources, `app/compose_stability.conf` |
 | **現行實測基準** | `.kt` 201 支 (`main` 184 / `test` 16 / `androidTest` 1); 純 JVM 單元測試 14 suites / 120 tests (0 failures); `assembleDebugAndroidTest` 與 `assembleRelease` 通過; 靜態守門 8 項全綠 (Guard 3 遞迴掃描 `ui/main/**`, Guard 6 0 豁免 0 債務); 三語系 517 鍵 (`514 <string> + 3 <string-array>`) 100% 對齊; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
-| **最後更新** | 2026-12-23 |
+| **最後更新** | 2026-12-24 |
 
 ---
 
@@ -90,7 +90,6 @@
 
 ## 4. 下一步
 
-1. 完成基準文件模板遷移後, 補齊 `CHANGELOG.md` `[v1.2.0]` 正式更新內容並執行 `v1.2.0` 發版分發 (`docs/PLAYBOOKS.md` SOP 5).
-2. 依實機日常使用回饋追蹤 `v1.2.0` 雙軌即時動態通知 (`UI-22c`, `UI-51`, `UI-52`), 桌面小工具同步與單手延後浮層 (`UI-50`) 穩定度.
-3. 依實際使用需求評估 `HOOK-02`~`HOOK-05` 規劃優先序 (項目左滑置底專屬動畫, 多維度分類篩選, 清點歷程統計視圖, 自訂膠囊日曆).
-4. 補齊 `README.md` 實機操作截圖與深淺主題展示圖.
+1. 依實機日常使用回饋追蹤 `v1.2.0` 雙軌即時動態通知 (`UI-22c`, `UI-51`, `UI-52`), 桌面小工具同步與單手延後浮層 (`UI-50`) 穩定度.
+2. 依實際使用需求評估 `HOOK-02`~`HOOK-05` 規劃優先序 (項目左滑置底專屬動畫, 多維度分類篩選, 清點歷程統計視圖, 自訂膠囊日曆).
+3. 補齊 `README.md` 實機操作截圖與深淺主題展示圖.
