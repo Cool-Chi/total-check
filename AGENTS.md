@@ -21,9 +21,9 @@
 | `LOCAL_ONLY_FILES` | `AGENTS.md`, `PROJECT_STATE.md`, `CHANGELOG.md`, `docs/skills/`, `docs/advanced-interaction-design/`, `docs/SOUND_EFFECTS_GUIDE.md`, `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `app/compose_stability.conf`, `keystore.properties`, `.gitignore`, `.aistudio-relay.json`, `scripts/*.ps1`, `.local-plans/`, `.github/` (必含項見 §5.3; 須同步寫入 `.aistudio-relay.json` `excludePaths`) |
 | `READONLY_DIRS` | 無 |
 | `VERSION_FILE_1` | `app/build.gradle.kts` (`versionCode` / `versionName`) |
-| `SENSITIVE_SCAN_SCRIPT` | `scripts/test-sensitive-words.ps1` (搭配 `scripts/sensitive-scan-whitelist.txt`) |
-| `PHASE_CLOSEOUT_SCRIPT` | `scripts/phase-closeout.ps1` |
-| `AUDIT_REF_SCRIPT` / `RELEASE_SCRIPT` | `scripts/check-audit-refs.ps1` / `scripts/release.ps1` |
+| `SENSITIVE_SCAN_SCRIPT` | `scripts/test-sensitive-words.ps1` (搭配 `scripts/sensitive-scan-whitelist.txt`; local-only, gitignored) |
+| `PHASE_CLOSEOUT_SCRIPT` | `scripts/phase-closeout.ps1` (local-only, gitignored) |
+| `AUDIT_REF_SCRIPT` / `RELEASE_SCRIPT` | `scripts/check-audit-refs.ps1` / `scripts/release.ps1` (local-only, gitignored) |
 
 ---
 

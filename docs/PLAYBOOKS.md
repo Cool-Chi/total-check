@@ -50,7 +50,7 @@
 
 ## SOP 5: 發版與分發
 
-- [ ] **自動化優先**: 四處版號同步與 `CHANGELOG.md` 定版後, 優先執行 `RELEASE_SCRIPT` (`scripts/release.ps1`, 預設 DryRun; 確認無誤加 `-Execute`, 推送前互動輸入 `YES`, 支援 `-SkipPush`/`-SkipDrive`, 絕不自動 `git push`).
+- [ ] **自動化優先 (本機維護者專用)**: 四處版號同步與 `CHANGELOG.md` 定版後, 本機維護者可優先執行 `RELEASE_SCRIPT` (`scripts/release.ps1`, local-only, gitignored; 外部貢獻者略過, 改走 `.github/workflows/release.yml`). 預設 DryRun; 確認無誤加 `-Execute`, 推送前互動輸入 `YES`, 支援 `-SkipPush`/`-SkipDrive`, 絕不自動 `git push`.
 - [ ] **四處版號同步與發版說明 (Guard 8)**: 更新 `app/build.gradle.kts` (`versionCode` 嚴格遞增, `versionName`), `PROJECT_STATE.md` 與 `CHANGELOG.md` (`[Unreleased]` 定版為繁中條列; **區段標題一律採 `## [vX.Y.Z] - YYYY-MM-DD`, 嚴禁省略 `v`**), 建 Annotated Tag `vX.Y.Z`; 發版說明取自當前 tag 區段, 歷史缺口不回補.
 - [ ] **收尾總驗證與打標**: 發版前強制重跑 `scripts/verify-guards.ps1` 與 `.\gradlew cleanTestDebugUnitTest testDebugUnitTest`, 跑 `SENSITIVE_SCAN_SCRIPT`, 依 SOP 4 提交, 合併與打標.
 - [ ] **兩段式推送**: 開發期預設不主動 `git push`; 僅於使用者明確指示發版時, 依「先推 `main`, 再單獨推 `vX.Y.Z` tag」兩段式推送至 `origin` (**嚴禁推送至 `aistudio`**).
@@ -71,7 +71,7 @@
 <!-- tpl: SOP7 v1.1 | snapshot: tpl-2026.12.4 -->
 ## SOP 7: `/goal` 連續執行與熔斷
 
-> 適用透過 `.local-plans/` 進度檔推進之多 Phase 任務; 連續 `/goal` 與手動推進共用進度檔與腳本 (`goal-snapshot`, `phase-closeout`, `goal-assert`). 通則見 `AGENTS.md` §5.1 (PowerShell 呼叫慣例), §5.2 (派工審核), §5.3 (寫入邊界與 `.local-plans/`).
+> 適用透過 `.local-plans/` 進度檔推進之多 Phase 任務 (本機維護者專用工具, 均已 gitignored; 外部貢獻者略過). 連續 `/goal` 與手動推進共用進度檔與腳本 (`goal-snapshot`, `phase-closeout`, `goal-assert`). 通則見 `AGENTS.md` §5.1 (PowerShell 呼叫慣例), §5.2 (派工審核), §5.3 (寫入邊界與 `.local-plans/`).
 
 ### 7.1 工具與腳本邊界
 - **嚴禁臨時自動化腳本**: 派工, 橋接重試, 回流或驗證時, **只能使用 `aistudio_bridge.py` 既有旗標** (`--clear-overlay`, `--new-chat`, `--health-check`, `--sync-only`) 與本機既有 `scripts/*`; 嚴禁臨時撰寫一次性 Playwright / CDP / Selenium / PowerShell / Python 自動化點擊或繞過腳本.
@@ -106,7 +106,7 @@
 - **分段上限 (唯一定義處)**: 單次 `/goal` 最多連續推進 **3 個 Phase**; 超過須拆批執行.
 - **啟動指令**: 連續 `/goal` 與單 Phase 啟動模板由架構師依 `PROMPT_TEMPLATE.md` 模板 D 提供, 啟動句須引用 `docs/PLAYBOOKS.md` SOP 7; 手動單 Phase 只讀該 Phase 錨點.
 
-### 7.4 本機配套腳本規格清單 (鍵名見 `AGENTS.md` §0)
+### 7.4 本機配套腳本規格清單 (鍵名見 `AGENTS.md` §0; 以下皆為 local-only, gitignored, 外部貢獻者略過)
 1. **`.local-plans/`** (`AGENTS.md` §5.3): 放進度檔 (僅 `PHASE_CLOSEOUT_SCRIPT` 成功後回寫 `[x]`) 與 `.local-plans/tools/goal_transcript_audit.py`.
 2. **`scripts/goal-snapshot.ps1` / `scripts/goal-assert.ps1`**: 快照分支, `refs/remotes/origin`, Tag 與版號檔 (`VERSION_FILE_1`, `PROJECT_STATE.md`, `CHANGELOG.md`) SHA-256 至 `.local-plans/goal-snapshot.json`; `/goal` 結束前與每次 `phase-closeout` 必須執行 `goal-assert.ps1`, 不符非 `0` 結束.
 3. **`PHASE_CLOSEOUT_SCRIPT`** (`-Phase`, `-CommitMessage`, 可選 `-StagePaths`): 依序 `goal-assert` -> 無 `-Force` 白名單回流並列遠端 `D` 檔 -> 守門與單測 (依 `CODE_DIRS` 差異機械判「實跑」或「沿用快取」並彙總) -> `SENSITIVE_SCAN_SCRIPT` -> 顯式 `git add`/pathspec `git commit` -> 全過回寫 `[x]` -> `<= 10` 行摘要.

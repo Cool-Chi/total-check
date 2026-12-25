@@ -69,3 +69,12 @@ docs/advanced-interaction-design/
 # Local-only historical archives (keep CHANGELOG_ARCHIVE.md tracked)
 docs/archive/*
 !docs/archive/CHANGELOG_ARCHIVE.md
+
+# Local-only maintainer & relay helper scripts (keep scripts/verify-guards.ps1 tracked)
+scripts/phase-closeout.ps1
+scripts/goal-assert.ps1
+scripts/goal-snapshot.ps1
+scripts/check-audit-refs.ps1
+scripts/release.ps1
+scripts/test-sensitive-words.ps1
+scripts/sensitive-scan-whitelist.txt
