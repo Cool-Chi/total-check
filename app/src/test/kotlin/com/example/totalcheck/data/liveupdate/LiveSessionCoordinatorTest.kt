@@ -12,6 +12,7 @@ import com.example.totalcheck.data.theme.CorePaletteArgb
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -497,6 +498,24 @@ class LiveSessionCoordinatorTest {
                 "cancelLiveEnd:5",
             ),
             events,
+        )
+    }
+
+    @Test
+    fun pocTester_nextStepCyclesAndIdsStayIsolatedFromProductionReminders() {
+        assertEquals(1, LiveUpdatePocTester.nextStep(0))
+        assertEquals(2, LiveUpdatePocTester.nextStep(1))
+        assertEquals(3, LiveUpdatePocTester.nextStep(2))
+        assertEquals(1, LiveUpdatePocTester.nextStep(3))
+        assertEquals(1, LiveUpdatePocTester.nextStep(-5))
+        assertEquals(1, LiveUpdatePocTester.nextStep(99))
+
+        assertEquals("totalcheck_live_poc_channel", LiveUpdatePocTester.CHANNEL_ID)
+        assertEquals(0x200000F1, LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16)
+        assertEquals(0x200000F2, LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND)
+        assertNotEquals(
+            LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16,
+            LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND,
         )
     }
 }

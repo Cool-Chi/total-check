@@ -79,6 +79,16 @@ android {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
   }
+
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+    }
+  }
+}
+
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 kotlin {
@@ -117,10 +127,13 @@ dependencies {
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Local tests: jUnit, coroutines, Android runner
+  // Local tests: jUnit, coroutines, Robolectric, Room/DataStore real boundary testing (test-only, never in APK)
   testImplementation(libs.junit)
   testImplementation("org.json:json:20231013")
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.androidx.test.core.ktx)
+  testImplementation(libs.androidx.room.testing)
+  testImplementation(libs.robolectric)
 
   // Instrumented tests: jUnit rules and runners
   androidTestImplementation(libs.androidx.test.core)

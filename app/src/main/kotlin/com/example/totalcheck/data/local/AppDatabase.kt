@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ItemStatusLogEntity::class
     ],
     version = 6,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 

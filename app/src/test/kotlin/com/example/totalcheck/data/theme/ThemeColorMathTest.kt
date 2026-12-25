@@ -8,6 +8,11 @@ import org.junit.Test
 
 class ThemeColorMathTest {
 
+    companion object {
+        // Specification literal from ADR-009 / DESIGN_SYSTEM.md (never reference production constant)
+        private const val SPEC_MIN_ACCENT_CONTRAST = 4.2
+    }
+
     @Test
     fun hexFormattingAndParsing_handlesValidAndInvalidInputs() {
         assertEquals(0xFF38BDF8.toInt(), ThemeColorMath.normalizeOpaqueArgb(0x0038BDF8))
@@ -122,25 +127,25 @@ class ThemeColorMathTest {
                 // Accent must strictly satisfy WCAG >= 4.2 against surface reference
                 val accentContrast = ThemeColorMath.contrastRatio(derived.accent, surfaceRef)
                 assertTrue(
-                    "Expected accent contrast >= ${ThemeColorMath.MIN_ACCENT_CONTRAST} " +
+                    "Expected accent contrast >= $SPEC_MIN_ACCENT_CONTRAST " +
                         "(seed=${ThemeColorMath.formatHex(seed)}, dark=$darkTheme), got $accentContrast",
-                    accentContrast >= ThemeColorMath.MIN_ACCENT_CONTRAST
+                    accentContrast >= SPEC_MIN_ACCENT_CONTRAST
                 )
 
                 // onAccent must strictly satisfy WCAG >= 4.2 against derived accent
                 val onAccentContrast = ThemeColorMath.contrastRatio(derived.onAccent, derived.accent)
                 assertTrue(
-                    "Expected onAccent contrast >= ${ThemeColorMath.MIN_ACCENT_CONTRAST} " +
+                    "Expected onAccent contrast >= $SPEC_MIN_ACCENT_CONTRAST " +
                         "(seed=${ThemeColorMath.formatHex(seed)}, dark=$darkTheme), got $onAccentContrast",
-                    onAccentContrast >= ThemeColorMath.MIN_ACCENT_CONTRAST
+                    onAccentContrast >= SPEC_MIN_ACCENT_CONTRAST
                 )
 
                 // onContainer must strictly satisfy WCAG >= 4.2 against container
                 val onContainerContrast = ThemeColorMath.contrastRatio(derived.onContainer, derived.container)
                 assertTrue(
-                    "Expected onContainer contrast >= ${ThemeColorMath.MIN_ACCENT_CONTRAST} " +
+                    "Expected onContainer contrast >= $SPEC_MIN_ACCENT_CONTRAST " +
                         "(seed=${ThemeColorMath.formatHex(seed)}, dark=$darkTheme), got $onContainerContrast",
-                    onContainerContrast >= ThemeColorMath.MIN_ACCENT_CONTRAST
+                    onContainerContrast >= SPEC_MIN_ACCENT_CONTRAST
                 )
 
                 // Achromatic seeds must remain strictly neutral (R == G == B) without artificial red tint
@@ -252,7 +257,7 @@ class ThemeColorMathTest {
         )
         assertTrue(
             ThemeColorMath.contrastRatio(adjustedLight, CorePaletteArgb.LIGHT_SURFACE_CONTAINER_HIGH) >=
-                ThemeColorMath.MIN_ACCENT_CONTRAST
+                SPEC_MIN_ACCENT_CONTRAST
         )
 
         // Deep blue on dark surface must lighten until WCAG >= 4.2
@@ -265,7 +270,7 @@ class ThemeColorMathTest {
         )
         assertTrue(
             ThemeColorMath.contrastRatio(adjustedDark, CorePaletteArgb.DARK_SURFACE_CONTAINER_HIGH) >=
-                ThemeColorMath.MIN_ACCENT_CONTRAST
+                SPEC_MIN_ACCENT_CONTRAST
         )
     }
 
@@ -274,7 +279,7 @@ class ThemeColorMathTest {
         // Bright neon cyan prefers dark onAccent; deep indigo prefers white onAccent
         val onBrightCyan = ThemeColorMath.deriveOnAccent(hue = 180f, saturation = 1f, accentArgb = 0xFF00FFFF.toInt())
         assertTrue(ThemeColorMath.relativeLuminance(onBrightCyan) < 0.1)
-        assertTrue(ThemeColorMath.contrastRatio(onBrightCyan, 0xFF00FFFF.toInt()) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
+        assertTrue(ThemeColorMath.contrastRatio(onBrightCyan, 0xFF00FFFF.toInt()) >= SPEC_MIN_ACCENT_CONTRAST)
 
         val onDeepIndigo = ThemeColorMath.deriveOnAccent(hue = 240f, saturation = 0.9f, accentArgb = 0xFF1E1B4B.toInt())
         assertEquals(0xFFFFFFFF.toInt(), onDeepIndigo)
@@ -296,9 +301,9 @@ class ThemeColorMathTest {
                     CorePaletteArgb.LIGHT_SURFACE_CONTAINER_HIGH
                 }
                 val palette = ThemeColorMath.deriveAccentPalette(seed, darkTheme)
-                assertTrue(ThemeColorMath.contrastRatio(palette.accent, surfaceRef) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
-                assertTrue(ThemeColorMath.contrastRatio(palette.onAccent, palette.accent) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
-                assertTrue(ThemeColorMath.contrastRatio(palette.onContainer, palette.container) >= ThemeColorMath.MIN_ACCENT_CONTRAST)
+                assertTrue(ThemeColorMath.contrastRatio(palette.accent, surfaceRef) >= SPEC_MIN_ACCENT_CONTRAST)
+                assertTrue(ThemeColorMath.contrastRatio(palette.onAccent, palette.accent) >= SPEC_MIN_ACCENT_CONTRAST)
+                assertTrue(ThemeColorMath.contrastRatio(palette.onContainer, palette.container) >= SPEC_MIN_ACCENT_CONTRAST)
             }
         }
     }

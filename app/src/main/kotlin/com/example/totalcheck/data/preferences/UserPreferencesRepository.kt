@@ -18,11 +18,17 @@ private val Context.userPreferencesDataStore: DataStore<Preferences> by preferen
     name = "user_preferences"
 )
 
-class UserPreferencesRepository(context: Context) {
-
+class UserPreferencesRepository internal constructor(
+    context: Context,
+    private val dataStore: DataStore<Preferences>,
+) {
     private val appContext = context.applicationContext
-    private val dataStore = appContext.userPreferencesDataStore
     private val backupStore = BackupPreferencesStore(appContext, dataStore)
+
+    constructor(context: Context) : this(
+        context = context,
+        dataStore = context.applicationContext.userPreferencesDataStore,
+    )
 
     val themeConfig: Flow<ThemeConfig> = dataStore.data.map { prefs ->
         ThemeConfig(
