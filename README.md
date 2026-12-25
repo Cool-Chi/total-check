@@ -15,11 +15,11 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v1.1.0-0284C7?style=flat-square" alt="Version v1.1.0" />
+    <img src="https://img.shields.io/badge/Version-v1.2.0-0284C7?style=flat-square" alt="Version v1.2.0" />
     <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26–36)" />
     <img src="https://img.shields.io/badge/Kotlin-2.3.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
     <img src="https://img.shields.io/badge/Jetpack%20Compose-M3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose M3" />
-    <img src="https://img.shields.io/badge/Room-v5-0F766E?style=flat-square" alt="Room v5" />
+    <img src="https://img.shields.io/badge/Room-v6-0F766E?style=flat-square" alt="Room v6" />
     <img src="https://img.shields.io/badge/Network-100%25%20Offline-16A34A?style=flat-square" alt="100% Offline" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -74,8 +74,8 @@
 | **純離線語音快速輸入** | `OfflineSpeechController` 與 `OfflineSpeechDiagnostics` 支援顯式 `RecognitionService` 綁定、多引擎級聯重試與重試防競態、Android 13+ 離線語系模型檢測與 `triggerModelDownload` 系統委派下載、`drawBehind` 零重組 RMS 聲波光環 |
 | **雙形態原生桌面小工具** | 嚴格使用原生 `RemoteViews` XML 直出引擎（`DirectWidgetRenderer`，無 Jetpack Glance）；`UI-48`（`2x2+`）與 `UI-49`（`2x1~4x1`）依 `appWidgetId` 隔離狀態，採 `WidgetSyncManager` 單通道序列化管線、失敗回滾、孤兒鍵清理、`45ms` 防抖合併與 `260ms` 水波紋延遲 |
 | **三軌色彩與雙感官引擎** | `Theme.kt` 依「Dynamic Color > `UI-47d` 自訂雙角色推導（WCAG ≥ 4.2）> Curated 預設」套用並快取漸層 `Brush` 確保零卡頓拖曳；`TactileHaptics` 採 View 手勢直通與單一標準波形組，`TactileSounds` 以純 Kotlin 44.1 kHz PCM WAV 合成 16 語意音效（`@Synchronized`、`.tmp` 原子寫入與 R8 安全 `fileKey`） |
-| **持久化、原子交易與三語系資源** | Room `v5`（4 表、4 支無損遷移，禁用破壞性遷移）+ DataStore（18 靜態鍵＋2 組動態鍵）+ `totalcheck.app_backup.v1` 單次原子備份還原（覆寫成功後於主執行緒重置 UI 狀態），`toggleItemChecked` 收斂為單一 `withTransaction`；`values` / `values-zh` / `values-b+zh+Hant` 各 **423 鍵**（`420 <string> + 3 <string-array>`）100% 對齊 |
-| **測試覆蓋與靜態守門（Phase 6–9）** | 全專案共 **179 支 `.kt`**、**96 項**純 JVM 單元測試全數通過（含共用 `TestFakes`、樂觀覆蓋層、備份協作與 2 MB 串流上限）、儀器冒煙測試通過編譯；`scripts/verify-guards.ps1` 執行 8 項靜態守門（含 Guard 3 遞迴掃描 `ui/main/**`）並於架構文檔建立 12 功能域單跳路由表 |
+| **持久化、原子交易與三語系資源** | Room `v6`（無損遷移鏈，禁用破壞性遷移）+ DataStore（本機偏好與跨機備份分流）+ `totalcheck.app_backup.v1` 單次原子備份還原（覆寫成功後於主執行緒重置 UI 狀態），`toggleItemChecked` 收斂為單一 `withTransaction`；`values` / `values-zh` / `values-b+zh+Hant` 100% 鍵值對齊（最新鍵數見 [`PROJECT_STATE.md`](PROJECT_STATE.md)） |
+| **測試覆蓋與靜態守門** | 純 JVM 單元測試（含共用 `TestFakes`、樂觀覆蓋層、備份協作、跨午夜時段計算與 2 MB 串流上限）、儀器冒煙測試通過編譯，最新檔案與測試統計見 [`PROJECT_STATE.md`](PROJECT_STATE.md)；`scripts/verify-guards.ps1` 執行 8 項靜態守門（含 Guard 3 遞迴掃描 `ui/main/**`） |
 
 </details>
 
@@ -129,12 +129,12 @@
 | 文件 | 說明 |
 |---|---|
 | [AGENTS.md](AGENTS.md) | 專案治理憲法、按需讀取路由表、架構鐵律與雙遠端發版規範 |
-| [PROJECT_STATE.md](PROJECT_STATE.md) | `v1.1.0` 現況快照、M0～`v1.1.0`（Phase 1–9）里程碑、179 支 `.kt` 索引與 `[HOOK-01..06]` 掛鉤狀態 |
+| [PROJECT_STATE.md](PROJECT_STATE.md) | `v1.2.0` 現行實測基準（檔數、測試數、三語系鍵數、元件數單一來源）、里程碑、檔案結構索引與 `[HOOK-01..06]` 掛鉤狀態 |
 | [CHANGELOG.md](CHANGELOG.md) | 繁體中文版本更新歷史與 Keep a Changelog 發版紀錄 |
 | [LICENSE](LICENSE) | 本專案採用之 MIT 開放原始碼授權條款 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 單模組 Package 分層隔離矩陣、12 功能域 AI 單跳路由表、UDF 資料流與背景安全邊界 |
-| [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | Room `v5` 綱要、DataStore 鍵表、備份 JSON 格式、位元位移 IPC 與權限註冊表 |
-| [docs/COMPONENTS.md](docs/COMPONENTS.md) | 54 項現役 UI 元件正式命名、`testTag` 與子套件定位總表 |
+| [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | Room `v6` 綱要、DataStore 鍵表、備份 JSON 格式、位元位移 IPC 與權限註冊表 |
+| [docs/COMPONENTS.md](docs/COMPONENTS.md) | 現役 UI 元件正式命名、`testTag` 與子套件定位總表 |
 | [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | 三軌色彩系統、零重組物理動效、感官回饋與靜態守門規則 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 核心架構決策紀錄（ADR）與防回歸不變量 |
 | [docs/PLAYBOOKS.md](docs/PLAYBOOKS.md) | UI、資料庫、桌面小工具、AI Studio 中繼與發版收尾標準作業劇本 |
@@ -202,8 +202,8 @@
 | **Offline Speech Pipeline** | `OfflineSpeechController` and `OfflineSpeechDiagnostics` perform explicit `RecognitionService` discovery with multi-engine fallback and retry race guards, Android 13+ `RecognitionSupport` checks, `triggerModelDownload` delegation, and `drawBehind` RMS halo rendering |
 | **Native `RemoteViews` Widgets** | Built strictly on native `RemoteViews` XML (`DirectWidgetRenderer`, zero Jetpack Glance); `UI-48` (`2x2+`) and `UI-49` (`2x1~4x1`) isolate preferences by `appWidgetId` via `WidgetSyncManager`'s single-channel serialized pipeline with rollback, orphan key cleanup, `45ms` debounce, and `260ms` ripple delay |
 | **Three-Track Theme & Dual Sensory Engine** | `Theme.kt` resolves `Dynamic Color > Custom Dual-Role Derivation (WCAG >= 4.2) > Curated Palette` with cached gradient `Brush`es for jank-free dragging; `TactileHaptics` uses View-system gesture channels with a unified waveform bank, while `TactileSounds` synthesizes 16 44.1 kHz PCM WAV cues in pure Kotlin for `SoundPool` (`@Synchronized`, `.tmp` atomic writes, R8-safe `fileKey`) |
-| **Persistence, Atomic Transactions & Tri-Locale Parity** | Room `v5` (4 tables, 4 lossless migrations, destructive migration banned) + Preferences DataStore (18 static keys + 2 dynamic widget key templates) + single-transaction `totalcheck.app_backup.v1` JSON backup/restore (resetting UI state on the main thread only after overwrite succeeds) and single-transaction `toggleItemChecked`; `values`, `values-zh`, and `values-b+zh+Hant` stay 100% aligned at **423 keys** (`420 <string> + 3 <string-array>`) |
-| **Test Coverage & Static Guards (Phases 6–9)** | **179 `.kt` files** total with **96** pure-JVM unit tests passing (shared `TestFakes`, optimistic overlay, backup coordinator, 2 MB stream cap) and `assembleDebugAndroidTest` verified; `scripts/verify-guards.ps1` enforces 8 static guards (including recursive Guard 3 across `ui/main/**`) alongside a 12-domain single-hop doc routing table |
+| **Persistence, Atomic Transactions & Tri-Locale Parity** | Room `v6` (lossless migrations, destructive migration banned) + Preferences DataStore (local-only vs. backed-up keys) + single-transaction `totalcheck.app_backup.v1` JSON backup/restore (resetting UI state on the main thread only after overwrite succeeds) and single-transaction `toggleItemChecked`; `values`, `values-zh`, and `values-b+zh+Hant` maintain 100% key parity (latest count in [`PROJECT_STATE.md`](PROJECT_STATE.md)) |
+| **Test Coverage & Static Guards** | Pure-JVM unit tests (shared `TestFakes`, optimistic overlay, backup coordinator, cross-midnight window math, and 2 MB stream cap) with `assembleDebugAndroidTest` verified; latest file and test counts live in [`PROJECT_STATE.md`](PROJECT_STATE.md), while `scripts/verify-guards.ps1` enforces 8 static guards (including recursive Guard 3 across `ui/main/**`) |
 
 </details>
 
@@ -257,12 +257,12 @@
 | Document | Purpose |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Governance constitution, context routing table, architectural invariants, and release workflow |
-| [PROJECT_STATE.md](PROJECT_STATE.md) | `v1.1.0` snapshot, M0–`v1.1.0` (Phases 1–9) roadmap, 179 Kotlin file index, and `[HOOK-01..06]` status |
+| [PROJECT_STATE.md](PROJECT_STATE.md) | `v1.2.0` live metrics (single source of truth for file, test, string-key, and component counts), milestones, file index, and `[HOOK-01..06]` status |
 | [CHANGELOG.md](CHANGELOG.md) | Keep a Changelog release history (Traditional Chinese) |
 | [LICENSE](LICENSE) | MIT License text |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Single-module package dependency matrix, 12-domain single-hop routing table, UDF data flow, and background boundaries |
-| [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | Room `v5` schema, DataStore keys, JSON codecs, bit-shifted IPC, and permission registry |
-| [docs/COMPONENTS.md](docs/COMPONENTS.md) | Registry of 54 active UI components (`UI-01`–`UI-50`), `testTag`s, and sub-package locations |
+| [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md) | Room `v6` schema, DataStore keys, JSON codecs, bit-shifted IPC, and permission registry |
+| [docs/COMPONENTS.md](docs/COMPONENTS.md) | Registry of active UI components, `testTag`s, and sub-package locations |
 | [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | Three-track color tokens, zero-recomposition motion rules, sensory engines, and static guards |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture Decision Records (ADRs) and anti-regression invariants |
 | [docs/PLAYBOOKS.md](docs/PLAYBOOKS.md) | Standard Operating Procedures for UI, Room migrations, widgets, AI Studio relay, and releases |

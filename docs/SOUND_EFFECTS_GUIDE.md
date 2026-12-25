@@ -6,9 +6,9 @@
 
 ## 1. 架構總覽
 
-- **集中式規格目錄**：`app/src/main/kotlin/com/example/totalcheck/ui/main/SoundEffectCatalog.kt`
+- **集中式規格目錄**：`app/src/main/kotlin/com/example/totalcheck/ui/main/tactile/SoundEffectCatalog.kt`
   - 定義 `SoundEffectGroup`（3 分組）、`SoundEffectId`（16 種操作語意）、`SoundEffectSpec`（含 `rawResId`、`defaultVolume`、`defaultRate`、`cooldownMs`、`priority` 與內建溫潤清脆 `SynthRecipe`）。
-- **低延遲播放引擎**：`app/src/main/kotlin/com/example/totalcheck/ui/main/TactileSounds.kt`
+- **低延遲播放引擎**：`app/src/main/kotlin/com/example/totalcheck/ui/main/tactile/TactileSounds.kt`
   - 使用 `SoundPool`（`maxStreams = 6`、`AudioAttributes.USAGE_ASSISTANCE_SONIFICATION` / `CONTENT_TYPE_SONIFICATION`）。
   - 透過 `ProvideTactileSounds` 掛載於 `MainActivity` 與透明延後浮層 `SnoozeOverlayActivity`（`UI-50`）根層，並於 `ProvideTactileHaptics` 橋接至 `TactileHaptics`。
   - **開關完全解耦**：音效與觸覺回饋各有獨立偏好（`SoundSettings` 與 `HapticSettings`）；關閉觸覺震動不會靜音音效，關閉音效亦不影響震動。
@@ -49,7 +49,7 @@
 2. 將檔案放入 `app/src/main/res/raw/`，檔名全小寫加底線，例如：
    - `app/src/main/res/raw/sfx_ui_click.ogg`
    - `app/src/main/res/raw/sfx_all_completed.wav`
-3. 開啟 `app/src/main/kotlin/com/example/totalcheck/ui/main/SoundEffectCatalog.kt`，在 `SoundEffectCatalog.specs` 找到對應的 `SoundEffectId`，將 `rawResId = null` 改為資源 ID（並匯入 `com.example.totalcheck.R`）：
+3. 開啟 `app/src/main/kotlin/com/example/totalcheck/ui/main/tactile/SoundEffectCatalog.kt`，在 `SoundEffectCatalog.specs` 找到對應的 `SoundEffectId`，將 `rawResId = null` 改為資源 ID（並匯入 `com.example.totalcheck.R`）：
    ```kotlin
    SoundEffectId.UI_CLICK to SoundEffectSpec(
        id = SoundEffectId.UI_CLICK,
