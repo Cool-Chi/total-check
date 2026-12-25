@@ -7,6 +7,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import com.example.totalcheck.R
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
@@ -123,6 +124,7 @@ internal fun rememberChecklistPageInfoCardCallbacks(
     onExportChecklistJsonFileProvider: (Long) -> Unit,
 ): ChecklistPageInfoCardCallbacks {
     val context = LocalContext.current
+    val resources = LocalResources.current
 
     val onUpdateDisplayConfig = remember(checklistId, viewModel) {
         { updated: ChecklistDisplayConfig ->
@@ -239,10 +241,10 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             }
         }
     }
-    val onImportFromClipboard = remember(checklistId, context, viewModel, feedbackCoordinator) {
+    val onImportFromClipboard = remember(checklistId, context, resources, viewModel, feedbackCoordinator) {
         { onCreatedNewChecklist: () -> Unit ->
             val rawClipboard = ClipboardHelper.getText(context)
-            val fallbackName = context.getString(R.string.transfer_default_imported_list_name)
+            val fallbackName = resources.getString(R.string.transfer_default_imported_list_name)
             viewModel.importFromClipboardText(
                 targetChecklistId = checklistId,
                 rawText = rawClipboard,

@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +91,7 @@ internal fun LiveUpdateDiagnosticsModalBody(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val resources = LocalResources.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var envSnapshot by remember(sessionKey, context) {
@@ -110,8 +112,9 @@ internal fun LiveUpdateDiagnosticsModalBody(
     var android16Step by remember(sessionKey) { mutableIntStateOf(0) }
     var hyperIslandStep by remember(sessionKey) { mutableIntStateOf(0) }
     var pendingChannel by remember(sessionKey) { mutableStateOf<LiveUpdateTestChannel?>(null) }
+    val idleResultText = stringResource(R.string.live_diag_result_idle)
     var statusSummary by remember(sessionKey) {
-        mutableStateOf(context.getString(R.string.live_diag_result_idle))
+        mutableStateOf(idleResultText)
     }
     var statusIsError by remember(sessionKey) { mutableStateOf(false) }
 
@@ -144,7 +147,7 @@ internal fun LiveUpdateDiagnosticsModalBody(
         if (granted && channelToRun != null) {
             executeChannelTest(channelToRun)
         } else if (!granted) {
-            statusSummary = context.getString(R.string.live_diag_error_permission_missing)
+            statusSummary = resources.getString(R.string.live_diag_error_permission_missing)
             statusIsError = true
         }
     }
@@ -225,7 +228,7 @@ internal fun LiveUpdateDiagnosticsModalBody(
                         LiveUpdatePocTester.clearPocNotifications(context)
                         android16Step = 0
                         hyperIslandStep = 0
-                        statusSummary = context.getString(R.string.live_diag_result_cleared)
+                        statusSummary = resources.getString(R.string.live_diag_result_cleared)
                         statusIsError = false
                     },
                     contentColor = colorScheme.error,
@@ -323,7 +326,7 @@ internal fun LiveUpdateDiagnosticsModalBody(
             onSelectMode = { mode, modeLabel ->
                 if (!isOpen) return@LiveUpdateChannelOverrideCard
                 onSelectChannelMode(mode)
-                statusSummary = context.getString(
+                statusSummary = resources.getString(
                     R.string.live_diag_result_channel_mode_updated,
                     modeLabel
                 )
@@ -347,13 +350,13 @@ internal fun LiveUpdateDiagnosticsModalBody(
                     val target = LiveUpdatePocTester.openPromotedNotificationSettings(context)
                     statusSummary = when (target) {
                         LiveUpdateSettingsTarget.PROMOTION_SETTINGS ->
-                            context.getString(R.string.live_diag_result_opened_promotion_settings)
+                            resources.getString(R.string.live_diag_result_opened_promotion_settings)
                         LiveUpdateSettingsTarget.APP_NOTIFICATION_SETTINGS ->
-                            context.getString(R.string.live_diag_result_opened_notif_fallback)
+                            resources.getString(R.string.live_diag_result_opened_notif_fallback)
                         LiveUpdateSettingsTarget.APP_DETAILS_SETTINGS ->
-                            context.getString(R.string.live_diag_result_opened_details_fallback)
+                            resources.getString(R.string.live_diag_result_opened_details_fallback)
                         LiveUpdateSettingsTarget.FAILED ->
-                            context.getString(R.string.live_diag_result_open_settings_failed)
+                            resources.getString(R.string.live_diag_result_open_settings_failed)
                     }
                     statusIsError = target == LiveUpdateSettingsTarget.FAILED
                 },

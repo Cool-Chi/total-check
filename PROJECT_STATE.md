@@ -10,8 +10,8 @@
 | **目前版本** | `v1.2.0` (`versionCode = 10200`) |
 | **當前階段** | `v1.2.0` 正式封版完成 (Phase 0~4 與基準文件重構交付, 進入 `v1.2.*` 實機體驗打磨階段) |
 | **工具鏈與建置** | AGP `9.0.1`, Kotlin Compose `2.3.20`, KSP `2.3.6`, Compose BOM `2026.03.01`, Room `2.8.5`, DataStore `1.3.0`, `hyperisland_kit` `0.4.5` (核准純離線套件), JVM 17, `minSdk 26` / `targetSdk 36` / `compileSdk 36`, Release R8 + ShrinkResources, `app/compose_stability.conf` |
-| **現行實測基準** | `.kt` 201 支 (`main` 184 / `test` 16 / `androidTest` 1); 純 JVM 單元測試 14 suites / 120 tests (0 failures); `assembleDebugAndroidTest` 與 `assembleRelease` 通過; 靜態守門 8 項全綠 (Guard 3 遞迴掃描 `ui/main/**`, Guard 6 0 豁免 0 債務); 三語系 517 鍵 (`514 <string> + 3 <string-array>`) 100% 對齊; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
-| **最後更新** | 2026-12-24 |
+| **現行實測基準** | `.kt` 203 支 (`main` 184 / `test` 18 / `androidTest` 1); 單元測試 16 suites / 130 tests (0 failures, 含真實 SQLite Room Migration `v1->v6`, `ChecklistDao` 與 file-backed DataStore 邊界測試); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `exportSchema = true` (`app/schemas/`); 三語系 517 鍵 (`514 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
+| **最後更新** | 2026-12-25 |
 
 ---
 

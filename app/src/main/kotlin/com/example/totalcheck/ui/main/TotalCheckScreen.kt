@@ -1,5 +1,6 @@
 package com.example.totalcheck.ui.main
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -248,7 +249,11 @@ private fun ChecklistWorkspacePagerHost(
     scope: CoroutineScope
 ) {
     val isReducedMotion = LocalReducedMotion.current
-    val requestedInitialId = pendingScrollToChecklistId ?: viewModel.selectedChecklistId.value
+    // One-shot initial page seed for rememberPagerState; intentionally unsubscribed so tab swipes never recompose the Pager host.
+    @SuppressLint("StateFlowValueCalledInComposition")
+    val requestedInitialId = remember(pendingScrollToChecklistId, viewModel) {
+        pendingScrollToChecklistId ?: viewModel.selectedChecklistId.value
+    }
     val initialPageIndex = requestedInitialId
         ?.let { id -> checklists.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
         ?: 0
@@ -562,6 +567,7 @@ private fun TotalCheckSkeletonHost(
     val navBarInsets = WindowInsets.navigationBars
     val itemsByChecklist by viewModel.itemsByChecklist.collectAsStateWithLifecycle()
     val showUncheckedOnly by viewModel.showUncheckedOnly.collectAsStateWithLifecycle()
+    val selectedChecklistId by viewModel.selectedChecklistId.collectAsStateWithLifecycle()
 
     val skeletonBottomPadDp = with(density) {
         (navBarInsets.getBottom(density).toFloat() + coordinator.quickBarBodyHeightHolder.value).toDp()
@@ -571,7 +577,7 @@ private fun TotalCheckSkeletonHost(
         checklists = checklists,
         itemsByChecklist = itemsByChecklist,
         showUncheckedOnly = showUncheckedOnly,
-        activeChecklistId = pendingScrollToChecklistId ?: viewModel.selectedChecklistId.value,
+        activeChecklistId = pendingScrollToChecklistId ?: selectedChecklistId,
         modifier = Modifier
             .fillMaxSize()
             .zIndex(10f)

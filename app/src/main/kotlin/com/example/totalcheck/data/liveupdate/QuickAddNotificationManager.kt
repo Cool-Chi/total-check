@@ -291,11 +291,15 @@ private class AndroidQuickAddNotificationPoster(
             .addAction(replyAction)
             .build()
 
-        return runCatching {
+        return try {
             NotificationManagerCompat.from(appContext)
                 .notify(QuickAddNotificationManager.NOTIFICATION_ID, notification)
             true
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     override fun cancel() {

@@ -54,9 +54,13 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
                 .setDeleteIntent(dismissIntent)
                 .build()
 
-            NotificationManagerCompat.from(appContext)
-                .notify(liveSessionNotificationId(snapshot.checklistId), notification)
-            true
+            try {
+                NotificationManagerCompat.from(appContext)
+                    .notify(liveSessionNotificationId(snapshot.checklistId), notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
         }.getOrDefault(false)
     }
 }

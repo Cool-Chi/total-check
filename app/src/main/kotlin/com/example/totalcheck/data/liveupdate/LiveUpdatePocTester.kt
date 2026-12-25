@@ -90,7 +90,7 @@ object LiveUpdatePocTester {
         val sdkInt = Build.VERSION.SDK_INT
         val supportsPromotedApi = sdkInt >= API_LEVEL_ANDROID_16
         val hasNotifPermission = NotificationHelper.hasNotificationPermission(appContext)
-        val canPostPromoted = if (supportsPromotedApi) {
+        val canPostPromoted = if (Build.VERSION.SDK_INT >= API_LEVEL_ANDROID_16) {
             runCatching {
                 val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 manager?.canPostPromotedNotifications() == true
@@ -187,7 +187,7 @@ object LiveUpdatePocTester {
             builder.setProgress(TOTAL_STEPS, normalizedStep, false)
         }
 
-        return runCatching {
+        return try {
             NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID_ANDROID_16, builder.build())
             LiveUpdatePocOutcome(
                 isSuccess = true,
@@ -195,7 +195,15 @@ object LiveUpdatePocTester {
                 totalSteps = TOTAL_STEPS,
                 usedNativeApi36Path = usedApi36Path,
             )
-        }.getOrElse { error ->
+        } catch (error: SecurityException) {
+            LiveUpdatePocOutcome(
+                isSuccess = false,
+                step = normalizedStep,
+                totalSteps = TOTAL_STEPS,
+                usedNativeApi36Path = usedApi36Path,
+                errorDetail = formatThrowable(error),
+            )
+        } catch (error: Throwable) {
             LiveUpdatePocOutcome(
                 isSuccess = false,
                 step = normalizedStep,
@@ -282,13 +290,23 @@ object LiveUpdatePocTester {
                 )
                 .build()
 
-            NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID_HYPER_ISLAND, notification)
-            LiveUpdatePocOutcome(
-                isSuccess = true,
-                step = normalizedStep,
-                totalSteps = TOTAL_STEPS,
-                hyperIslandSupported = isSupported,
-            )
+            try {
+                NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID_HYPER_ISLAND, notification)
+                LiveUpdatePocOutcome(
+                    isSuccess = true,
+                    step = normalizedStep,
+                    totalSteps = TOTAL_STEPS,
+                    hyperIslandSupported = isSupported,
+                )
+            } catch (error: SecurityException) {
+                LiveUpdatePocOutcome(
+                    isSuccess = false,
+                    step = normalizedStep,
+                    totalSteps = TOTAL_STEPS,
+                    hyperIslandSupported = isSupported,
+                    errorDetail = formatThrowable(error),
+                )
+            }
         }.getOrElse { error ->
             LiveUpdatePocOutcome(
                 isSuccess = false,

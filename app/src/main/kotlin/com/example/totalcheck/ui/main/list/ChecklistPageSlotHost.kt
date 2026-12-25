@@ -1,5 +1,6 @@
 package com.example.totalcheck.ui.main.list
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.PagerState
@@ -53,8 +54,13 @@ internal fun ChecklistPageSlotHost(
             .map { state -> state.activeSessionsByChecklistId[checklist.id] }
             .distinctUntilChanged()
     }
+    // One-shot initial seed for per-page distinctUntilChanged() flow so updates to other pages never recompose this slot.
+    @SuppressLint("StateFlowValueCalledInComposition")
+    val initialActiveLiveSession = remember(viewModel, checklist.id) {
+        viewModel.liveUpdateState.value.activeSessionsByChecklistId[checklist.id]
+    }
     val activeLiveSession by activeLiveSessionFlow.collectAsStateWithLifecycle(
-        initialValue = viewModel.liveUpdateState.value.activeSessionsByChecklistId[checklist.id]
+        initialValue = initialActiveLiveSession
     )
 
     val rawItems = itemsByChecklist[checklist.id].orEmpty()

@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*.*.0'
+      - 'v*.*.*'
 
 permissions:
   contents: write
@@ -24,21 +24,23 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run static guards and verify tag parity
+      - name: Run Release static guards, tag parity, and merged Manifest permission check
         shell: pwsh
         run: |
-          pwsh -File scripts/verify-guards.ps1
+          pwsh -File scripts/verify-guards.ps1 -Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $tag = "${{ github.ref_name }}"
           $expectedVer = $tag -replace '^v', ''
           $gradleText = Get-Content -Path "app/build.gradle.kts" -Raw -Encoding UTF8
-          if ($gradleText -notmatch 'versionName\s*=\s*"([^"]+)"') {
-            throw "versionName not found in app/build.gradle.kts"
+          if ($gradleText -notmatch 'versionName\s*=\s*"([^"]+)"' -or $Matches[1] -ne $expectedVer) {
+            throw "Tag $tag does not match app/build.gradle.kts versionName"
           }
-          $actualVer = $Matches[1]
-          if ($actualVer -ne $expectedVer) {
-            throw "Tag $tag does not match app/build.gradle.kts versionName=$actualVer"
-          }
-          Write-Host "Verified tag $tag matches versionName=$actualVer"
+          Write-Host "Verified tag $tag matches Guard 8 (-Release) version parity"
+
+      - name: Verify final merged Release Manifest permissions (0 INTERNET)
+        run: |
+          ./gradlew :app:processReleaseMainManifest --stacktrace
+          pwsh -File scripts/verify-guards.ps1 -CheckMergedManifest
 
       - name: Run JVM unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
@@ -72,7 +74,7 @@ jobs:
         run: |
           $ver = "${{ github.ref_name }}" -replace '^v', ''
           $escapedVer = [regex]::Escape($ver)
-          $lines = Get-Content -Path "CHANGELOG.md" -Encoding UTF8
+          $lines = @(Get-Content -Path "CHANGELOG.md" -Encoding UTF8)
           $capturing = $false
           $out = New-Object System.Collections.Generic.List[string]
           foreach ($line in $lines) {

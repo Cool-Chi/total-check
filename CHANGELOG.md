@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+### 測試與工程品質
+- **靜態守門與防回歸自檢升級**: 升級 `scripts/verify-guards.ps1` (Guard 1 支援 `-CheckMergedManifest` 最新合併權限檢核; Guard 2 加檢非空值與格式化佔位符一致; Guard 3~6 排除註解誤報, 擴大色票與 `data/parser/` 全名 `android.` 檢查並清除舊債務死碼; 修復 `SkeletonShimmer.kt` 硬編碼色票改用語意 Token; Guard 7 精簡為 8 份治理文件存在性檢查; Guard 8 拆至 `-Release` 模式並核對 `versionCode`), 同步補齊本機維護腳本單行檔退化與私鑰掃描修復.
+- **真實 SQLite / Room 與 DataStore 邊界測試補強**: 啟用 Room `exportSchema = true` (`app/schemas/`), 導入純測試期 `testImplementation` 依賴 (`robolectric`, `room-testing`, `androidx.test:core-ktx`, 0 進入正式 APK), 補齊 Room `v1 -> v6` 真實 SQLite 無損遷移, `ChecklistDao` 原位排序與 `UserPreferencesRepository` 真實 DataStore 邊界測試 (累計 16 suites / 130 tests 全過), 並修正 `ThemeColorMathTest` WCAG 斷言改以規格字面值 `4.2` 檢核.
+- **Lint 清零與 CI / Release 管線加固**: 清零 `:app:lintDebug` 20 項既有 Error (修補 `NewApi` 版本閘控, `MissingPermission` 顯式 `SecurityException` 處理, `LocalResources.current` 資源讀取與 `StateFlow` 訂閱邊界); 強化 `.github/workflows/ci.yml` 納入合併權限檢核, `assembleDebugAndroidTest`, `lintDebug` 與未簽章 `assembleRelease` R8 驗證, 並將 `.github/workflows/release.yml` 擴充至 `'v*.*.*'` 與 `verify-guards.ps1 -Release`.
+
 ## [v1.2.0] - 2026-12-24
 
 > 建立可長期擴充的雙軌即時動態通知 (Live Updates) 與通知列常駐快速新增基礎設施, 完成 Room `v6` 無損升級與三層策略降級渲染器, 並同步完成跨專案治理基準文件重構與自動化發版管線對齊.

@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.R
 import com.example.totalcheck.data.model.TagScope
@@ -39,6 +40,7 @@ internal fun TotalCheckGlobalSettingsWiring(
     if (!coordinator.isGlobalSettingsMounted) return
 
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val feedbackCoordinator = coordinator.feedbackCoordinator
 
@@ -216,7 +218,7 @@ internal fun TotalCheckGlobalSettingsWiring(
             AppBackupCodec.parseAppBackupJson(raw)
         },
         onApplyAppBackup = { payload, overwriteExisting, applyPrefs, onCompleted ->
-            val fallbackName = context.getString(R.string.transfer_default_imported_list_name)
+            val fallbackName = resources.getString(R.string.transfer_default_imported_list_name)
             viewModel.applyAppBackup(
                 payload = payload,
                 overwriteExisting = overwriteExisting,

@@ -6,6 +6,7 @@
 -keep @androidx.room.Dao class * { *; }
 
 # Keep Android Manifest entry points (Activity, Widget Providers, BroadcastReceivers, RemoteViewsService)
+# Note: AGP also generates overlapping manifest keeps in aapt_rules.txt; retained here explicitly as defense-in-depth.
 -keep class com.example.totalcheck.MainActivity { *; }
 -keep class com.example.totalcheck.ui.main.SnoozeOverlayActivity { *; }
 -keep class com.example.totalcheck.data.widget.TotalCheckWidgetReceiver { *; }
