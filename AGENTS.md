@@ -31,7 +31,7 @@
 
 - **嚴禁全量盲讀**: 開工前僅讀對應權威文件.
 - **同對話防重讀**: 同一對話內已讀且未異動之基準文件不重複讀取.
-- **歷史歸檔禁讀**: `docs/archive/*` 預設禁讀, 僅使用者明確點名考古時可查.
+- **歷史歸檔禁讀**: `docs/archive/` 僅保留 `CHANGELOG_ARCHIVE.md` 受版控 (供歷史更新日誌查詢), 其餘舊規格與快照歸檔已退出版控僅留本機且預設禁讀, 僅使用者明確點名考古時可查.
 - **技能邊界**: 全域 `.agents/skills/*` 通用不入庫; `docs/skills/*` (僅 18 份自研動效 Skill 與索引入庫) 與 `docs/SOUND_EFFECTS_GUIDE.md` 僅本機寫 (`excludePaths` 防覆蓋, 可供讀), 觸及才讀; 第三方／來源未確認之 Skill (`android-intent-security`, `jetpack-compose-performance`, `kotlin-coroutines-flows`, `advanced-interaction-design`) 已退出版控僅留本機.
 
 | 任務類型 | 必讀文件 (上限) | 按需延伸 |
@@ -100,7 +100,7 @@
 
 ### 5.3 雙端檔案寫入邊界與 Milestone 收尾
 - **本機專屬檔 (嚴禁 AI Studio 修改或回流覆蓋)**: 即 §0 `LOCAL_ONLY_FILES`, 必含 `AGENTS.md`, `PROJECT_STATE.md`, `CHANGELOG.md`, `docs/skills/`, `.local-plans/`, `.github/`, 版號宣告檔, 根目錄組態與建置腳本, 守門 / 引用驗證 / 敏感字掃描 / 階段收尾 / 發版腳本; 須同步寫入 `.aistudio-relay.json` `excludePaths` (腳本層雙重鎖).
-- **`.local-plans/`**: 僅放本機進度劇本, 臨時草稿與稽核工具, 列入 `.gitignore` 與 `excludePaths`, 嚴禁 AI Studio 讀取; 版本更新大綱仍置於 `docs/*_SPEC.md`, 結案後歸檔至 `docs/archive/`.
+- **`.local-plans/`**: 僅放本機進度劇本, 臨時草稿與稽核工具, 列入 `.gitignore` 與 `excludePaths`, 嚴禁 AI Studio 讀取; 版本更新大綱仍置於 `docs/*_SPEC.md`, 結案後歸檔至本機 `docs/archive/` (僅 `CHANGELOG_ARCHIVE.md` 受版控).
 - **AI Studio 負責範圍**: `CODE_DIRS`, `TEST_DIRS`, 收尾 Phase 受影響 `docs/` (含 `docs/DECISIONS.md`; 排除 `docs/archive/`, `docs/skills/*`; 禁改版號; 一般 Phase 決策附草稿由本機寫); `READONLY_DIRS` 禁改.
 - **回流**: 自 `aistudio` 僅依上列「AI Studio 負責範圍」白名單提取, 預設不帶 `-Force`, 並列出遠端 `D` 狀態檔案 (細節見 SOP 7.4).
 - **收尾 Phase 數據包**: `PROJECT_STATE.md` 屬本機專屬, AI Studio 於收尾 Phase 回覆末段附最新檔數, 測試數與索引摘要 (數據包), 由本機統一寫入 (統計僅寫 PS).

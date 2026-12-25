@@ -65,3 +65,7 @@ docs/advanced-interaction-design/
 
 # Local Windows folder icon cache
 .fold11_icon_*.ico
+
+# Local-only historical archives (keep CHANGELOG_ARCHIVE.md tracked)
+docs/archive/*
+!docs/archive/CHANGELOG_ARCHIVE.md

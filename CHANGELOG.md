@@ -21,7 +21,7 @@
 - **IPC 安全邊界與 R8 規則補強**: `PendingIntentRequestCodes` 擴充即時動態與快速新增專用編碼, 嚴格將 `FLAG_MUTABLE` 限縮於顯式綁定 `LiveNotificationActionReceiver` 之 `RemoteInput` 唯一例外, 全程包覆喚醒鎖並補齊 `app/proguard-rules.pro` `-keep` 保護.
 
 ### 測試與工程品質
-- **基準文件重構**: 基準文件依跨專案模板重構: DECISIONS 轉為核心約束加索引加逐筆 ADR 葉節點 (ADR-001 至 ADR-019), ARCHITECTURE, DATA_CONTRACTS, COMPONENTS, DESIGN_SYSTEM, PLAYBOOKS 精簡至預算內, 易變統計獨立至本機專屬 PROJECT_STATE (歷史與舊規格歸檔至 `docs/archive/`), AGENTS 補專案設定表, 文件與程式碼註解之 ADR 引用統一為三位補零.
+- **基準文件重構**: 基準文件依跨專案模板重構: DECISIONS 轉為核心約束加索引加逐筆 ADR 葉節點 (ADR-001 至 ADR-019), ARCHITECTURE, DATA_CONTRACTS, COMPONENTS, DESIGN_SYSTEM, PLAYBOOKS 精簡至預算內, 易變統計獨立至本機專屬 PROJECT_STATE (歷史更新日誌留存於 `docs/archive/CHANGELOG_ARCHIVE.md`, 其餘舊規格與快照歸檔轉為僅留本機), AGENTS 補專案設定表, 文件與程式碼註解之 ADR 引用統一為三位補零.
 - **測試與守門基準**: 補齊跨午夜時段計算, 三層渲染策略, `MIGRATION_5_6`, 批次置頂寫入與常駐通知回退等純 JVM 單元測試 (累計 14 suites / 120 tests 全過), 8 項靜態守門全綠, 三語系 517 鍵 100% 對齊, 確認 Release Merged Manifest 維持 0 `INTERNET` 權限.
 
 ## [v1.1.0] - 2026-12-17
@@ -41,7 +41,7 @@
 
 ### 測試與工程品質
 - **純 JVM 單元測試與儀器測試強化**: 抽出共用 `TestFakes` 測試夾具, 新增樂觀覆蓋層, 備份協作, SAF 2 MB 串流上限與彈窗互斥狀態機測試, 純 JVM 單元測試擴充至 96 項全數通過; 重寫儀器冒煙測試並補齊 `UI-12` 與 `UI-23` 正式 `testTag`
-- **靜態守門升級與治理文件零偏差對齊**: 將 Guard 3 色票監控升級為遞迴掃描 `ui/main/**`, 同步更新 6 份核心架構/契約/設計/決策文件並新增 12 功能域單跳路由表, 同時將已結案之 `R1_SPEC.md` 與 `R2_SPEC.md` 歸檔至 `docs/archive/`
+- **靜態守門升級與治理文件零偏差對齊**: 將 Guard 3 色票監控升級為遞迴掃描 `ui/main/**`, 同步更新 6 份核心架構/契約/設計/決策文件並新增 12 功能域單跳路由表, 同時將已結案之 `R1_SPEC.md` 與 `R2_SPEC.md` 移入歸檔 (現僅留本機)
 
 ## [v1.0.1] - 2026-12-15
 

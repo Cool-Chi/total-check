@@ -34,15 +34,15 @@
 
 | 里程碑 | 版本 | 核心交付摘要 | 狀態 | 歸檔規格書 |
 | :--- | :--- | :--- | :--- | :--- |
-| **M0~M4** | `v0.0.1`~`v0.9.0` | 純離線單頁膠囊卡片, Room 與 DataStore, 三軌主題與圓形擴散, 多清單分頁, 啟動骨架屏與進度過衝動效 | 已完成 | `SPEC.md`, `Milestone.md` |
+| **M0~M4** | `v0.0.1`~`v0.9.0` | 純離線單頁膠囊卡片, Room 與 DataStore, 三軌主題與圓形擴散, 多清單分頁, 啟動骨架屏與進度過衝動效 | 已完成 | `SPEC.md`, `Milestone.md` (僅本機歸檔) |
 | **M5~M8** | `v0.10.0`~`v0.16.0` | 零重組項目堆疊與拖曳排序, 頁籤拖曳, 雙模式文字匯入解析器, 原生 `RemoteViews` 網格與計數條小工具 | 已完成 | 無 |
 | **M9~M12** | `v0.17.0`~`v0.33.0` | Room `v5`, 精準鬧鐘與自動復原, 雙層標籤, 全域設定與 JSON 備份, 離線語音, 16 語意音效與單手延後浮層 (`UI-50`) | 已完成 | 無 |
 | **v1.0.0** | `v1.0.0` | 正式穩定版封板: 適應性啟動圖標, MIT 授權, GitHub Actions CI 與 8 項靜態守門, 停用系統自動備份與 R8 規則 | 已完成 | 無 |
 | **v1.0.1** | `v1.0.1` | 修正啟動圖標安全區留白 (適應性前景 `50%` / 可見區 `75%` 光學置中), 同步修正 `docs/PLAYBOOKS.md` 圖標替換規格 | 已完成 | 無 |
-| **v1.1.0** | `v1.1.0` | 零新增功能全面架構翻新 (Phase 1~9): 單模組分層隔離與 Guard 6 清零, 併發排程加固, Compose 效能優化與 `ui/main/` 10 子套件重整 | 已完成 | `R1_SPEC.md`, `R2_SPEC.md` |
-| **v1.2.0** | `v1.2.0` | 雙軌即時動態通知與常駐快速新增 (Phase 0~4): Room `v6`, 三層策略降級渲染器, 清單時段視窗 (`UI-42`), 60 分鐘手動上島 (`UI-22c`), `UI-51` 與 `UI-52` | 已完成 | `V1_2_SPEC.md` |
+| **v1.1.0** | `v1.1.0` | 零新增功能全面架構翻新 (Phase 1~9): 單模組分層隔離與 Guard 6 清零, 併發排程加固, Compose 效能優化與 `ui/main/` 10 子套件重整 | 已完成 | `R1_SPEC.md`, `R2_SPEC.md` (僅本機歸檔) |
+| **v1.2.0** | `v1.2.0` | 雙軌即時動態通知與常駐快速新增 (Phase 0~4): Room `v6`, 三層策略降級渲染器, 清單時段視窗 (`UI-42`), 60 分鐘手動上島 (`UI-22c`), `UI-51` 與 `UI-52` | 已完成 | `V1_2_SPEC.md` (僅本機歸檔) |
 
-> 已完成里程碑 (`v1.1.0` Phase 1~9, `v1.2.0` Phase 0~4) 之詳細 Checklist 與檔案快照已歸檔至 `docs/archive/PROJECT_STATE_ARCHIVE.md`; 各版變更與測試規模見 `CHANGELOG.md`.
+> 已完成里程碑 (`v1.1.0` Phase 1~9, `v1.2.0` Phase 0~4) 之詳細 Checklist 與檔案快照僅留本機歸檔 (`docs/archive/PROJECT_STATE_ARCHIVE.md`, 未入版控); 各版變更與測試規模見 `CHANGELOG.md` (歷史見 `docs/archive/CHANGELOG_ARCHIVE.md`).
 
 ### 2.1 HOOK 表
 
@@ -86,7 +86,7 @@
 | `app/src/test/` & `app/src/androidTest/` | 純 JVM 領域單元測試, 共用 `TestFakes` 夾具與儀器冒煙測試 (統計見標頭表) |
 | `docs/`, `scripts/`, `.github/` | 核心治理文件, 按需技能葉節點 (`docs/skills/README.md`), 靜態守門腳本與 CI / Release 工作流 |
 
-> 完整單檔與測試套件明細快照見 `docs/archive/PROJECT_STATE_ARCHIVE.md`.
+> 完整單檔與測試套件明細快照僅留本機歸檔 (`docs/archive/PROJECT_STATE_ARCHIVE.md`, 未入版控), 歷史版本可由 Git 紀錄查閱.
 
 ## 4. 下一步
 
