@@ -165,9 +165,6 @@ data class PlacedStackedItemInfo(
             else -> placedTopY + heightPx * scale
         }
 
-    val visualCenterY: Float
-        get() = (visualTopY + visualBottomY) / 2f
-
     val isCompressed: Boolean
         get() = depth > COMPRESSED_STACK_INTERACTION_THRESHOLD
 }

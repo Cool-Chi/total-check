@@ -54,9 +54,6 @@ internal data class OfflineSpeechAvailability(
     val hasInlineEngine: Boolean
         get() = discoveredServices.isNotEmpty() || hasOnDeviceApi || hasDefaultRecognitionApi
 
-    val hasAnySupport: Boolean
-        get() = hasInlineEngine || hasSystemDialogActivity
-
     fun isUsable(mode: VoiceInputMode): Boolean = when (mode) {
         VoiceInputMode.INLINE -> hasInlineEngine
         VoiceInputMode.SYSTEM_DIALOG -> hasSystemDialogActivity

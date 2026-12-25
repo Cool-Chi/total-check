@@ -72,11 +72,6 @@ data class LiveSessionRenderSnapshot(
  */
 object LiveUpdateNotificationChannels {
 
-    fun ensureAllChannels(context: Context) {
-        ensureLiveSessionChannel(context)
-        ensureQuickAddChannel(context)
-    }
-
     fun ensureLiveSessionChannel(context: Context) {
         val appContext = context.applicationContext
         val localizedContext = AppLanguageManager.wrapContext(appContext)

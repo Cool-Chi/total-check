@@ -670,18 +670,6 @@ class UserPreferencesRepository(context: Context) {
         )
     }
 
-    suspend fun setQuickAddNotificationEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[UserPreferencesKeys.KEY_QUICK_ADD_NOTIF_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setQuickAddChecklistId(checklistId: Long) {
-        dataStore.edit { prefs ->
-            prefs[UserPreferencesKeys.KEY_QUICK_ADD_CHECKLIST_ID] = if (checklistId > 0L) checklistId else -1L
-        }
-    }
-
     suspend fun setQuickAddNotificationSettings(enabled: Boolean, checklistId: Long) {
         dataStore.edit { prefs ->
             prefs[UserPreferencesKeys.KEY_QUICK_ADD_NOTIF_ENABLED] = enabled
@@ -710,21 +698,5 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { prefs ->
             prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON] = encoded
         }
-    }
-
-    suspend fun updateActiveLiveSessions(
-        transform: (List<ActiveLiveSessionRecord>) -> List<ActiveLiveSessionRecord>,
-    ): List<ActiveLiveSessionRecord> {
-        var nextRecords: List<ActiveLiveSessionRecord> = emptyList()
-        dataStore.edit { prefs ->
-            val current = ActiveLiveSessionRecord.deserializeList(
-                prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON]
-            )
-            val updated = transform(current)
-            val encoded = ActiveLiveSessionRecord.serializeList(updated)
-            prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON] = encoded
-            nextRecords = ActiveLiveSessionRecord.deserializeList(encoded)
-        }
-        return nextRecords
     }
 }
