@@ -56,3 +56,12 @@ scripts/__pycache__/
 # Local IDE agent skills & lockfile
 .agents/
 skills-lock.json
+
+# Local-only third-party / unattributed skills (backed up outside repo)
+docs/skills/android-intent-security/
+docs/skills/jetpack-compose-performance/
+docs/skills/kotlin-coroutines-flows/
+docs/advanced-interaction-design/
+
+# Local Windows folder icon cache
+.fold11_icon_*.ico

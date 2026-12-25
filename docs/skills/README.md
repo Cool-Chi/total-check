@@ -2,7 +2,7 @@
 # TotalCheck 專案技能庫索引 (`docs/skills/README.md`)
 
 > 供本機 Agent 與 AI Studio 按需讀取之專屬技能 (僅本機可寫, 以 `excludePaths` 防回流; 詳見 `AGENTS.md` §1, §5.3). 採漸進式載入: 依「適用場景」僅開啟命中之單一 `SKILL.md`.
-> 另見獨立按需文件: 格式參考 [advanced-interaction-design](../advanced-interaction-design/SKILL.md), 音效指南 [SOUND_EFFECTS_GUIDE.md](../SOUND_EFFECTS_GUIDE.md).
+> 另見獨立按需文件: 音效指南 [SOUND_EFFECTS_GUIDE.md](../SOUND_EFFECTS_GUIDE.md). (第三方或來源未確認之技能如 `jetpack-compose-performance`, `kotlin-coroutines-flows`, `android-intent-security`, `advanced-interaction-design` 已退出版控僅留本機.)
 
 ## 1. 動效技能庫 (Compose Motion Skills)
 
@@ -35,13 +35,3 @@
 - **ReducedMotion**: 各技能皆定義降級 (`snapTo`, 取消縮放/位移, 略過波次).
 - **無障礙**: 保留語意, 鍵盤操作與自訂動作; 手勢動效須提供非手勢替代.
 - **來源標註**: 位於呼叫端之規格值 (`DistantTabTransition` 320ms, 批量延遲公式, 骨架 700ms 門檻, 進度彈簧) 均於各 `SKILL.md` 標明.
-
-## 2. 工程品質與安全技能庫 (Engineering & Security Skills)
-
-依 TotalCheck 純離線單模組憲法 (零第三方網路/測試依賴, `app/compose_stability.conf`, Guard 1-8) 裁剪:
-
-| 名稱 | 路徑 | 核心涵蓋範圍 | 適用場景 |
-| :--- | :--- | :--- | :--- |
-| Jetpack Compose Performance (Compose 效能審計) | `jetpack-compose-performance/SKILL.md` | 含 `references/` 細則; Phase Deferral, Backwards Write, `Modifier.Node`, `drawWithCache`, `Path.rewind()`, Strong Skipping, Effect 陷阱 | 新增/重構 Compose UI, 排查重組掉幀 |
-| Kotlin Coroutines & Flows (協程併發與測試) | `kotlin-coroutines-flows/SKILL.md` | 結構化併發, `Channel(UNLIMITED)` FIFO, `StateFlow` 切片, `BroadcastReceiver` `goAsync()`, `kotlinx-coroutines-test` (`setMain` 外包 `runTest`) | ViewModel, 倉儲交易, 小工具與協程測試 |
-| Android Intent Security (元件與 Intent 安全) | `android-intent-security/SKILL.md` | `AndroidManifest.xml` `exported`, `PendingIntent.FLAG_IMMUTABLE`, `onNewIntent` 重入驗證, `IntentSanitizer`, `ADR-013` 直啟契約 | Manifest, 通知/鬧鐘/小工具 Intent, SAF, `SnoozeOverlayActivity` |

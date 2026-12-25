@@ -32,12 +32,12 @@
 - **嚴禁全量盲讀**: 開工前僅讀對應權威文件.
 - **同對話防重讀**: 同一對話內已讀且未異動之基準文件不重複讀取.
 - **歷史歸檔禁讀**: `docs/archive/*` 預設禁讀, 僅使用者明確點名考古時可查.
-- **技能邊界**: 全域 `.agents/skills/*` 通用不入庫; `docs/skills/*`, `docs/advanced-interaction-design/*` 與 `docs/SOUND_EFFECTS_GUIDE.md` 僅本機寫 (`excludePaths` 防覆蓋, 可供讀), 觸及才讀.
+- **技能邊界**: 全域 `.agents/skills/*` 通用不入庫; `docs/skills/*` (僅 18 份自研動效 Skill 與索引入庫) 與 `docs/SOUND_EFFECTS_GUIDE.md` 僅本機寫 (`excludePaths` 防覆蓋, 可供讀), 觸及才讀; 第三方／來源未確認之 Skill (`android-intent-security`, `jetpack-compose-performance`, `kotlin-coroutines-flows`, `advanced-interaction-design`) 已退出版控僅留本機.
 
 | 任務類型 | 必讀文件 (上限) | 按需延伸 |
 | :--- | :--- | :--- |
-| **核心 / 資料層 / 演算法 / I/O** | 核心: `PROJECT_STATE.md` -> `docs/ARCHITECTURE.md` -> `docs/DECISIONS.md` (<=40000); 資料層: `docs/ARCHITECTURE.md` -> `docs/DATA_CONTRACTS.md` (<=26000) | `docs/PLAYBOOKS.md`, `docs/DECISIONS.md` (索引), `docs/decisions/`, `docs/skills/kotlin-coroutines-flows/SKILL.md`, `docs/skills/android-intent-security/SKILL.md` |
-| **UI 元件 / 視覺設計 / 動效 / 多語系** | UI (含多語系): `docs/DESIGN_SYSTEM.md` -> `docs/COMPONENTS.md` (<=22000); 動效: `docs/DESIGN_SYSTEM.md` -> `docs/DECISIONS.md` (<=18000) | `docs/PLAYBOOKS.md`, `docs/skills/README.md`, `docs/skills/jetpack-compose-performance/SKILL.md`, `docs/SOUND_EFFECTS_GUIDE.md` |
+| **核心 / 資料層 / 演算法 / I/O** | 核心: `PROJECT_STATE.md` -> `docs/ARCHITECTURE.md` -> `docs/DECISIONS.md` (<=40000); 資料層: `docs/ARCHITECTURE.md` -> `docs/DATA_CONTRACTS.md` (<=26000) | `docs/PLAYBOOKS.md`, `docs/DECISIONS.md` (索引), `docs/decisions/` |
+| **UI 元件 / 視覺設計 / 動效 / 多語系** | UI (含多語系): `docs/DESIGN_SYSTEM.md` -> `docs/COMPONENTS.md` (<=22000); 動效: `docs/DESIGN_SYSTEM.md` -> `docs/DECISIONS.md` (<=18000) | `docs/PLAYBOOKS.md`, `docs/skills/README.md`, `docs/SOUND_EFFECTS_GUIDE.md` |
 | **中繼回流 / 里程碑收尾 / 發版** | `PROJECT_STATE.md` -> `CHANGELOG.md` (<=18000) | `docs/PLAYBOOKS.md` (SOP 4/5), 全域 `backport-and-release` / `git-workflow-and-versioning` |
 | **新對話全盤接手 / 規劃排程** | `PROJECT_STATE.md` -> `docs/DECISIONS.md` (<=24000) | `CHANGELOG.md`, 依子任務再查對應分冊 |
 
