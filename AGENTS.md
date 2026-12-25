@@ -90,6 +90,11 @@
 - **Mode B 僅本機具工具鏈 (Android / Gradle / ADB)**: AI Studio 僅做靜態結構, import 與邊界自檢; 本機回流後必須完整執行 `LOCAL_VERIFY_CMD` 至全綠 (`PHASE_CLOSEOUT_SCRIPT` 依 `CODE_DIRS` 是否有差異機械判定「實跑」或「沿用快取」).
 - **實機部署與驗證邊界**: 有連線實機時, 本地改碼後僅執行 `.\gradlew :app:installDebug` 與 `adb shell am start -n com.example.totalcheck/.MainActivity`, 交由使用者手動體驗; 未連線實機時略過 `installDebug` 與 `adb`, 改走 Release APK 雲端分發. **嚴禁 Agent 自行執行** `android screen`, `android layout` 或任何 UI 自動化點擊腳本.
 - **基準與腳本慣例**: 實測基準與統計數見 `PROJECT_STATE.md`; Windows PowerShell 腳本一律以 `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ...` 呼叫, 逾 60 秒之腳本須內建逾時.
+- **自檢與測試防復發紀律**:
+  1. **先證失敗再上線 (Red-before-Green)**: 新增守門, 掃描規則或防回歸測試前, 必先透過突變驗證其確實攔截失敗, 再還原確認綠燈.
+  2. **禁止自比常數**: 測試斷言不得引用被測程式常數作為預期值, 須以規格字面值斷言.
+  3. **假物件必配真實邊界驗證**: 涉及 SQL, Room Migration, DataStore 或合併 Manifest 之核心契約, 除輕量 Fake 單測外須搭配真實 SQLite / DataStore / 合併產物驗證.
+  4. **PowerShell 讀檔一律 `@(Get-Content ...)`**: 逐行處理檔案內容一律強制陣列化, 避免單行檔案退化為 `[string]` 導致漏掃.
 - **發版與連續執行**: 發版, 建置, 分發見 `docs/PLAYBOOKS.md` SOP 5 (有 `RELEASE_SCRIPT` 優先呼叫); `/goal` 連續執行, 橋接與熔斷見 SOP 7.
 
 ### 5.2 AI Studio 中繼與自動決策授權

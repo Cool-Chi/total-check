@@ -64,10 +64,10 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlin.math.roundToInt
 
-private val DARK_BLOCK_COLOR = Color.White.copy(alpha = 0.06f)
-private val DARK_SHEEN_COLOR = Color.White.copy(alpha = 0.10f)
-private val LIGHT_BLOCK_COLOR = Color(9, 11, 16).copy(alpha = 0.09f)
-private val LIGHT_SHEEN_COLOR = Color.White.copy(alpha = 0.20f)
+private const val DARK_BLOCK_ALPHA = 0.06f
+private const val DARK_SHEEN_ALPHA = 0.10f
+private const val LIGHT_BLOCK_ALPHA = 0.09f
+private const val LIGHT_SHEEN_ALPHA = 0.20f
 
 private data class SkeletonTabSeed(
     val id: Long,
@@ -107,8 +107,14 @@ fun TotalCheckSkeletonShimmer(
         elapsedMillis = 0L
     }
 
-    val blockColor = if (isDarkTheme) DARK_BLOCK_COLOR else LIGHT_BLOCK_COLOR
-    val sheenColor = if (isDarkTheme) DARK_SHEEN_COLOR else LIGHT_SHEEN_COLOR
+    val blockColor = colorScheme.onSurface.copy(
+        alpha = if (isDarkTheme) DARK_BLOCK_ALPHA else LIGHT_BLOCK_ALPHA
+    )
+    val sheenColor = if (isDarkTheme) {
+        colorScheme.onSurface.copy(alpha = DARK_SHEEN_ALPHA)
+    } else {
+        colorScheme.surfaceContainerLowest.copy(alpha = LIGHT_SHEEN_ALPHA)
+    }
     val elapsedProvider = remember { { elapsedMillis } }
     val titleStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
     val countStyle = MaterialTheme.typography.labelMedium.copy(

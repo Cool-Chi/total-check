@@ -44,14 +44,14 @@
 
 | 守門編號 | 檢核面向 | 掃描範圍 | 規則判定標準 | 核准白名單 |
 | :--- | :--- | :--- | :--- | :--- |
-| `Guard 1` | 純離線權限 | `AndroidManifest.xml` | 僅允許 8 項純離線權限, 嚴禁 `INTERNET` (`ADR-004`) | 無豁免 |
-| `Guard 2` | 三語系對齊 | `res/values*/strings.xml` | 三語系鍵集合須 100% 相同 (0 差集, `ADR-015`) | 無豁免 |
-| `Guard 3` | 硬編碼色票 | `ui/main/**` | 禁止 `Color(0x...)`, 一律用 `MaterialTheme.colorScheme`, 不得新增白名單 | 僅 `ThemeColorPickerModal.kt` |
-| `Guard 4` | 原生小工具 | `data/widget/` 等 | 嚴禁 `androidx.glance`; `setColorStateList` 僅限 `DirectWidgetRenderer.kt` 且必須 API 31+ 閘控 (`ADR-002`) | `DirectWidgetRenderer.kt` API 31+ |
-| `Guard 5` | 無損遷移 | `data/local/` | 嚴禁呼叫 `fallbackToDestructiveMigration` | 無豁免 |
-| `Guard 6` | 分層隔離 | `data/` | 嚴禁 `data/` 依賴 `ui.`/`androidx.compose.` 及 `data/parser/` 依賴 `android.` (`ADR-003`) | 0 豁免 |
-| `Guard 7` | 治理文件 | 8 份核心治理文件 | 核心治理文件齊備且不得出現跨專案名稱殘留 | 無豁免 |
-| `Guard 8` | 版本一致 | `build.gradle.kts`, PS, CL | `versionName` 與 `PROJECT_STATE.md` 及 `CHANGELOG.md` 區段須一致 | 無豁免 |
+| `Guard 1` | 純離線權限 | `AndroidManifest.xml` (+ `-CheckMergedManifest`) | 原始 Manifest 嚴格限 8 項離線權限 (0 `INTERNET`, `ADR-004`); `-CheckMergedManifest` 須驗證最新合併產物 (禁讀過期檔, 僅額外允許 AndroidX 內部簽章權限) | 無豁免 (合併檔僅允 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`) |
+| `Guard 2` | 三語系對齊 | `res/values*/strings.xml` | 三語系鍵集合 100% 相同 (0 差集), 禁空字串/空陣列且格式化佔位符一致 (`ADR-015`) | 無豁免 |
+| `Guard 3` | 硬編碼色票 | `ui/main/**` | 排除單行/區塊註解後禁止 `Color(0x...)`, `Color(數字...)`, `Color(red/color=...)` 與命名色 `Color.Red` 等; 合法語意值為 `Color.Transparent`, `Color.Unspecified` (保留遮罩/HSV `Color.Black`/`Color.White`) | 僅 `ThemeColorPickerModal.kt` |
+| `Guard 4` | 原生小工具 | `app/src/main/kotlin`, `app/build.gradle.kts`, `gradle/libs.versions.toml` | 排除註解後嚴禁 `androidx.glance` 與 Glance 依賴; `setColorStateList` 僅限 `DirectWidgetRenderer.kt` 且須 API 31+ 閘控 (`ADR-002`) | `DirectWidgetRenderer.kt` API 31+ |
+| `Guard 5` | 無損遷移 | `data/local/` | 排除註解後嚴禁呼叫 `fallbackToDestructiveMigration` | 無豁免 |
+| `Guard 6` | 分層隔離 | `data/` | 排除註解後嚴禁 `data/` 依賴 `ui.`/`androidx.compose.` 及 `data/parser/` 任何 `android.` 引用 (`ADR-003`) | 0 豁免 0 債務 |
+| `Guard 7` | 治理文件 | 8 份核心治理文件 | 8 份核心治理文件齊備且非空 | 無豁免 |
+| `Guard 8` | 版本一致 | `build.gradle.kts`, PS, CL | 僅 `-Release` 模式執行: 驗證 `versionName`, `versionCode`, `PROJECT_STATE.md` 與 `CHANGELOG.md` 區段一致 | 無豁免 |
 
 - `data/` 層新增資料類別嚴禁加 `@Immutable`/`@Stable`, 一律不可變 `val` 並透過 `app/compose_stability.conf` 維護穩定性 (Guard 6, ADR-003)
 - 可互動按鈕, 圖示與列表觸控熱區原則上維持至少 `48.dp x 48.dp` (ADR-019)
