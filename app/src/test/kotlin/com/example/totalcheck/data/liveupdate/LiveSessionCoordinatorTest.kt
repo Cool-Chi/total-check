@@ -1756,4 +1756,101 @@ class LiveSessionCoordinatorTest {
         engine.startManualSession(10L)
         assertEquals(LiveProgressBarStyle.STEP_LOCATOR, renderPort.rendered.last().first.progressBarStyle)
     }
+
+    @Test
+    fun singleItemExpiringProgressAndActionStyle_followPhase45Contract() {
+        // Expiring remaining progress clamps to [15, 100] over a 30-minute window
+        assertEquals(15, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(-5L))
+        assertEquals(15, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(0L))
+        assertEquals(15, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(1L))
+        assertEquals(15, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(4L))
+        assertEquals(16, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(5L))
+        assertEquals(50, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(15L))
+        assertEquals(66, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(20L))
+        assertEquals(100, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(30L))
+        assertEquals(100, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(45L))
+
+        val baseItemSnapshot = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            title = "Take Meds",
+            checkedCount = 0,
+            totalCount = 1,
+            startAtMillis = 1_000L,
+            endAtMillis = 3_601_000L,
+            remainingMinutes = 45L,
+            accentArgb = 0xFF38BDF8.toInt(),
+            itemId = 5L,
+            iconEmoji = "💊",
+            isPendingCloseUndo = false,
+            isExpiringSoon = false,
+        )
+
+        // Single-item normal state: pure Emoji small island, 0% big island progress
+        assertEquals(0, baseItemSnapshot.progressPercent)
+        assertEquals(0, HyperIslandLiveRenderer.resolveIslandProgressPercent(baseItemSnapshot))
+        assertFalse(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(baseItemSnapshot))
+
+        // Single-item expiring state: circular progress on both small and big islands, >= 15% floor
+        val expiringZeroMin = baseItemSnapshot.copy(remainingMinutes = 0L, isExpiringSoon = true)
+        assertEquals(0, expiringZeroMin.progressPercent)
+        assertEquals(15, HyperIslandLiveRenderer.resolveIslandProgressPercent(expiringZeroMin))
+        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(expiringZeroMin))
+
+        val expiringHalfway = baseItemSnapshot.copy(remainingMinutes = 15L, isExpiringSoon = true)
+        assertEquals(50, HyperIslandLiveRenderer.resolveIslandProgressPercent(expiringHalfway))
+        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(expiringHalfway))
+
+        val expiringFullWindow = baseItemSnapshot.copy(remainingMinutes = 30L, isExpiringSoon = true)
+        assertEquals(100, HyperIslandLiveRenderer.resolveIslandProgressPercent(expiringFullWindow))
+        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(expiringFullWindow))
+
+        // Single-item 4s undo grace state: 100% progress ring even if isExpiringSoon was true
+        val undoGrace = baseItemSnapshot.copy(
+            remainingMinutes = 10L,
+            isExpiringSoon = true,
+            isPendingCloseUndo = true,
+        )
+        assertEquals(100, HyperIslandLiveRenderer.resolveIslandProgressPercent(undoGrace))
+        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(undoGrace))
+
+        // Checklist session keeps existing progress calculation and circular small island
+        val checklistSnapshot = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            title = "Carry-On",
+            checkedCount = 2,
+            totalCount = 5,
+            startAtMillis = 1_000L,
+            endAtMillis = 1_801_000L,
+            remainingMinutes = 10L,
+            accentArgb = 0xFF38BDF8.toInt(),
+            itemId = null,
+            isExpiringSoon = true,
+        )
+        assertEquals(40, HyperIslandLiveRenderer.resolveIslandProgressPercent(checklistSnapshot))
+        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(checklistSnapshot))
+
+        // Expiring single-item primary done circle action forces normalized amber background with WCAG >= 4.5
+        val normalCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
+            accentArgb = 0xFF38BDF8.toInt(),
+            isPendingCloseUndo = false,
+            isExpiringSoon = false,
+        )
+        val expiringCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
+            accentArgb = 0xFF38BDF8.toInt(),
+            isPendingCloseUndo = false,
+            isExpiringSoon = true,
+        )
+        val expectedAmberHex = ThemeColorMath.formatHex(
+            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0xFFD97706.toInt()),
+        )
+        assertEquals(expectedAmberHex, expiringCircle.actionBgColorHex)
+        assertFalse(normalCircle.actionBgColorHex == expiringCircle.actionBgColorHex)
+        assertEquals(0xFFF2F4F7.toInt(), expiringCircle.iconStrokeArgb)
+        assertTrue(
+            ThemeColorMath.contrastRatio(
+                0xFFF2F4F7.toInt(),
+                ThemeColorMath.parseHexOrNull(expiringCircle.actionBgColorHex)!!,
+            ) >= 4.5,
+        )
+    }
 }

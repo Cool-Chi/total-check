@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Typeface
 import com.example.totalcheck.data.parser.ChecklistTransferCodec
 
 /**
@@ -22,10 +21,17 @@ object EmojiIconRenderer {
     private const val MIN_SIZE_PX = 24
     private const val MAX_SIZE_PX = 256
     private const val GLYPH_TEXT_SIZE_RATIO = 0.76f
-    private const val EXTEND_30M_TEXT_SIZE_RATIO = 0.42f
-    private const val EXTEND_30M_TEXT_SCALE_X = 0.92f
     private const val CHECK_STROKE_WIDTH_RATIO = 0.11f
     private const val UNDO_STROKE_WIDTH_RATIO = 0.105f
+    private const val CLOCK_STROKE_WIDTH_RATIO = 0.085f
+    private const val CLOCK_CENTER_RATIO = 0.48f
+    private const val CLOCK_RADIUS_RATIO = 0.28f
+    private const val CLOCK_ARC_START_DEGREES = 95f
+    private const val CLOCK_ARC_SWEEP_DEGREES = 260f
+    private const val CLOCK_MINUTE_HAND_LENGTH_RATIO = 0.14f
+    private const val CLOCK_HOUR_HAND_LENGTH_RATIO = 0.10f
+    private const val CLOCK_PLUS_CENTER_RATIO = 0.71f
+    private const val CLOCK_PLUS_ARM_RATIO = 0.095f
     private const val FORWARD_DOT_OUTER_GLOW_ALPHA = 0x4D
     private const val FORWARD_DOT_MID_GLOW_ALPHA = 0x8C
     private const val FORWARD_DOT_RING_ARGB: Int = 0xFFF2F4F7.toInt()
@@ -176,8 +182,8 @@ object EmojiIconRenderer {
     }
 
     /**
-     * 以原生 Canvas + Paint 離線繪製 96x96 透明底偏白 (#F2F4F7) 精簡 "+30" 圖示 Bitmap，
-     * 供單項目即時動態臨期 30 分鐘時之第二顆右側圓鈕使用。
+     * 以原生 Canvas + Paint 離線繪製 96x96 透明底偏白 (#F2F4F7) 簡潔時鐘加時圖示 Bitmap，
+     * 圓形錶框於右下角留出缺口並繪製小 "+" 號表達延長 30 分鐘語意，供單項目臨期左側圓鈕使用。
      */
     fun createExtend30mIconBitmap(
         strokeColorArgb: Int = DEFAULT_ICON_STROKE_ARGB,
@@ -188,19 +194,32 @@ object EmojiIconRenderer {
             val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(Color.TRANSPARENT)
             val canvas = Canvas(bitmap)
-            val paint = Paint(
-                Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
-            ).apply {
+            val s = safeSize.toFloat()
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = strokeColorArgb
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-                textSize = safeSize * EXTEND_30M_TEXT_SIZE_RATIO
-                textScaleX = EXTEND_30M_TEXT_SCALE_X
+                style = Paint.Style.STROKE
+                strokeWidth = s * CLOCK_STROKE_WIDTH_RATIO
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
             }
-            val metrics = paint.fontMetrics
-            val centerX = safeSize / 2f
-            val baselineY = (safeSize / 2f) - ((metrics.ascent + metrics.descent) / 2f)
-            canvas.drawText("+30", centerX, baselineY, paint)
+
+            val cx = s * CLOCK_CENTER_RATIO
+            val cy = s * CLOCK_CENTER_RATIO
+            val radius = s * CLOCK_RADIUS_RATIO
+            val dialBounds = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+            canvas.drawArc(dialBounds, CLOCK_ARC_START_DEGREES, CLOCK_ARC_SWEEP_DEGREES, false, paint)
+
+            val handsPath = Path().apply {
+                moveTo(cx, cy - s * CLOCK_MINUTE_HAND_LENGTH_RATIO)
+                lineTo(cx, cy)
+                lineTo(cx + s * CLOCK_HOUR_HAND_LENGTH_RATIO, cy)
+            }
+            canvas.drawPath(handsPath, paint)
+
+            val plusCenter = s * CLOCK_PLUS_CENTER_RATIO
+            val plusArm = s * CLOCK_PLUS_ARM_RATIO
+            canvas.drawLine(plusCenter - plusArm, plusCenter, plusCenter + plusArm, plusCenter, paint)
+            canvas.drawLine(plusCenter, plusCenter - plusArm, plusCenter, plusCenter + plusArm, paint)
             bitmap
         }.getOrNull()
     }

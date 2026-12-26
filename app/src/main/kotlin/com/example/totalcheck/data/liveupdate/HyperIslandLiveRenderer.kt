@@ -35,9 +35,9 @@ internal data class HyperIslandFloatConfig(
  * - 清單級模式採三段式互動版面：setBaseInfo(預覽項標題 + 清單名膠囊 + 風格進度列與截止時間) +
  *   頂層右側勾選圓鈕 addAction(✓) + 底部 addHiddenAction + setTextButtons（3 顆或 1 顆膠囊按鈕），
  *   移除 setHintInfo 且不呼叫 setProgressBar / setStepProgress。
- * - 單項目模式採純圖示瘦身膠囊搭配右側圓鈕（✓ / ↶），臨期 <= 30 分鐘且非反悔態時追加第二顆中性深灰 +30 圓鈕。
- * - 臨期 <= 30 分鐘且非反悔態時，進度環與主動作圓鈕套用柔和琥珀橘微視覺提示；
- *   所有靜默更新、反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false)。
+ * - 單項目模式於非臨期態採純圖示瘦身膠囊搭配右側圓鈕（✓ / ↶）；臨期 <= 30 分鐘且非反悔態時，
+ *   大小島同步顯示柔和琥珀橘剩餘進度環，右側先加入中性深灰時鐘加時圓鈕（左）再加入琥珀橘勾選圓鈕（右）。
+ * - 所有靜默更新、反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false)。
  */
 class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
@@ -132,7 +132,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             val nextLabel = LiveSessionSurfaceHelper.formatNextItemActionLabel(localizedContext)
             val extend30mLabel = LiveSessionSurfaceHelper.formatExtend30mActionLabel(localizedContext)
 
-            val progressPercent = snapshot.progressPercent
+            val islandProgressPercent = resolveIslandProgressPercent(snapshot)
             val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
             val appPicture = if (emojiBitmap != null) {
                 HyperPicture(HYPER_ISLAND_PIC_KEY, emojiBitmap)
@@ -264,10 +264,26 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                     pictureKey = HYPER_ISLAND_PIC_KEY,
                 )
 
+                if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
+                    val extendBitmap = EmojiIconRenderer.createExtend30mIconBitmap(GLASS_ICON_STROKE_ARGB)
+                    if (extendBitmap != null) {
+                        val extendCircleAction = HyperAction(
+                            key = HYPER_ISLAND_ITEM_EXTEND_KEY,
+                            title = extend30mLabel,
+                            bitmap = extendBitmap,
+                            pendingIntent = extend30mPendingIntent,
+                            actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                            actionBgColor = UNDO_GLASS_BG_HEX,
+                        )
+                        hyperIslandBuilder.addAction(extendCircleAction)
+                    }
+                }
+
                 if (itemActionPendingIntent != null && itemActionLabel != null) {
                     val circleStyle = resolveItemCircleActionStyle(
-                        accentArgb = effectiveButtonSeedArgb,
+                        accentArgb = snapshot.accentArgb,
                         isPendingCloseUndo = snapshot.isPendingCloseUndo,
+                        isExpiringSoon = snapshot.isExpiringSoon,
                     )
                     val actionBitmap = if (snapshot.isPendingCloseUndo) {
                         EmojiIconRenderer.renderUndoIconBitmap(circleStyle.iconStrokeArgb)
@@ -286,40 +302,24 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                         hyperIslandBuilder.addAction(itemAction)
                     }
                 }
-
-                if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
-                    val extendBitmap = EmojiIconRenderer.createExtend30mIconBitmap(GLASS_ICON_STROKE_ARGB)
-                    if (extendBitmap != null) {
-                        val extendCircleAction = HyperAction(
-                            key = HYPER_ISLAND_ITEM_EXTEND_KEY,
-                            title = extend30mLabel,
-                            bitmap = extendBitmap,
-                            pendingIntent = extend30mPendingIntent,
-                            actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
-                            actionBgColor = UNDO_GLASS_BG_HEX,
-                        )
-                        hyperIslandBuilder.addAction(extendCircleAction)
-                    }
-                }
             }
 
             hyperIslandBuilder.setBigIslandProgressCircle(
                 pictureKey = HYPER_ISLAND_PIC_KEY,
                 title = bigIslandTitle,
-                progress = progressPercent,
+                progress = islandProgressPercent,
                 color = effectiveAccentHex,
             )
 
-            if (snapshot.isItemSession && !snapshot.isPendingCloseUndo) {
-                hyperIslandBuilder.setSmallIsland(HYPER_ISLAND_PIC_KEY)
-            } else {
-                val smallIslandProgress = if (snapshot.isItemSession) 100 else progressPercent
+            if (shouldUseSmallIslandCircularProgress(snapshot)) {
                 hyperIslandBuilder.setSmallIslandCircularProgress(
                     pictureKey = HYPER_ISLAND_PIC_KEY,
-                    progress = smallIslandProgress,
+                    progress = islandProgressPercent,
                     color = effectiveAccentHex,
                     isCCW = false,
                 )
+            } else {
+                hyperIslandBuilder.setSmallIsland(HYPER_ISLAND_PIC_KEY)
             }
             hyperIslandBuilder.addPicture(appPicture)
 
@@ -327,7 +327,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             val jsonParam = hyperIslandBuilder.buildJsonParam()
             val progressMax = if (snapshot.isItemSession) 100 else snapshot.safeTotalCount.coerceAtLeast(1)
             val progressCurrent = if (snapshot.isItemSession) {
-                progressPercent
+                islandProgressPercent
             } else {
                 snapshot.safeCheckedCount.coerceIn(0, progressMax)
             }
@@ -425,6 +425,8 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         internal const val UNDO_GLASS_BG_HEX = "#4B5563"
         internal const val EXPIRING_AMBER_ACCENT_ARGB: Int = 0xFFF59E0B.toInt()
         internal const val EXPIRING_AMBER_BUTTON_SEED_ARGB: Int = 0xFFD97706.toInt()
+        internal const val EXPIRING_WINDOW_MINUTES: Long = 30L
+        internal const val EXPIRING_PROGRESS_MIN_PERCENT: Int = 15
 
         private const val MIN_GLASS_STROKE_CONTRAST = 4.5
         private const val MIN_GLASS_BG_LUMINANCE = 0.055
@@ -436,6 +438,25 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         private const val GLASS_LIGHTNESS_CEILING = 0.56f
         private const val GLASS_LIGHTNESS_STEP = 0.02f
         private const val GLASS_MAX_ADJUST_STEPS = 20
+
+        internal fun resolveItemExpiringProgressPercent(remainingMinutes: Long): Int {
+            return ((remainingMinutes.coerceIn(0L, EXPIRING_WINDOW_MINUTES) * 100L) / EXPIRING_WINDOW_MINUTES)
+                .toInt()
+                .coerceIn(EXPIRING_PROGRESS_MIN_PERCENT, 100)
+        }
+
+        internal fun resolveIslandProgressPercent(snapshot: LiveSessionRenderSnapshot): Int {
+            return if (snapshot.isItemSession && snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo) {
+                resolveItemExpiringProgressPercent(snapshot.remainingMinutes)
+            } else {
+                snapshot.progressPercent
+            }
+        }
+
+        internal fun shouldUseSmallIslandCircularProgress(snapshot: LiveSessionRenderSnapshot): Boolean {
+            if (!snapshot.isItemSession) return true
+            return snapshot.isPendingCloseUndo || snapshot.isExpiringSoon
+        }
 
         internal fun resolveEffectiveAccentArgb(
             accentArgb: Int,
