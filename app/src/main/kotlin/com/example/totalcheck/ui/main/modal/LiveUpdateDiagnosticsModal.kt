@@ -72,6 +72,7 @@ private enum class LiveUpdateTestChannel {
     HYPER_ISLAND_KIT,
     HYPER_ISLAND_HINT_INFO,
     HYPER_ISLAND_CUSTOM_EXPAND,
+    HYPER_ISLAND_TOP_ACTION,
 }
 
 /**
@@ -155,6 +156,15 @@ internal fun LiveUpdateDiagnosticsModalBody(
                 statusSummary = formatHyperIslandExperimentOutcome(
                     resources = resources,
                     label = "CustomExpand",
+                    outcome = outcome,
+                )
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_TOP_ACTION -> {
+                val outcome = LiveUpdatePocTester.postTopLevelActionExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "TopAction",
                     outcome = outcome,
                 )
                 statusIsError = !outcome.isSuccess
@@ -529,6 +539,34 @@ internal fun LiveUpdateDiagnosticsModalBody(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.live_diag_action_test_custom_expand),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        TactileButton(
+            onClick = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_TOP_ACTION)
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_top_action_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsActive,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_top_action),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

@@ -339,20 +339,41 @@ internal object LiveSessionSurfaceHelper {
         }
     }
 
+    internal fun formatItemBodyText(
+        isPendingCloseUndo: Boolean,
+        subtitle: String?,
+        checkedStatusLabel: String,
+        untilShort: String,
+    ): String {
+        if (isPendingCloseUndo) {
+            return "$checkedStatusLabel · $untilShort"
+        }
+        val cleanSubtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() }
+        return if (cleanSubtitle != null) {
+            "$cleanSubtitle · $untilShort"
+        } else {
+            untilShort
+        }
+    }
+
     fun formatBodyText(
         localizedContext: Context,
         snapshot: LiveSessionRenderSnapshot,
         formattedEndTime: String,
     ): String {
         if (snapshot.isItemSession) {
-            val statusLabel = formatItemStatusLabel(localizedContext, snapshot)
             val untilShort = formatUntilShort(localizedContext, formattedEndTime)
-            val cleanSubtitle = snapshot.subtitle?.trim()?.takeIf { it.isNotEmpty() }
-            return if (!snapshot.isPendingCloseUndo && cleanSubtitle != null) {
-                "$cleanSubtitle · $untilShort"
+            val checkedStatusLabel = if (snapshot.isPendingCloseUndo) {
+                formatItemStatusLabel(localizedContext, snapshot)
             } else {
-                "$statusLabel · $untilShort"
+                ""
             }
+            return formatItemBodyText(
+                isPendingCloseUndo = snapshot.isPendingCloseUndo,
+                subtitle = snapshot.subtitle,
+                checkedStatusLabel = checkedStatusLabel,
+                untilShort = untilShort,
+            )
         }
         return if (snapshot.safeTotalCount > 0) {
             localizedContext.getString(

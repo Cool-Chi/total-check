@@ -6,14 +6,22 @@ import androidx.core.app.NotificationManagerCompat
 import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.reminder.NotificationHelper
+import com.example.totalcheck.data.theme.ThemeColorMath
 import io.github.d4viddf.hyperisland_kit.HyperAction
 import io.github.d4viddf.hyperisland_kit.HyperIslandNotification
 import io.github.d4viddf.hyperisland_kit.HyperPicture
 
+internal data class HyperIslandActionColors(
+    val bgColor: String,
+    val bgColorDark: String,
+    val titleColor: String,
+    val titleColorDark: String,
+)
+
 /**
  * 第一優先層（小米 / HyperOS）：複用 Phase 0 驗證通過之 hyperisland_kit 焦點通知與進度環簽章，
- * 支援單項目 Emoji 圖示 Bitmap、狀態文字（無 0/1 分數）與 addHiddenAction + setBaseInfo(actionKeys) 動作按鈕，
- * 全程包覆 runCatching，任何建構或系統異常回傳 false 交由路由器自動降級。
+ * 單項目模式採純圖示瘦身膠囊（未備小島純圖示、反悔態 100% 進度環）並以 addHiddenAction + setTextButtons
+ * 呈現高對比「已備／復原」文字按鈕；全程包覆 runCatching，任何建構或系統異常回傳 false 交由路由器自動降級。
  */
 class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
@@ -29,7 +37,11 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             val formattedEndTime = LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
             val body = LiveSessionSurfaceHelper.formatBodyText(localizedContext, snapshot, formattedEndTime)
             val untilShort = LiveSessionSurfaceHelper.formatUntilShort(localizedContext, formattedEndTime)
-            val badgeText = LiveSessionSurfaceHelper.formatPrimaryBadgeText(localizedContext, snapshot)
+            val bigIslandTitle = if (snapshot.isItemSession) {
+                ""
+            } else {
+                LiveSessionSurfaceHelper.formatPrimaryBadgeText(localizedContext, snapshot)
+            }
             val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(
                 context = appContext,
                 checklistId = snapshot.checklistId,
@@ -69,48 +81,51 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 LIVE_SESSION_CHANNEL_ID,
                 snapshot.title,
             )
-            val hyperAction = if (itemActionPendingIntent != null && itemActionLabel != null) {
-                HyperAction(
+            if (itemActionPendingIntent != null && itemActionLabel != null) {
+                val actionColors = resolveItemActionColors(
+                    accentArgb = snapshot.accentArgb,
+                    isPendingCloseUndo = snapshot.isPendingCloseUndo,
+                )
+                val itemAction = HyperAction(
                     key = HYPER_ISLAND_ITEM_ACTION_KEY,
                     title = itemActionLabel,
                     pendingIntent = itemActionPendingIntent,
                     actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
-                ).also { action ->
-                    hyperIslandBuilder.addHiddenAction(action)
-                }
-            } else {
-                null
-            }
-
-            if (hyperAction != null) {
-                hyperIslandBuilder.setBaseInfo(
-                    title = snapshot.title,
-                    content = body,
-                    pictureKey = HYPER_ISLAND_PIC_KEY,
-                    actionKeys = listOf(hyperAction.key),
+                    bgColor = actionColors.bgColor,
+                    bgColorDark = actionColors.bgColorDark,
+                    titleColor = actionColors.titleColor,
+                    titleColorDark = actionColors.titleColorDark,
                 )
-            } else {
-                hyperIslandBuilder.setBaseInfo(
-                    title = snapshot.title,
-                    content = body,
-                    pictureKey = HYPER_ISLAND_PIC_KEY,
-                )
+                hyperIslandBuilder
+                    .addHiddenAction(itemAction)
+                    .setTextButtons(itemAction)
             }
 
             hyperIslandBuilder
+                .setBaseInfo(
+                    title = snapshot.title,
+                    content = body,
+                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                )
                 .setBigIslandProgressCircle(
                     pictureKey = HYPER_ISLAND_PIC_KEY,
-                    title = badgeText,
+                    title = bigIslandTitle,
                     progress = progressPercent,
                     color = accentHex,
                 )
-                .setSmallIslandCircularProgress(
+
+            if (snapshot.isItemSession && !snapshot.isPendingCloseUndo) {
+                hyperIslandBuilder.setSmallIsland(HYPER_ISLAND_PIC_KEY)
+            } else {
+                val smallIslandProgress = if (snapshot.isItemSession) 100 else progressPercent
+                hyperIslandBuilder.setSmallIslandCircularProgress(
                     pictureKey = HYPER_ISLAND_PIC_KEY,
-                    progress = progressPercent,
+                    progress = smallIslandProgress,
                     color = accentHex,
                     isCCW = false,
                 )
-                .addPicture(appPicture)
+            }
+            hyperIslandBuilder.addPicture(appPicture)
 
             val resourceBundle = hyperIslandBuilder.buildResourceBundle()
             val jsonParam = hyperIslandBuilder.buildJsonParam()
@@ -168,5 +183,46 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         private const val HYPER_ISLAND_PIC_KEY = "pic.totalcheck.live_session"
         private const val HYPER_ISLAND_ITEM_ACTION_KEY = "act.totalcheck.live_item_toggle"
         private const val ACTION_INTENT_TYPE_BROADCAST = 2
+
+        private const val CONTRAST_LIGHT_TEXT_ARGB: Int = 0xFFFFFFFF.toInt()
+        private const val CONTRAST_DARK_TEXT_ARGB: Int = 0xFF111111.toInt()
+        private const val CONTRAST_LIGHT_TEXT_HEX = "#FFFFFF"
+        private const val CONTRAST_DARK_TEXT_HEX = "#111111"
+        private const val UNDO_BG_LIGHT_HEX = "#E5E7EB"
+        private const val UNDO_BG_DARK_HEX = "#374151"
+
+        internal fun resolveContrastTextHex(backgroundArgb: Int): String {
+            val opaqueBg = ThemeColorMath.normalizeOpaqueArgb(backgroundArgb)
+            val whiteContrast = ThemeColorMath.contrastRatio(CONTRAST_LIGHT_TEXT_ARGB, opaqueBg)
+            val darkContrast = ThemeColorMath.contrastRatio(CONTRAST_DARK_TEXT_ARGB, opaqueBg)
+            return if (whiteContrast >= darkContrast) {
+                CONTRAST_LIGHT_TEXT_HEX
+            } else {
+                CONTRAST_DARK_TEXT_HEX
+            }
+        }
+
+        internal fun resolveItemActionColors(
+            accentArgb: Int,
+            isPendingCloseUndo: Boolean,
+        ): HyperIslandActionColors {
+            if (isPendingCloseUndo) {
+                return HyperIslandActionColors(
+                    bgColor = UNDO_BG_LIGHT_HEX,
+                    bgColorDark = UNDO_BG_DARK_HEX,
+                    titleColor = CONTRAST_DARK_TEXT_HEX,
+                    titleColorDark = CONTRAST_LIGHT_TEXT_HEX,
+                )
+            }
+            val normalizedAccent = ThemeColorMath.normalizeOpaqueArgb(accentArgb)
+            val accentHex = ThemeColorMath.formatHex(normalizedAccent)
+            val contrastTextHex = resolveContrastTextHex(normalizedAccent)
+            return HyperIslandActionColors(
+                bgColor = accentHex,
+                bgColorDark = accentHex,
+                titleColor = contrastTextHex,
+                titleColorDark = contrastTextHex,
+            )
+        }
     }
 }

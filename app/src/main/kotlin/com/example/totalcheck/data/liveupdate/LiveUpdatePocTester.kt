@@ -61,13 +61,16 @@ object LiveUpdatePocTester {
     const val NOTIFICATION_ID_HYPER_ISLAND = 0x200000F2
     const val NOTIFICATION_ID_HINT_INFO_EXP = 0x21000003
     const val NOTIFICATION_ID_CUSTOM_EXPAND_EXP = 0x21000004
+    const val NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP = 0x21000005
     const val TOTAL_STEPS = 3
 
     private const val API_LEVEL_ANDROID_16 = 36
     private const val PROGRESS_SEGMENT_UNITS = 100
     private const val HYPER_ISLAND_PIC_KEY = "pic.totalcheck.poc"
     private const val HYPER_ISLAND_HINT_ACTION_KEY = "act.totalcheck.poc_hint"
+    private const val HYPER_ISLAND_TOP_ACTION_KEY = "act.totalcheck.poc_top_action"
     private const val HYPER_ISLAND_ACCENT_HEX = "#38BDF8"
+    private const val HYPER_ISLAND_TOP_ACTION_BG_HEX = "#2563EB"
     private const val ACTION_INTENT_TYPE_ACTIVITY = 1
 
     fun nextStep(currentStep: Int): Int {
@@ -542,12 +545,118 @@ object LiveUpdatePocTester {
         }
     }
 
+    fun postTopLevelActionExperiment(context: Context): LiveUpdatePocOutcome {
+        val appContext = context.applicationContext
+        val localizedContext = AppLanguageManager.wrapContext(appContext)
+        val isSupported = runCatching {
+            HyperIslandNotification.isSupported(appContext)
+        }.getOrDefault(false)
+
+        if (!NotificationHelper.hasNotificationPermission(appContext)) {
+            return LiveUpdatePocOutcome(
+                isSuccess = false,
+                step = 1,
+                totalSteps = 1,
+                hyperIslandSupported = isSupported,
+                errorDetail = localizedContext.getString(R.string.live_diag_error_permission_missing),
+            )
+        }
+
+        ensureChannel(appContext)
+        val title = localizedContext.getString(R.string.live_diag_notif_hyper_title, "TopAction")
+        val body = localizedContext.getString(R.string.live_diag_title)
+        val actionTitle = localizedContext.getString(R.string.status_checked)
+        val contentIntent = buildOpenAppPendingIntent(appContext, NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP)
+
+        return runCatching {
+            val appPicture = HyperPicture(
+                HYPER_ISLAND_PIC_KEY,
+                appContext,
+                R.drawable.ic_notification_bell,
+            )
+            val topAction = HyperAction(
+                key = HYPER_ISLAND_TOP_ACTION_KEY,
+                title = actionTitle,
+                context = appContext,
+                drawableRes = R.drawable.ic_notification_bell,
+                pendingIntent = contentIntent,
+                actionIntentType = ACTION_INTENT_TYPE_ACTIVITY,
+                actionBgColor = HYPER_ISLAND_TOP_ACTION_BG_HEX,
+            )
+            val hyperIslandBuilder = HyperIslandNotification.Builder(appContext, CHANNEL_ID, title)
+                .setBaseInfo(
+                    title = title,
+                    content = body,
+                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                )
+                .addAction(topAction)
+                .setBigIslandProgressCircle(
+                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                    title = "",
+                    progress = 0,
+                    color = HYPER_ISLAND_ACCENT_HEX,
+                )
+                .setSmallIsland(HYPER_ISLAND_PIC_KEY)
+                .addPicture(appPicture)
+
+            val resourceBundle = hyperIslandBuilder.buildResourceBundle()
+            val jsonParam = hyperIslandBuilder.buildJsonParam()
+
+            val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_bell)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(contentIntent)
+                .addAction(0, actionTitle, contentIntent)
+                .extend(
+                    NotificationCompat.Extender { notifBuilder ->
+                        notifBuilder.extras.putString("miui.focus.param", jsonParam)
+                        notifBuilder.extras.putAll(resourceBundle)
+                        notifBuilder
+                    },
+                )
+                .build()
+
+            try {
+                NotificationManagerCompat.from(appContext)
+                    .notify(NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP, notification)
+                LiveUpdatePocOutcome(
+                    isSuccess = true,
+                    step = 1,
+                    totalSteps = 1,
+                    hyperIslandSupported = isSupported,
+                )
+            } catch (error: SecurityException) {
+                LiveUpdatePocOutcome(
+                    isSuccess = false,
+                    step = 1,
+                    totalSteps = 1,
+                    hyperIslandSupported = isSupported,
+                    errorDetail = formatThrowable(error),
+                )
+            }
+        }.getOrElse { error ->
+            LiveUpdatePocOutcome(
+                isSuccess = false,
+                step = 1,
+                totalSteps = 1,
+                hyperIslandSupported = isSupported,
+                errorDetail = formatThrowable(error),
+            )
+        }
+    }
+
     fun clearPocNotifications(context: Context) {
         val manager = NotificationManagerCompat.from(context.applicationContext)
         runCatching { manager.cancel(NOTIFICATION_ID_ANDROID_16) }
         runCatching { manager.cancel(NOTIFICATION_ID_HYPER_ISLAND) }
         runCatching { manager.cancel(NOTIFICATION_ID_HINT_INFO_EXP) }
         runCatching { manager.cancel(NOTIFICATION_ID_CUSTOM_EXPAND_EXP) }
+        runCatching { manager.cancel(NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP) }
     }
 
     private fun buildOpenAppPendingIntent(

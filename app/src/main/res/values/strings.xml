@@ -488,6 +488,7 @@
     <string name="live_diag_action_test_b_progress">Test B: HyperIsland Kit (%1$d/%2$d)</string>
     <string name="live_diag_action_test_hint_info">Exp C: HyperIsland HintInfo Action</string>
     <string name="live_diag_action_test_custom_expand">Exp D: HyperIsland Custom Expand View</string>
+    <string name="live_diag_action_test_top_action">Exp E: HyperIsland Top addAction</string>
     <string name="live_diag_action_clear">Clear Tests</string>
     <string name="live_diag_result_idle">Ready. Tap a channel to run a PoC test.</string>
     <string name="live_diag_result_cleared">Cleared PoC test notifications.</string>

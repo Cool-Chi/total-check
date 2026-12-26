@@ -11,6 +11,7 @@ import com.example.totalcheck.data.reminder.AlarmGateway
 import com.example.totalcheck.data.reminder.AlarmTarget
 import com.example.totalcheck.data.reminder.ReminderScheduleEngine
 import com.example.totalcheck.data.theme.CorePaletteArgb
+import com.example.totalcheck.data.theme.ThemeColorMath
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
@@ -620,15 +621,17 @@ class LiveSessionCoordinatorTest {
         assertEquals(0x200000F2, LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND)
         assertEquals(0x21000003, LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP)
         assertEquals(0x21000004, LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP)
+        assertEquals(0x21000005, LiveUpdatePocTester.NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP)
         val pocAndProdIds = setOf(
             LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16,
             LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND,
             LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP,
             LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP,
+            LiveUpdatePocTester.NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP,
             liveSessionNotificationId(1L),
             liveItemSessionNotificationId(1L),
         )
-        assertEquals(6, pocAndProdIds.size)
+        assertEquals(7, pocAndProdIds.size)
     }
 
     @Test
@@ -867,5 +870,104 @@ class LiveSessionCoordinatorTest {
         assertEquals("🇹🇼", EmojiIconRenderer.sanitizeSingleEmoji("🇹🇼"))
         assertEquals("👨‍👩‍👧‍👦", EmojiIconRenderer.sanitizeSingleEmoji("👨‍👩‍👧‍👦"))
         assertEquals(96, EmojiIconRenderer.DEFAULT_SIZE_PX)
+    }
+
+    @Test
+    fun formatItemBodyText_omitsPendingPrefixWithoutSubtitleAndPreservesSubtitleAndUndo() {
+        assertEquals(
+            "進行至 09:30",
+            LiveSessionSurfaceHelper.formatItemBodyText(
+                isPendingCloseUndo = false,
+                subtitle = null,
+                checkedStatusLabel = "",
+                untilShort = "進行至 09:30",
+            ),
+        )
+        assertEquals(
+            "進行至 09:30",
+            LiveSessionSurfaceHelper.formatItemBodyText(
+                isPendingCloseUndo = false,
+                subtitle = "   ",
+                checkedStatusLabel = "",
+                untilShort = "進行至 09:30",
+            ),
+        )
+        assertEquals(
+            "隨身包 · 進行至 09:30",
+            LiveSessionSurfaceHelper.formatItemBodyText(
+                isPendingCloseUndo = false,
+                subtitle = " 隨身包 ",
+                checkedStatusLabel = "",
+                untilShort = "進行至 09:30",
+            ),
+        )
+        assertEquals(
+            "已備 · 進行至 09:30",
+            LiveSessionSurfaceHelper.formatItemBodyText(
+                isPendingCloseUndo = true,
+                subtitle = null,
+                checkedStatusLabel = "已備",
+                untilShort = "進行至 09:30",
+            ),
+        )
+        assertEquals(
+            "已備 · 進行至 09:30",
+            LiveSessionSurfaceHelper.formatItemBodyText(
+                isPendingCloseUndo = true,
+                subtitle = "隨身包",
+                checkedStatusLabel = "已備",
+                untilShort = "進行至 09:30",
+            ),
+        )
+    }
+
+    @Test
+    fun hyperIslandActionColors_computesHighContrastTextAndUndoNeutralPalette() {
+        assertEquals("#FFFFFF", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF000000.toInt()))
+        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFFFFFFFF.toInt()))
+        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF38BDF8.toInt()))
+        assertEquals("#FFFFFF", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF2563EB.toInt()))
+        assertEquals("#FFFFFF", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF6366F1.toInt()))
+        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFFF59E0B.toInt()))
+        // Non-opaque alpha is normalized to opaque before luminance calculation
+        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0x0038BDF8))
+
+        val pendingCyan = HyperIslandLiveRenderer.resolveItemActionColors(
+            accentArgb = 0xFF38BDF8.toInt(),
+            isPendingCloseUndo = false,
+        )
+        assertEquals("#38BDF8", pendingCyan.bgColor)
+        assertEquals("#38BDF8", pendingCyan.bgColorDark)
+        assertEquals("#111111", pendingCyan.titleColor)
+        assertEquals("#111111", pendingCyan.titleColorDark)
+
+        val pendingDeepBlue = HyperIslandLiveRenderer.resolveItemActionColors(
+            accentArgb = 0xFF2563EB.toInt(),
+            isPendingCloseUndo = false,
+        )
+        assertEquals("#2563EB", pendingDeepBlue.bgColor)
+        assertEquals("#2563EB", pendingDeepBlue.bgColorDark)
+        assertEquals("#FFFFFF", pendingDeepBlue.titleColor)
+        assertEquals("#FFFFFF", pendingDeepBlue.titleColorDark)
+
+        val undoColors = HyperIslandLiveRenderer.resolveItemActionColors(
+            accentArgb = 0xFF38BDF8.toInt(),
+            isPendingCloseUndo = true,
+        )
+        assertEquals("#E5E7EB", undoColors.bgColor)
+        assertEquals("#374151", undoColors.bgColorDark)
+        assertEquals("#111111", undoColors.titleColor)
+        assertEquals("#FFFFFF", undoColors.titleColorDark)
+
+        val lightUndoContrast = ThemeColorMath.contrastRatio(
+            ThemeColorMath.parseHexOrNull(undoColors.titleColor)!!,
+            ThemeColorMath.parseHexOrNull(undoColors.bgColor)!!,
+        )
+        val darkUndoContrast = ThemeColorMath.contrastRatio(
+            ThemeColorMath.parseHexOrNull(undoColors.titleColorDark)!!,
+            ThemeColorMath.parseHexOrNull(undoColors.bgColorDark)!!,
+        )
+        assertTrue(lightUndoContrast >= 4.5)
+        assertTrue(darkUndoContrast >= 4.5)
     }
 }

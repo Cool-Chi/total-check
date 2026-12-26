@@ -488,6 +488,7 @@
     <string name="live_diag_action_test_b_progress">測試 B: HyperIsland Kit (%1$d/%2$d)</string>
     <string name="live_diag_action_test_hint_info">實驗 C: 超級島 HintInfo 提示條</string>
     <string name="live_diag_action_test_custom_expand">實驗 D: 超級島自訂展開卡片</string>
+    <string name="live_diag_action_test_top_action">實驗 E: 超級島頂層 addAction 按鈕</string>
     <string name="live_diag_action_clear">清除測試通知</string>
     <string name="live_diag_result_idle">就緒，請點擊任一測試通道進行實機驗證。</string>
     <string name="live_diag_result_cleared">已清除 PoC 測試通知。</string>
