@@ -65,6 +65,7 @@ data class MainReminderState(
 @Immutable
 data class MainLiveUpdateState(
     val activeSessionsByChecklistId: Map<Long, ActiveLiveSessionRecord> = emptyMap(),
+    val activeSessions: List<ActiveLiveSessionRecord> = emptyList(),
     val quickAddSettings: QuickAddNotificationSettings = QuickAddNotificationSettings(),
     val channelMode: LiveUpdateChannelMode = LiveUpdateChannelMode.AUTO,
 )
@@ -130,6 +131,7 @@ interface MainRepositoryPort {
         targetDateEpochDay: Long? = null,
         liveUpdateEnabled: Boolean = false,
         windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
     ): UpsertReminderResult
     suspend fun handleReminderLongPress(checklistId: Long, itemId: Long?): ReminderLongPressResult
     suspend fun undoReminderLongPress(result: ReminderLongPressResult)
@@ -239,7 +241,12 @@ interface MainLiveUpdatePort {
         durationMinutes: Long = LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES,
     ): LiveSessionStartStatus
 
-    suspend fun stopSession(checklistId: Long): Boolean
+    suspend fun stopSession(
+        checklistId: Long,
+        itemId: Long? = null,
+    ): Boolean
+
+    suspend fun evaluateAndStartIfInWindow(reminder: ReminderEntity): LiveSessionStartStatus
 
     suspend fun syncActiveSessionsNow()
 
@@ -252,7 +259,14 @@ object NoOpMainLiveUpdatePort : MainLiveUpdatePort {
         durationMinutes: Long,
     ): LiveSessionStartStatus = LiveSessionStartStatus.STARTED
 
-    override suspend fun stopSession(checklistId: Long): Boolean = false
+    override suspend fun stopSession(
+        checklistId: Long,
+        itemId: Long?,
+    ): Boolean = false
+
+    override suspend fun evaluateAndStartIfInWindow(
+        reminder: ReminderEntity,
+    ): LiveSessionStartStatus = LiveSessionStartStatus.INVALID_WINDOW
 
     override suspend fun syncActiveSessionsNow() = Unit
 
@@ -327,6 +341,7 @@ internal class AndroidMainRepositoryPort(
         targetDateEpochDay: Long?,
         liveUpdateEnabled: Boolean,
         windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
     ) = delegate.upsertReminder(
         checklistId = checklistId,
         itemId = itemId,
@@ -338,6 +353,7 @@ internal class AndroidMainRepositoryPort(
         targetDateEpochDay = targetDateEpochDay,
         liveUpdateEnabled = liveUpdateEnabled,
         windowEndMinuteOfDay = windowEndMinuteOfDay,
+        liveIconEmoji = liveIconEmoji,
     )
     override suspend fun handleReminderLongPress(checklistId: Long, itemId: Long?) =
         delegate.handleReminderLongPress(checklistId, itemId)
@@ -493,11 +509,21 @@ internal class AndroidMainLiveUpdatePort(
         durationMinutes = durationMinutes,
     )
 
-    override suspend fun stopSession(checklistId: Long): Boolean =
-        LiveSessionCoordinator.stopSession(
-            context = appContext,
-            checklistId = checklistId,
-        )
+    override suspend fun stopSession(
+        checklistId: Long,
+        itemId: Long?,
+    ): Boolean = LiveSessionCoordinator.stopSession(
+        context = appContext,
+        checklistId = checklistId,
+        itemId = itemId,
+    )
+
+    override suspend fun evaluateAndStartIfInWindow(
+        reminder: ReminderEntity,
+    ): LiveSessionStartStatus = LiveSessionCoordinator.evaluateAndStartIfInWindow(
+        context = appContext,
+        reminder = reminder,
+    )
 
     override suspend fun syncActiveSessionsNow() {
         LiveSessionCoordinator.syncAllActiveSessionsNow(appContext)

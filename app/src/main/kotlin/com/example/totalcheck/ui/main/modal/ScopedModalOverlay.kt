@@ -95,7 +95,8 @@ internal fun ScopedModalHost(
         targetDateEpochDay: Long?,
         liveUpdateEnabled: Boolean,
         windowEndMinuteOfDay: Int?,
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+        liveIconEmoji: String?,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit = { _, _ -> },
     @Suppress("UNUSED_PARAMETER")
     onSendTestReminder: (
@@ -597,6 +598,7 @@ internal fun ScopedModalHost(
                     isOpen = isOpen,
                     liveUpdateState = liveUpdateState,
                     allChecklists = allChecklists.items,
+                    itemsByChecklist = itemsByChecklist.map,
                     onSelectChannelMode = onSelectLiveUpdateChannelMode,
                     panelProgressProvider = { panelProgress.value },
                     translateYPx = translateYPx,

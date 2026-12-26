@@ -56,6 +56,7 @@ internal class FakeMainRepositoryPort(
     var onImportFullChecklist: (suspend (FullChecklistTransferPayload, String) -> FullChecklistImportOutcome)? = null
     var onImportAppBackupMerge: (suspend (AppBackupPayload, String) -> AppBackupDbImportResult)? = null
     var onImportAppBackupOverwrite: (suspend (AppBackupPayload, String) -> AppBackupDbImportResult)? = null
+    var onHandleReminderLongPress: (suspend (Long, Long?) -> ReminderLongPressResult)? = null
     val recordedCalls = ArrayList<String>()
 
     override fun observeAllChecklists(): Flow<List<ChecklistEntity>> = checklistsFlow
@@ -226,6 +227,7 @@ internal class FakeMainRepositoryPort(
         targetDateEpochDay: Long?,
         liveUpdateEnabled: Boolean,
         windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
     ): UpsertReminderResult {
         val saved = ReminderEntity(
             checklistId = checklistId,
@@ -238,16 +240,27 @@ internal class FakeMainRepositoryPort(
             targetDateEpochDay = targetDateEpochDay,
             liveUpdateEnabled = liveUpdateEnabled,
             windowEndMinuteOfDay = windowEndMinuteOfDay,
+            liveIconEmoji = liveIconEmoji,
         )
         lastUpsertedReminder = saved
-        recordedCalls.add("upsertReminder:$checklistId:$itemId:$liveUpdateEnabled:$windowEndMinuteOfDay")
+        recordedCalls.add(
+            "upsertReminder:$checklistId:$itemId:$liveUpdateEnabled:$windowEndMinuteOfDay:$liveIconEmoji"
+        )
         return UpsertReminderResult(reminder = saved, wasRolledOverToTomorrow = false)
     }
 
-    override suspend fun handleReminderLongPress(checklistId: Long, itemId: Long?): ReminderLongPressResult =
-        ReminderLongPressResult(ReminderLongPressOutcome.CANCELLED, null, null)
+    override suspend fun handleReminderLongPress(checklistId: Long, itemId: Long?): ReminderLongPressResult {
+        recordedCalls.add("reminderLongPress:$checklistId:$itemId")
+        onHandleReminderLongPress?.let { return it(checklistId, itemId) }
+        return ReminderLongPressResult(ReminderLongPressOutcome.CANCELLED, null, null)
+    }
+
     override suspend fun undoReminderLongPress(result: ReminderLongPressResult) {}
-    override suspend fun deleteReminder(reminderId: Long) {}
+
+    override suspend fun deleteReminder(reminderId: Long) {
+        recordedCalls.add("deleteReminder:$reminderId")
+        remindersFlow.value = remindersFlow.value.filterNot { it.id == reminderId }
+    }
 
     override suspend fun importFullChecklist(
         payload: FullChecklistTransferPayload,
@@ -517,9 +530,12 @@ internal class FakeMainNotificationPort : MainNotificationPort {
 internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
     val startedSessions = ArrayList<Pair<Long, Long>>()
     val stoppedChecklistIds = ArrayList<Long>()
+    val stoppedTargets = ArrayList<Pair<Long, Long?>>()
+    val evaluatedReminders = ArrayList<ReminderEntity>()
     var syncActiveSessionsCount = 0
     var syncQuickAddCount = 0
     var nextStartStatus: LiveSessionStartStatus = LiveSessionStartStatus.STARTED
+    var nextEvaluateStatus: LiveSessionStartStatus = LiveSessionStartStatus.STARTED
     var nextStopResult: Boolean = true
     var nextQuickAddOutcome: QuickAddSyncOutcome = QuickAddSyncOutcome(
         isActive = true,
@@ -536,9 +552,17 @@ internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
         return nextStartStatus
     }
 
-    override suspend fun stopSession(checklistId: Long): Boolean {
-        stoppedChecklistIds.add(checklistId)
+    override suspend fun stopSession(checklistId: Long, itemId: Long?): Boolean {
+        stoppedTargets.add(checklistId to itemId)
+        if (itemId == null) {
+            stoppedChecklistIds.add(checklistId)
+        }
         return nextStopResult
+    }
+
+    override suspend fun evaluateAndStartIfInWindow(reminder: ReminderEntity): LiveSessionStartStatus {
+        evaluatedReminders.add(reminder)
+        return nextEvaluateStatus
     }
 
     override suspend fun syncActiveSessionsNow() {

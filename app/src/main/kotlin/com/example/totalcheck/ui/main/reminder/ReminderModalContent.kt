@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.totalcheck.R
+import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.reminder.ReminderFormatter
@@ -76,6 +78,7 @@ internal fun ConfigureReminderModalBody(
         targetDateEpochDay: Long?,
         liveUpdateEnabled: Boolean,
         windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
     ) -> Unit,
     onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit,
     onNotificationPermissionDenied: () -> Unit,
@@ -170,10 +173,21 @@ internal fun ConfigureReminderModalBody(
         remTargetDateEpochDay
     }
 
-    val isChecklistReminder = targetItem == null && !isAutoRestoreMode
+    val isLiveUpdateEligible = !isAutoRestoreMode
+    val showLiveEmojiPicker = targetItem != null && !isAutoRestoreMode
     var liveUpdateEnabled by remember(sessionKey) {
-        mutableStateOf(targetItem == null && existingReminder?.liveUpdateEnabled == true)
+        mutableStateOf(existingReminder?.liveUpdateEnabled == true)
     }
+    var liveIconEmoji by remember(sessionKey) {
+        mutableStateOf(
+            if (targetItem != null) {
+                EmojiIconRenderer.sanitizeSingleEmoji(existingReminder?.liveIconEmoji)
+            } else {
+                null
+            }
+        )
+    }
+    var isEmojiInputFocused by remember(sessionKey) { mutableStateOf(false) }
     val initialWindowEndMinute = remember(sessionKey) {
         existingReminder?.windowEndMinuteOfDay
             ?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
@@ -193,8 +207,15 @@ internal fun ConfigureReminderModalBody(
     var endSmartTimeState by remember(sessionKey) { mutableStateOf(SmartTimeInputState()) }
     var endInvalidShakeSignal by remember(sessionKey) { mutableIntStateOf(0) }
 
+    LaunchedEffect(activeCancelSignal, systemImeHideSignal) {
+        if ((activeCancelSignal > 0 || systemImeHideSignal > 0) && isEmojiInputFocused) {
+            isEmojiInputFocused = false
+            focusManager.clearFocus()
+        }
+    }
+
     val activeWindowEndMinuteOfDay = LiveSessionWindowMath.minuteOfDay(windowEndHour, windowEndMinute)
-    val isLiveWindowValid = !isChecklistReminder ||
+    val isLiveWindowValid = !isLiveUpdateEligible ||
         !liveUpdateEnabled ||
         LiveSessionWindowMath.isValidWindow(
             startHour = remHour,
@@ -260,7 +281,7 @@ internal fun ConfigureReminderModalBody(
         panelProgressProvider = panelProgressProvider,
         translateYPx = translateYPx,
         isReducedMotion = isReducedMotion,
-        hasTextInput = isDirectInputMode || isEndDirectInputMode,
+        hasTextInput = isDirectInputMode || isEndDirectInputMode || isEmojiInputFocused,
         confirmEnabled = isLiveWindowValid,
         animateSize = true,
         primaryFocus = primaryFocus,
@@ -312,6 +333,27 @@ internal fun ConfigureReminderModalBody(
                                 }
                                 smartTimeState = SmartTimeInputState()
                                 isDirectInputMode = false
+                                onExpectImeChange(false)
+                                onPrimaryInputFocusedChange(false)
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            }
+                            if (isEndDirectInputMode) {
+                                resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                                    windowEndHour = eh
+                                    windowEndMinute = em
+                                    hasCustomizedWindowEnd = true
+                                }
+                                endSmartTimeState = SmartTimeInputState()
+                                isEndDirectInputMode = false
+                                onExpectImeChange(false)
+                                onPrimaryInputFocusedChange(false)
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            }
+                            if (isEmojiInputFocused) {
+                                isEmojiInputFocused = false
+                                onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
                                 onExpectImeChange(false)
                                 onPrimaryInputFocusedChange(false)
                                 keyboardController?.hide()
@@ -402,9 +444,22 @@ internal fun ConfigureReminderModalBody(
                             keyboardController?.hide()
                             focusManager.clearFocus()
                         }
-                        val saveLiveUpdateEnabled = isChecklistReminder && liveUpdateEnabled
+                        if (isEmojiInputFocused) {
+                            isEmojiInputFocused = false
+                            onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
+                            onExpectImeChange(false)
+                            onPrimaryInputFocusedChange(false)
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        }
+                        val saveLiveUpdateEnabled = isLiveUpdateEligible && liveUpdateEnabled
                         val saveWindowEndMinute = if (saveLiveUpdateEnabled) {
                             LiveSessionWindowMath.minuteOfDay(saveEndHour, saveEndMinute)
+                        } else {
+                            null
+                        }
+                        val saveLiveIconEmoji = if (targetItem != null && saveLiveUpdateEnabled) {
+                            EmojiIconRenderer.sanitizeSingleEmoji(liveIconEmoji)
                         } else {
                             null
                         }
@@ -423,6 +478,7 @@ internal fun ConfigureReminderModalBody(
                                 if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null,
                                 false,
                                 null,
+                                null,
                             )
                         } else {
                             withNotificationPermission(true) {
@@ -437,6 +493,7 @@ internal fun ConfigureReminderModalBody(
                                     if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null,
                                     saveLiveUpdateEnabled,
                                     saveWindowEndMinute,
+                                    saveLiveIconEmoji,
                                 )
                             }
                         }
@@ -484,6 +541,7 @@ internal fun ConfigureReminderModalBody(
                     endSmartTimeState = SmartTimeInputState()
                     isEndDirectInputMode = false
                 }
+                isEmojiInputFocused = false
                 isDirectInputMode = true
                 onExpectImeChange(true)
                 onPrimaryInputFocusedChange(true)
@@ -547,7 +605,7 @@ internal fun ConfigureReminderModalBody(
                     }
                 }
             },
-            showLiveUpdateSection = isChecklistReminder,
+            showLiveUpdateSection = isLiveUpdateEligible,
             liveUpdateEnabled = liveUpdateEnabled,
             windowEndHour = windowEndHour,
             windowEndMinute = windowEndMinute,
@@ -565,9 +623,10 @@ internal fun ConfigureReminderModalBody(
                     }
                 } else {
                     isEndTimeExpanded = false
-                    if (isEndDirectInputMode) {
+                    if (isEndDirectInputMode || isEmojiInputFocused) {
                         endSmartTimeState = SmartTimeInputState()
                         isEndDirectInputMode = false
+                        isEmojiInputFocused = false
                         onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
                         onExpectImeChange(false)
                         onPrimaryInputFocusedChange(false)
@@ -585,6 +644,14 @@ internal fun ConfigureReminderModalBody(
                     }
                     endSmartTimeState = SmartTimeInputState()
                     isEndDirectInputMode = false
+                    onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
+                    onExpectImeChange(false)
+                    onPrimaryInputFocusedChange(false)
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                }
+                if (isEmojiInputFocused) {
+                    isEmojiInputFocused = false
                     onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
                     onExpectImeChange(false)
                     onPrimaryInputFocusedChange(false)
@@ -611,6 +678,7 @@ internal fun ConfigureReminderModalBody(
                     smartTimeState = SmartTimeInputState()
                     isDirectInputMode = false
                 }
+                isEmojiInputFocused = false
                 isEndDirectInputMode = true
                 onExpectImeChange(true)
                 onPrimaryInputFocusedChange(true)
@@ -634,6 +702,43 @@ internal fun ConfigureReminderModalBody(
                 if (focused && isEndDirectInputMode) {
                     onExpectImeChange(true)
                     keyboardController?.show()
+                }
+            },
+            showLiveEmojiPicker = showLiveEmojiPicker,
+            liveIconEmoji = liveIconEmoji,
+            onLiveIconEmojiChange = { normalized ->
+                liveIconEmoji = normalized
+            },
+            onEmojiInputFocusChanged = { focused ->
+                if (focused) {
+                    if (isDirectInputMode) {
+                        resolveSmartTime(smartTimeState)?.let { (sh, sm) ->
+                            remHour = sh
+                            remMinute = sm
+                        }
+                        smartTimeState = SmartTimeInputState()
+                        isDirectInputMode = false
+                    }
+                    if (isEndDirectInputMode) {
+                        resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                            windowEndHour = eh
+                            windowEndMinute = em
+                            hasCustomizedWindowEnd = true
+                        }
+                        endSmartTimeState = SmartTimeInputState()
+                        isEndDirectInputMode = false
+                    }
+                    isEmojiInputFocused = true
+                    onExpectImeChange(true)
+                    onPrimaryInputFocusedChange(true)
+                    keyboardController?.show()
+                } else if (isEmojiInputFocused) {
+                    isEmojiInputFocused = false
+                    if (!isDirectInputMode && !isEndDirectInputMode) {
+                        onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
+                        onExpectImeChange(false)
+                        onPrimaryInputFocusedChange(false)
+                    }
                 }
             },
         )

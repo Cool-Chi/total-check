@@ -486,6 +486,8 @@
     <string name="live_diag_action_test_a_progress">測試 A: 原生 Live Update (%1$d/%2$d)</string>
     <string name="live_diag_action_test_b">測試 B: HyperIsland Kit 超級島</string>
     <string name="live_diag_action_test_b_progress">測試 B: HyperIsland Kit (%1$d/%2$d)</string>
+    <string name="live_diag_action_test_hint_info">實驗 C: 超級島 HintInfo 提示條</string>
+    <string name="live_diag_action_test_custom_expand">實驗 D: 超級島自訂展開卡片</string>
     <string name="live_diag_action_clear">清除測試通知</string>
     <string name="live_diag_result_idle">就緒，請點擊任一測試通道進行實機驗證。</string>
     <string name="live_diag_result_cleared">已清除 PoC 測試通知。</string>
@@ -499,6 +501,8 @@
     <string name="live_diag_result_test_a_err">測試 A 失敗 (%1$s): %2$s</string>
     <string name="live_diag_result_test_b_ok">測試 B 已發送 (%1$s, isSupported=%2$s)</string>
     <string name="live_diag_result_test_b_err">測試 B 失敗 (%1$s, isSupported=%2$s): %3$s</string>
+    <string name="live_diag_result_exp_ok">%1$s 已發送 (isSupported=%2$s)</string>
+    <string name="live_diag_result_exp_err">%1$s 失敗 (isSupported=%2$s): %3$s</string>
     <string name="live_diag_error_permission_missing">需要系統通知權限才能發送測試通知。</string>
     <string name="live_diag_notif_native_title">即時動態測試 (%1$s)</string>
     <string name="live_diag_notif_native_body">隨身清點板進度驗證：第 %1$d / 共 %2$d 步</string>
@@ -517,6 +521,7 @@
     <string name="live_diag_active_session_source_scheduled">排程</string>
     <string name="live_diag_active_session_source_manual">手動</string>
     <string name="live_diag_active_session_fallback_title">清單 #%1$d</string>
+    <string name="live_diag_active_session_item_fallback_title">項目 #%1$d</string>
     <string name="live_diag_active_session_until">結束 %1$s（剩餘 %2$d 分）</string>
 
     <!-- Live Session & Pinned Quick-Add Notifications -->
@@ -539,6 +544,12 @@
     <string name="reminder_live_window_same_time_error">結束時間不可與開始時間相同</string>
     <string name="cd_reminder_end_hour_wheel">結束時間小時滾輪</string>
     <string name="cd_reminder_end_minute_wheel">結束時間分鐘滾輪</string>
+    <string name="reminder_live_icon_title">即時動態圖示</string>
+    <string name="reminder_live_icon_default">預設</string>
+    <string name="reminder_live_icon_custom_placeholder">自訂 Emoji</string>
+    <string name="cd_reminder_live_icon_default">使用預設圖示</string>
+    <string name="cd_reminder_live_icon_preset">選擇圖示 %1$s</string>
+    <string name="cd_reminder_live_icon_clear">清除自訂圖示</string>
     <string name="settings_live_update_title">即時動態</string>
     <string name="settings_live_update_active_status">進行至 %1$s · 剩餘 %2$d 分</string>
     <string name="action_start_live_session_60m">啟動即時動態（60 分鐘）</string>

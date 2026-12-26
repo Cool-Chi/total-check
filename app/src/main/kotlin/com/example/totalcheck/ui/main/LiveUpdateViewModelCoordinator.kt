@@ -5,11 +5,15 @@ import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
 import com.example.totalcheck.data.liveupdate.LiveSessionStartStatus
 import com.example.totalcheck.data.liveupdate.QuickAddSyncOutcome
 import com.example.totalcheck.data.local.CheckItemEntity
+import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
+import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,11 +33,13 @@ internal class LiveUpdateViewModelCoordinator(
         preferences.quickAddNotificationSettings,
         preferences.liveUpdateChannelMode,
     ) { sessions, quickAddSettings, channelMode ->
+        val visibleSessions = sessions.filterNot { it.dismissed }
         MainLiveUpdateState(
-            activeSessionsByChecklistId = sessions
+            activeSessionsByChecklistId = visibleSessions
                 .asSequence()
-                .filterNot { it.dismissed }
+                .filterNot { it.isItemSession }
                 .associateBy { it.checklistId },
+            activeSessions = visibleSessions,
             quickAddSettings = quickAddSettings,
             channelMode = channelMode,
         )
@@ -134,6 +140,60 @@ internal class LiveUpdateViewModelCoordinator(
                 liveUpdatePort.syncActiveSessionsNow()
             }
             onUpdated()
+        }
+    }
+
+    suspend fun syncScheduledLiveSessionAfterSave(saved: ReminderEntity) {
+        if (saved.scheduleKind != ReminderEntity.KIND_REMINDER) return
+        if (saved.isEnabled && saved.liveUpdateEnabled && saved.windowEndMinuteOfDay != null) {
+            val status = runSuspendCatching {
+                liveUpdatePort.evaluateAndStartIfInWindow(saved)
+            }.getOrNull()
+            if (status == LiveSessionStartStatus.INVALID_WINDOW) {
+                stopScheduledLiveSessionIfActive(
+                    checklistId = saved.checklistId,
+                    itemId = saved.itemId,
+                )
+            }
+        } else {
+            stopScheduledLiveSessionIfActive(
+                checklistId = saved.checklistId,
+                itemId = saved.itemId,
+            )
+        }
+    }
+
+    suspend fun stopScheduledLiveSessionForReminder(reminder: ReminderEntity?) {
+        if (reminder == null || reminder.scheduleKind != ReminderEntity.KIND_REMINDER) return
+        stopScheduledLiveSessionIfActive(
+            checklistId = reminder.checklistId,
+            itemId = reminder.itemId,
+        )
+    }
+
+    private suspend fun stopScheduledLiveSessionIfActive(
+        checklistId: Long,
+        itemId: Long?,
+    ) {
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId == null && checklistId <= 0L) return
+        val targetKey = ActiveLiveSessionRecord.sessionKeyFor(
+            checklistId = checklistId,
+            itemId = validItemId,
+        )
+        val sessions = runSuspendCatching {
+            preferences.activeLiveSessions.first()
+        }.getOrDefault(emptyList())
+        val hasScheduledSession = sessions.any { record ->
+            record.sessionKey == targetKey && record.source == LiveSessionSource.SCHEDULED
+        }
+        if (hasScheduledSession) {
+            runSuspendCatching {
+                liveUpdatePort.stopSession(
+                    checklistId = checklistId,
+                    itemId = validItemId,
+                )
+            }
         }
     }
 }
