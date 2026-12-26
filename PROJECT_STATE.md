@@ -7,11 +7,11 @@
 | :--- | :--- |
 | **專案名稱** | TotalCheck (繁中顯示: **隨身清點板**) |
 | **Application ID** | `com.example.totalcheck` |
-| **目前版本** | `v1.2.0` (`versionCode = 10200`) |
-| **當前階段** | `v1.2.0` 正式封版完成 (Phase 0~4 與基準文件重構交付, 進入 `v1.2.*` 實機體驗打磨階段) |
+| **目前版本** | `v1.2.1` (`versionCode = 10201`) |
+| **當前階段** | `v1.2.1` 正式封版完成 (Phase 1~4.5 單項目即時動態, 清單三段式互動與臨期延長交付, 進入 `v1.2.*` 實機體驗觀察階段) |
 | **工具鏈與建置** | AGP `9.0.1`, Kotlin Compose `2.3.20`, KSP `2.3.6`, Compose BOM `2026.03.01`, Room `2.8.5`, DataStore `1.3.0`, `hyperisland_kit` `0.4.5` (核准純離線套件), JVM 17, `minSdk 26` / `targetSdk 36` / `compileSdk 36`, Release R8 + ShrinkResources, `app/compose_stability.conf` |
-| **現行實測基準** | `.kt` 203 支 (`main` 184 / `test` 18 / `androidTest` 1); 單元測試 16 suites / 130 tests (0 failures, 含真實 SQLite Room Migration `v1->v6`, `ChecklistDao` 與 file-backed DataStore 邊界測試); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `exportSchema = true` (`app/schemas/`); 三語系 517 鍵 (`514 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
-| **最後更新** | 2026-12-25 |
+| **現行實測基準** | `.kt` 206 支 (`main` 186 / `test` 19 / `androidTest` 1); 單元測試 17 suites / 164 tests (0 failures, 含真實 SQLite Room Migration `v1->v7`, `ChecklistDao`, file-backed DataStore 與單項目／清單即時動態邊界測試); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `v7` `exportSchema = true` (`app/schemas/`); 三語系 550 鍵 (`547 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
+| **最後更新** | 2026-12-26 |
 
 ---
 
@@ -41,6 +41,7 @@
 | **v1.0.1** | `v1.0.1` | 修正啟動圖標安全區留白 (適應性前景 `50%` / 可見區 `75%` 光學置中), 同步修正 `docs/PLAYBOOKS.md` 圖標替換規格 | 已完成 | 無 |
 | **v1.1.0** | `v1.1.0` | 零新增功能全面架構翻新 (Phase 1~9): 單模組分層隔離與 Guard 6 清零, 併發排程加固, Compose 效能優化與 `ui/main/` 10 子套件重整 | 已完成 | `R1_SPEC.md`, `R2_SPEC.md` (僅本機歸檔) |
 | **v1.2.0** | `v1.2.0` | 雙軌即時動態通知與常駐快速新增 (Phase 0~4): Room `v6`, 三層策略降級渲染器, 清單時段視窗 (`UI-42`), 60 分鐘手動上島 (`UI-22c`), `UI-51` 與 `UI-52` | 已完成 | `V1_2_SPEC.md` (僅本機歸檔) |
+| **v1.2.1** | `v1.2.1` | 單項目即時動態, 清單三段式互動與臨期延長 30 分鐘 (Phase 1~4.5): Room `v7` (`liveIconEmoji`), 自訂 Emoji 與離線圖示繪製, 單項目右側圓鈕與 4 秒反悔態, 清單預覽游標與三鍵互動, `UI-22c` 進度樣式切換, 臨期靜默預警與守門/邊界測試加固 | 已完成 | 無 |
 
 > 已完成里程碑 (`v1.1.0` Phase 1~9, `v1.2.0` Phase 0~4) 之詳細 Checklist 與檔案快照僅留本機歸檔 (`docs/archive/PROJECT_STATE_ARCHIVE.md`, 未入版控); 各版變更與測試規模見 `CHANGELOG.md` (歷史見 `docs/archive/CHANGELOG_ARCHIVE.md`).
 
@@ -75,7 +76,7 @@
 | `app/src/main/kotlin/com/example/totalcheck/data/common/` | `runSuspendCatching` 防吞取消工具與 32 位元位移 `PendingIntent` 編碼 |
 | `app/src/main/kotlin/com/example/totalcheck/data/io/` | SAF 串流讀取與 `2 MB` 上限防 OOM 工具 |
 | `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/` | 跨午夜時段計算, 三層策略降級渲染器, `LiveSessionCoordinator`, 常駐快速新增與廣播接收器 |
-| `app/src/main/kotlin/com/example/totalcheck/data/local/` | Room `v6` 資料庫單例, 實體, DAO 與無損遷移鏈 |
+| `app/src/main/kotlin/com/example/totalcheck/data/local/` | Room `v7` 資料庫單例, 實體, DAO 與無損遷移鏈 |
 | `app/src/main/kotlin/com/example/totalcheck/data/model/` | 純 Kotlin 雙層標籤模型 (`#list:` Token 與 JSON 編解碼) |
 | `app/src/main/kotlin/com/example/totalcheck/data/parser/` | 零 `android.*` 依賴之雙模式文字解析器與清單 / 全量備份編解碼器 |
 | `app/src/main/kotlin/com/example/totalcheck/data/preferences/` | Preferences DataStore, 備份偏好分流與同步冷啟動語系快取 |
@@ -90,6 +91,6 @@
 
 ## 4. 下一步
 
-1. 依實機日常使用回饋追蹤 `v1.2.0` 雙軌即時動態通知 (`UI-22c`, `UI-51`, `UI-52`), 桌面小工具同步與單手延後浮層 (`UI-50`) 穩定度.
+1. 依實機日常使用回饋追蹤 `v1.2.1` 單項目與清單即時動態 (`UI-22c`, `UI-42`, `UI-51`, `UI-52`), 臨期延長與預警重繪, 桌面小工具同步與單手延後浮層 (`UI-50`) 穩定度.
 2. 依實際使用需求評估 `HOOK-02`~`HOOK-05` 規劃優先序 (項目左滑置底專屬動畫, 多維度分類篩選, 清點歷程統計視圖, 自訂膠囊日曆).
 3. 補齊 `README.md` 實機操作截圖與深淺主題展示圖.

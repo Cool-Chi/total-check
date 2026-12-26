@@ -6,10 +6,29 @@
 
 ## [Unreleased]
 
+## [v1.2.1] - 2026-12-26
+
+> 單項目即時動態, 清單三段式展開互動與臨期 30 分鐘延長里程碑: 完成 Room `v7` 無損遷移, 自訂 Emoji 圖示, 單項目右側偏白圓鈕與 4 秒反悔機制, 清單上下項快速預覽與靜默預警重繪, 並同步加固測試, Lint 與靜態守門基準.
+
+### 新增
+- **單項目即時動態與自訂 Emoji 圖示**:
+  - 於提醒設定彈窗 (`UI-42`) 開放單項目即時動態設定, 提供「預設 + 16 常用 Emoji」膠囊捷徑與自訂輸入框; 儲存提醒 (清單級與單項目皆適用) 時若當前時間落於設定區間內, 自動即時上島.
+  - 超級島膠囊態採純 Emoji 單圖示精簡寬度; 展開態右側配置偏白正圓形 `✓` (已備) 按鈕, 點擊免開 App 直接勾選並切入 4 秒 `↶` (復原) 反悔緩衝態, 逾時自動收島.
+- **清單展開態三段式互動與預覽**:
+  - 展開態上段同行顯示清單膠囊標籤與當前預覽項目, 右側配置偏白 `✓` 圓鈕直接勾選預覽項, 底部配置「上一項 / +30 分 / 下一項」三顆膠囊按鈕 (僅剩 1 項時自動收斂為單顆 `+30 分`).
+  - 於資訊卡一般設定 (`UI-22c`) 新增「即時動態進度樣式」本機切換, 支援「連續進度條」與「分段定位條」兩種字元視覺條.
+- **臨期 30 分鐘靜默預警與一鍵延長**:
+  - 單項目與清單皆支援免開 App 延長 30 分鐘並重排鬧鐘; 剩餘時間進入最後 30 分鐘時, 單項目進度環自動轉為柔和琥珀橘並於右側浮現時鐘加時圓鈕 (左側延長, 右側已備), 全程採靜默重繪不重複彈出橫幅.
+- **診斷面板擴充 (`UI-52`)**: 活躍清單同步顯示單項目即時動態, 並補齊超級島進階排版實驗通道.
+
+### 變更與資料契約
+- **Room `v6 -> v7` 無損遷移與資料契約**: `ReminderEntity` 新增 `liveIconEmoji` (`MIGRATION_6_7` + 匯出 `7.json`), `AppBackupCodec` 與 `ChecklistTransferCodec` 維持雙向相容; DataStore 新增本機專屬清單進度樣式鍵 (`checklist_live_progress_styles_json`, 排除跨機備份覆寫) 與預覽游標 (`previewItemId`).
+- **獨立通知空間與離線圖示繪製**: 單項目配置獨立通知 ID 空間 (`0x22000000`) 允許多項目與清單並存; 新增純離線 `EmojiIconRenderer` 與深色毛玻璃色盤正規化 (`#F2F4F7` 統一符號筆畫), 所有新增背景廣播皆維持 `FLAG_IMMUTABLE`.
+
 ### 測試與工程品質
 - **靜態守門與防回歸自檢升級**: 升級 `scripts/verify-guards.ps1` (Guard 1 支援 `-CheckMergedManifest` 最新合併權限檢核; Guard 2 加檢非空值與格式化佔位符一致; Guard 3~6 排除註解誤報, 擴大色票與 `data/parser/` 全名 `android.` 檢查並清除舊債務死碼; 修復 `SkeletonShimmer.kt` 硬編碼色票改用語意 Token; Guard 7 精簡為 8 份治理文件存在性檢查; Guard 8 拆至 `-Release` 模式並核對 `versionCode`), 同步補齊本機維護腳本單行檔退化與私鑰掃描修復.
-- **真實 SQLite / Room 與 DataStore 邊界測試補強**: 啟用 Room `exportSchema = true` (`app/schemas/`), 導入純測試期 `testImplementation` 依賴 (`robolectric`, `room-testing`, `androidx.test:core-ktx`, 0 進入正式 APK), 補齊 Room `v1 -> v6` 真實 SQLite 無損遷移, `ChecklistDao` 原位排序與 `UserPreferencesRepository` 真實 DataStore 邊界測試 (累計 16 suites / 130 tests 全過), 並修正 `ThemeColorMathTest` WCAG 斷言改以規格字面值 `4.2` 檢核.
-- **Lint 清零與 CI / Release 管線加固**: 清零 `:app:lintDebug` 20 項既有 Error (修補 `NewApi` 版本閘控, `MissingPermission` 顯式 `SecurityException` 處理, `LocalResources.current` 資源讀取與 `StateFlow` 訂閱邊界); 強化 `.github/workflows/ci.yml` 納入合併權限檢核, `assembleDebugAndroidTest`, `lintDebug` 與未簽章 `assembleRelease` R8 驗證, 並將 `.github/workflows/release.yml` 擴充至 `'v*.*.*'` 與 `verify-guards.ps1 -Release`.
+- **真實 SQLite / Room 與 DataStore 邊界測試補強**: 啟用 Room `exportSchema = true` (`app/schemas/`), 導入純測試期 `testImplementation` 依賴 (`robolectric`, `room-testing`, `androidx.test:core-ktx`, 0 進入正式 APK), 補齊 Room `v1 -> v7` 真實 SQLite 無損遷移, `ChecklistDao` 原位排序, `UserPreferencesRepository` 真實 DataStore 與單項目／清單即時動態狀態機邊界測試 (累計 17 suites / 164 tests 全過), 並修正 `ThemeColorMathTest` WCAG 斷言改以規格字面值 `4.2` 檢核.
+- **Lint 清零與 CI / Release 管線加固**: 清零 `:app:lintDebug` 20 項既有 Error (修補 `NewApi` 版本閘控, `MissingPermission` 顯式 `SecurityException` 處理, `LocalResources.current` 資源讀取與 `StateFlow` 訂閱邊界); 強化 `.github/workflows/ci.yml` 納入合併權限檢核, `assembleDebugAndroidTest`, `lintDebug` 與未簽章 `assembleRelease` R8 驗證, 並將 `.github/workflows/release.yml` 擴充至 `'v*.*.*'` 與 `verify-guards.ps1 -Release`; 同步完成 `docs/` 分冊收尾.
 
 ## [v1.2.0] - 2026-12-24
 
@@ -66,7 +85,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.1...HEAD
+[v1.2.1]: https://github.com/Cool-Chi/total-check/compare/v1.2.0...v1.2.1
 [v1.2.0]: https://github.com/Cool-Chi/total-check/compare/v1.1.0...v1.2.0
 [v1.1.0]: https://github.com/Cool-Chi/total-check/compare/v1.0.1...v1.1.0
 [v1.0.1]: https://github.com/Cool-Chi/total-check/compare/v1.0.0...v1.0.1
