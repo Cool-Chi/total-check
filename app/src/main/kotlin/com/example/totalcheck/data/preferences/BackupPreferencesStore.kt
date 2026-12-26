@@ -42,6 +42,7 @@ internal object UserPreferencesKeys {
     val KEY_QUICK_ADD_CHECKLIST_ID = longPreferencesKey("quick_add_checklist_id")
     val KEY_LIVE_UPDATE_CHANNEL_MODE = stringPreferencesKey("live_update_channel_mode")
     val KEY_ACTIVE_LIVE_SESSIONS_JSON = stringPreferencesKey("active_live_sessions_json")
+    val KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON = stringPreferencesKey("checklist_live_progress_styles_json")
 
     fun keySelectedChecklist(appWidgetId: Int) =
         longPreferencesKey("$WIDGET_SELECTED_PREFIX$appWidgetId")

@@ -1,6 +1,7 @@
 package com.example.totalcheck.data.liveupdate
 
 import com.example.totalcheck.data.local.ReminderEntity
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -11,7 +12,8 @@ import org.junit.Test
 
 /**
  * Pure JVM tests for [LiveSessionWindowMath] covering same-day windows, cross-midnight rollover,
- * equal start/end rejection, AUTO_RESTORE and item-level exclusions, and timezone/DST stability.
+ * equal start/end rejection, item-level KIND_REMINDER support, AUTO_RESTORE exclusions,
+ * active window resolution, and timezone/DST stability.
  */
 class LiveSessionWindowMathTest {
 
@@ -111,9 +113,10 @@ class LiveSessionWindowMathTest {
     }
 
     @Test
-    fun autoRestoreItemLevelAndDisabledReminders_areExcludedFromLiveSession() {
+    fun itemLevelReminderIsEligibleWhileAutoRestoreAndDisabledAreExcluded() {
         val utc = ZoneId.of("UTC")
         val startMillis = LocalDateTime.of(2026, 8, 1, 8, 0).atZone(utc).toInstant().toEpochMilli()
+        val expectedEnd = LocalDateTime.of(2026, 8, 1, 9, 0).atZone(utc).toInstant().toEpochMilli()
 
         val autoRestore = ReminderEntity(
             id = 3L,
@@ -121,12 +124,25 @@ class LiveSessionWindowMathTest {
             itemId = null,
             hour = 8,
             minute = 0,
-            scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+            scheduleKind = "AUTO_RESTORE",
             liveUpdateEnabled = true,
-            windowEndMinuteOfDay = 9 * 60,
+            windowEndMinuteOfDay = 540,
         )
         assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(autoRestore))
         assertNull(LiveSessionWindowMath.computeWindowEndEpochMillis(autoRestore, startMillis, utc))
+
+        val itemAutoRestore = ReminderEntity(
+            id = 40L,
+            checklistId = 10L,
+            itemId = 99L,
+            hour = 8,
+            minute = 0,
+            scheduleKind = "AUTO_RESTORE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 540,
+        )
+        assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(itemAutoRestore))
+        assertNull(LiveSessionWindowMath.computeWindowEndEpochMillis(itemAutoRestore, startMillis, utc))
 
         val itemLevel = ReminderEntity(
             id = 4L,
@@ -134,12 +150,12 @@ class LiveSessionWindowMathTest {
             itemId = 99L,
             hour = 8,
             minute = 0,
-            scheduleKind = ReminderEntity.KIND_REMINDER,
+            scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
-            windowEndMinuteOfDay = 9 * 60,
+            windowEndMinuteOfDay = 540,
         )
-        assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(itemLevel))
-        assertNull(LiveSessionWindowMath.computeWindowEndEpochMillis(itemLevel, startMillis, utc))
+        assertTrue(LiveSessionWindowMath.isEligibleLiveSessionReminder(itemLevel))
+        assertEquals(expectedEnd, LiveSessionWindowMath.computeWindowEndEpochMillis(itemLevel, startMillis, utc))
 
         val disabledLive = ReminderEntity(
             id = 5L,
@@ -147,9 +163,9 @@ class LiveSessionWindowMathTest {
             itemId = null,
             hour = 8,
             minute = 0,
-            scheduleKind = ReminderEntity.KIND_REMINDER,
+            scheduleKind = "REMINDER",
             liveUpdateEnabled = false,
-            windowEndMinuteOfDay = 9 * 60,
+            windowEndMinuteOfDay = 540,
         )
         assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(disabledLive))
         assertNull(LiveSessionWindowMath.computeWindowEndEpochMillis(disabledLive, startMillis, utc))
@@ -184,6 +200,86 @@ class LiveSessionWindowMathTest {
         assertEquals(
             LocalDateTime.of(2026, 11, 1, 2, 30).atZone(newYork).toInstant().toEpochMilli(),
             fallEnd,
+        )
+    }
+
+    @Test
+    fun resolveActiveWindowForNow_handlesSameDayCrossMidnightWeekdaysAndTargetDate() {
+        val taipei = ZoneId.of("Asia/Taipei")
+
+        // 1. Same-day window 08:00..10:00 (2026-11-20 is Friday)
+        val sameDayRem = ReminderEntity(
+            id = 10L,
+            checklistId = 1L,
+            itemId = 77L,
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 600,
+        )
+        val sameDayStart = LocalDateTime.of(2026, 11, 20, 8, 0).atZone(taipei).toInstant().toEpochMilli()
+        val sameDayEnd = LocalDateTime.of(2026, 11, 20, 10, 0).atZone(taipei).toInstant().toEpochMilli()
+        val insideMorning = LocalDateTime.of(2026, 11, 20, 8, 30).atZone(taipei).toInstant().toEpochMilli()
+        val beforeMorning = LocalDateTime.of(2026, 11, 20, 7, 59).atZone(taipei).toInstant().toEpochMilli()
+
+        assertEquals(
+            ActiveWindowBounds(sameDayStart, sameDayEnd),
+            LiveSessionWindowMath.resolveActiveWindowForNow(sameDayRem, insideMorning, taipei),
+        )
+        assertNull(LiveSessionWindowMath.resolveActiveWindowForNow(sameDayRem, beforeMorning, taipei))
+        assertNull(LiveSessionWindowMath.resolveActiveWindowForNow(sameDayRem, sameDayEnd, taipei))
+        assertNull(
+            LiveSessionWindowMath.resolveActiveWindowForNow(
+                sameDayRem.copy(isEnabled = false),
+                insideMorning,
+                taipei,
+            ),
+        )
+
+        // 2. Cross-midnight 22:00..02:00 on weekdays (Mon..Fri = 0x1F)
+        val crossNightRem = ReminderEntity(
+            id = 11L,
+            checklistId = 1L,
+            itemId = 88L,
+            hour = 22,
+            minute = 0,
+            repeatDaysBitmask = 0x1F,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 120,
+        )
+        val friNightStart = LocalDateTime.of(2026, 11, 20, 22, 0).atZone(taipei).toInstant().toEpochMilli()
+        val satEarlyEnd = LocalDateTime.of(2026, 11, 21, 2, 0).atZone(taipei).toInstant().toEpochMilli()
+        val fri2300 = LocalDateTime.of(2026, 11, 20, 23, 0).atZone(taipei).toInstant().toEpochMilli()
+        val sat0030 = LocalDateTime.of(2026, 11, 21, 0, 30).atZone(taipei).toInstant().toEpochMilli()
+        val mon0030 = LocalDateTime.of(2026, 11, 23, 0, 30).atZone(taipei).toInstant().toEpochMilli()
+
+        assertEquals(
+            ActiveWindowBounds(friNightStart, satEarlyEnd),
+            LiveSessionWindowMath.resolveActiveWindowForNow(crossNightRem, fri2300, taipei),
+        )
+        assertEquals(
+            ActiveWindowBounds(friNightStart, satEarlyEnd),
+            LiveSessionWindowMath.resolveActiveWindowForNow(crossNightRem, sat0030, taipei),
+        )
+        // Sunday is not in Mon..Fri mask so Monday 00:30 must NOT match
+        assertNull(LiveSessionWindowMath.resolveActiveWindowForNow(crossNightRem, mon0030, taipei))
+
+        // 3. Specific target date: tomorrow must NOT trigger today; matching date triggers
+        val tomorrowEpochDay = LocalDate.of(2026, 11, 21).toEpochDay()
+        val futureDateRem = sameDayRem.copy(targetDateEpochDay = tomorrowEpochDay)
+        assertNull(LiveSessionWindowMath.resolveActiveWindowForNow(futureDateRem, insideMorning, taipei))
+
+        val tomorrowMorning = LocalDateTime.of(2026, 11, 21, 9, 0).atZone(taipei).toInstant().toEpochMilli()
+        val tomorrowStart = LocalDateTime.of(2026, 11, 21, 8, 0).atZone(taipei).toInstant().toEpochMilli()
+        val tomorrowEnd = LocalDateTime.of(2026, 11, 21, 10, 0).atZone(taipei).toInstant().toEpochMilli()
+        assertEquals(
+            ActiveWindowBounds(tomorrowStart, tomorrowEnd),
+            LiveSessionWindowMath.resolveActiveWindowForNow(futureDateRem, tomorrowMorning, taipei),
         )
     }
 }

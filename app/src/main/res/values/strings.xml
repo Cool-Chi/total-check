@@ -486,6 +486,21 @@
     <string name="live_diag_action_test_a_progress">Test A: Native Live Update (%1$d/%2$d)</string>
     <string name="live_diag_action_test_b">Test B: HyperIsland Kit Island</string>
     <string name="live_diag_action_test_b_progress">Test B: HyperIsland Kit (%1$d/%2$d)</string>
+    <string name="live_diag_action_test_hint_info">Exp C: HyperIsland HintInfo Action</string>
+    <string name="live_diag_action_test_custom_expand">Exp D: HyperIsland Custom Expand View</string>
+    <string name="live_diag_action_test_top_action">Exp E: HyperIsland Top addAction</string>
+    <string name="live_diag_action_test_progress_3btn">Exp F: ProgressBar + 3 TextButtons</string>
+    <string name="live_diag_action_test_step_timer">Exp G: StepProgress + HintTimer</string>
+    <string name="live_diag_poc_exp_checklist_tag">Carry-On</string>
+    <string name="live_diag_poc_f_title">Bring Keys</string>
+    <string name="live_diag_poc_f_content">2/5 · 3 left</string>
+    <string name="live_diag_poc_f_btn_prev">Prev</string>
+    <string name="live_diag_poc_f_btn_extend">+30m</string>
+    <string name="live_diag_poc_f_btn_next">Next</string>
+    <string name="live_diag_poc_g_title">Power Bank</string>
+    <string name="live_diag_poc_g_content">Item 2/4 pending</string>
+    <string name="live_diag_poc_g_timer_front">Time left</string>
+    <string name="live_diag_poc_g_timer_main">Ending soon</string>
     <string name="live_diag_action_clear">Clear Tests</string>
     <string name="live_diag_result_idle">Ready. Tap a channel to run a PoC test.</string>
     <string name="live_diag_result_cleared">Cleared PoC test notifications.</string>
@@ -499,6 +514,8 @@
     <string name="live_diag_result_test_a_err">Test A failed (%1$s): %2$s</string>
     <string name="live_diag_result_test_b_ok">Test B sent (%1$s, isSupported=%2$s)</string>
     <string name="live_diag_result_test_b_err">Test B failed (%1$s, isSupported=%2$s): %3$s</string>
+    <string name="live_diag_result_exp_ok">%1$s sent (isSupported=%2$s)</string>
+    <string name="live_diag_result_exp_err">%1$s failed (isSupported=%2$s): %3$s</string>
     <string name="live_diag_error_permission_missing">Notification permission is required to post test notifications.</string>
     <string name="live_diag_notif_native_title">Live Update PoC (%1$s)</string>
     <string name="live_diag_notif_native_body">Checklist step %1$d of %2$d in progress</string>
@@ -517,6 +534,7 @@
     <string name="live_diag_active_session_source_scheduled">Scheduled</string>
     <string name="live_diag_active_session_source_manual">Manual</string>
     <string name="live_diag_active_session_fallback_title">Checklist #%1$d</string>
+    <string name="live_diag_active_session_item_fallback_title">Item #%1$d</string>
     <string name="live_diag_active_session_until">Until %1$s (%2$dm left)</string>
 
     <!-- Live Session & Pinned Quick-Add Notifications -->
@@ -527,6 +545,12 @@
     <string name="live_session_content_until">%1$d/%2$d ready · Until %3$s</string>
     <string name="live_session_content_empty_until">No items yet · Until %1$s</string>
     <string name="live_session_until_short">Until %1$s</string>
+    <string name="live_session_until_compact">Until %1$s</string>
+    <string name="live_session_next_item_hint">Next: %1$s</string>
+    <string name="live_action_prev_item">Prev</string>
+    <string name="live_action_next_item">Next</string>
+    <string name="live_action_extend_30m">+30m</string>
+    <string name="live_checklist_step_indicator">%1$d/%2$d</string>
     <string name="quick_add_notif_title">Quick Add</string>
     <string name="quick_add_notif_subtitle">%1$s · %2$d/%3$d</string>
     <string name="quick_add_notif_subtitle_empty">%1$s · No items yet</string>
@@ -539,8 +563,17 @@
     <string name="reminder_live_window_same_time_error">End time must differ from start time</string>
     <string name="cd_reminder_end_hour_wheel">End time hour wheel</string>
     <string name="cd_reminder_end_minute_wheel">End time minute wheel</string>
+    <string name="reminder_live_icon_title">Live Update icon</string>
+    <string name="reminder_live_icon_default">Default</string>
+    <string name="reminder_live_icon_custom_placeholder">Custom emoji</string>
+    <string name="cd_reminder_live_icon_default">Use default icon</string>
+    <string name="cd_reminder_live_icon_preset">Select icon %1$s</string>
+    <string name="cd_reminder_live_icon_clear">Clear custom icon</string>
     <string name="settings_live_update_title">Live Update</string>
     <string name="settings_live_update_active_status">Until %1$s · %2$dm left</string>
+    <string name="settings_live_progress_style_label">Live progress style</string>
+    <string name="settings_live_progress_style_continuous">Continuous</string>
+    <string name="settings_live_progress_style_step_locator">Step locator</string>
     <string name="action_start_live_session_60m">Start Live Update (60m)</string>
     <string name="action_stop_live_session">Stop Live Update</string>
     <string name="snackbar_live_session_started">Live Update started for 60 minutes</string>

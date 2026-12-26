@@ -104,6 +104,10 @@ internal fun ReminderConfigBody(
     onEnterEndDirectInput: () -> Unit = {},
     onExitEndDirectInput: (imeWasFocusLost: Boolean) -> Unit = {},
     onEndDirectInputFocusChanged: (Boolean) -> Unit = {},
+    showLiveEmojiPicker: Boolean = false,
+    liveIconEmoji: String? = null,
+    onLiveIconEmojiChange: (String?) -> Unit = {},
+    onEmojiInputFocusChanged: (Boolean) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -438,6 +442,10 @@ internal fun ReminderConfigBody(
                         onEnterEndDirectInput = onEnterEndDirectInput,
                         onExitEndDirectInput = onExitEndDirectInput,
                         onEndDirectInputFocusChanged = onEndDirectInputFocusChanged,
+                        showLiveEmojiPicker = showLiveEmojiPicker,
+                        liveIconEmoji = liveIconEmoji,
+                        onLiveIconEmojiChange = onLiveIconEmojiChange,
+                        onEmojiInputFocusChanged = onEmojiInputFocusChanged,
                     )
                 }
             },

@@ -23,11 +23,12 @@ interface LiveSurfaceRenderer {
      */
     fun render(context: Context, snapshot: LiveSessionRenderSnapshot): Boolean
 
-    fun cancel(context: Context, checklistId: Long) {
-        if (checklistId <= 0L) return
+    fun cancel(context: Context, checklistId: Long, itemId: Long? = null) {
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId == null && checklistId <= 0L) return
         runCatching {
             NotificationManagerCompat.from(context.applicationContext)
-                .cancel(liveSessionNotificationId(checklistId))
+                .cancel(liveSessionNotificationId(checklistId = checklistId, itemId = validItemId))
         }
     }
 }
@@ -93,7 +94,7 @@ class LiveSurfaceRendererRouter(
         return null
     }
 
-    fun cancel(context: Context, checklistId: Long) {
-        legacyRenderer.cancel(context, checklistId)
+    fun cancel(context: Context, checklistId: Long, itemId: Long? = null) {
+        legacyRenderer.cancel(context, checklistId, itemId)
     }
 }

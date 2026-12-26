@@ -623,7 +623,7 @@ class ChecklistRepositoryTest {
         val listId = h.repo.addChecklist("通勤")
         val itemId = h.repo.addItem(listId, "門禁卡")
 
-        // Checklist-level reminder persists valid live window; item-level or equal-window gets sanitized
+        // Checklist-level and item-level KIND_REMINDER persist valid live window + emoji; AUTO_RESTORE gets sanitized
         h.events.clear()
         val validWindowRem = h.repo.upsertReminder(
             checklistId = listId,
@@ -633,32 +633,52 @@ class ChecklistRepositoryTest {
             repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
             onlyIfUnchecked = true,
             liveUpdateEnabled = true,
-            windowEndMinuteOfDay = 9 * 60,
+            windowEndMinuteOfDay = 540,
+            liveIconEmoji = "🎒",
         ).reminder
         assertTrue(validWindowRem.liveUpdateEnabled)
-        assertEquals(9 * 60, validWindowRem.windowEndMinuteOfDay)
+        assertEquals(540, validWindowRem.windowEndMinuteOfDay)
+        assertEquals("🎒", validWindowRem.liveIconEmoji)
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
 
-        val itemRem = h.repo.upsertReminder(
+        val validItemWindowRem = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = itemId,
+            hour = 8,
+            minute = 15,
+            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+            onlyIfUnchecked = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 555,
+            liveIconEmoji = "🔑",
+        ).reminder
+        assertTrue(validItemWindowRem.liveUpdateEnabled)
+        assertEquals(555, validItemWindowRem.windowEndMinuteOfDay)
+        assertEquals("🔑", validItemWindowRem.liveIconEmoji)
+
+        val autoRestoreRem = h.repo.upsertReminder(
             checklistId = listId,
             itemId = itemId,
             hour = 8,
             minute = 0,
             repeatDaysBitmask = 0,
             onlyIfUnchecked = true,
-            scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+            scheduleKind = "AUTO_RESTORE",
             liveUpdateEnabled = true,
-            windowEndMinuteOfDay = 9 * 60,
+            windowEndMinuteOfDay = 540,
+            liveIconEmoji = "🔄",
         ).reminder
-        assertFalse(itemRem.liveUpdateEnabled)
-        assertNull(itemRem.windowEndMinuteOfDay)
+        assertFalse(autoRestoreRem.liveUpdateEnabled)
+        assertNull(autoRestoreRem.windowEndMinuteOfDay)
+        assertNull(autoRestoreRem.liveIconEmoji)
 
         // deleteChecklist triggers post-commit liveUpdateSyncPort for quick-add binding fallback
         h.events.clear()
         h.repo.deleteChecklist(listId)
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
 
-        // Full overwrite restore persists imported reminder window fields and triggers liveUpdateSyncPort
+        // Full overwrite restore persists checklist & item reminder window + emoji fields and triggers liveUpdateSyncPort
         h.events.clear()
         val overwritePayload = AppBackupPayload(
             exportedAtMillis = 1_765_000_000_000L,
@@ -680,15 +700,33 @@ class ChecklistRepositoryTest {
                             repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
                             liveUpdateEnabled = true,
                             windowEndMinuteOfDay = 30,
-                        )
+                            liveIconEmoji = "🌙",
+                        ),
+                        TransferReminderSpec(
+                            itemLocalId = 1,
+                            hour = 7,
+                            minute = 30,
+                            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+                            scheduleKind = "REMINDER",
+                            liveUpdateEnabled = true,
+                            windowEndMinuteOfDay = 510,
+                            liveIconEmoji = "🔑",
+                        ),
                     ),
                 )
             ),
         )
         h.repo.importAppBackupOverwrite(overwritePayload, fallbackChecklistName = "Fallback")
-        val restoredRem = h.reminderDao.getAllReminders().single()
-        assertTrue(restoredRem.liveUpdateEnabled)
-        assertEquals(30, restoredRem.windowEndMinuteOfDay)
+        val restoredReminders = h.reminderDao.getAllReminders()
+        assertEquals(2, restoredReminders.size)
+        val restoredChecklistRem = restoredReminders.first { it.itemId == null }
+        val restoredItemRem = restoredReminders.first { it.itemId != null }
+        assertTrue(restoredChecklistRem.liveUpdateEnabled)
+        assertEquals(30, restoredChecklistRem.windowEndMinuteOfDay)
+        assertEquals("🌙", restoredChecklistRem.liveIconEmoji)
+        assertTrue(restoredItemRem.liveUpdateEnabled)
+        assertEquals(510, restoredItemRem.windowEndMinuteOfDay)
+        assertEquals("🔑", restoredItemRem.liveIconEmoji)
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
 
         // Background receiver direct sync hook

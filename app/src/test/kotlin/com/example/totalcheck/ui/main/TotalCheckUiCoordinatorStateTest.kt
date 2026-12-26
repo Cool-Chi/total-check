@@ -1,5 +1,6 @@
 package com.example.totalcheck.ui.main
 
+import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveSessionSource
@@ -319,5 +320,100 @@ class TotalCheckUiCoordinatorStateTest {
         assertEquals(LiveSessionSource.MANUAL, rows[1].source)
         assertEquals(30L, rows[1].remainingMinutes)
         assertEquals("22:43", rows[1].endTimeLabel)
+    }
+
+    @Test
+    fun buildDiagnosticActiveSessionRows_includesChecklistAndSingleItemSessionsWithEmojiAndFallback() {
+        val utc = ZoneId.of("UTC")
+        val nowMillis = 1_700_000_000_000L // 2023-11-14T22:13:20Z
+        val checklists = listOf(
+            ChecklistEntity(id = 1L, name = "Carry-On", sortOrder = 0),
+        )
+        val itemsByChecklist = mapOf(
+            1L to listOf(
+                CheckItemEntity(id = 10L, checklistId = 1L, label = "Take Medicine", sortOrder = 0),
+            ),
+        )
+        val sessions = listOf(
+            ActiveLiveSessionRecord(
+                checklistId = 1L,
+                itemId = null,
+                startAtMillis = nowMillis - 10_000L,
+                endAtMillis = nowMillis + 30 * 60_000L, // 22:43 UTC
+                source = LiveSessionSource.MANUAL,
+                dismissed = false,
+            ),
+            ActiveLiveSessionRecord(
+                checklistId = 1L,
+                itemId = 10L,
+                startAtMillis = nowMillis - 10_000L,
+                endAtMillis = nowMillis + 10 * 60_000L, // 22:23 UTC
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+                iconEmoji = "💊",
+            ),
+            ActiveLiveSessionRecord(
+                checklistId = 1L,
+                itemId = 99L, // missing from itemsByChecklist -> itemLabel = null
+                startAtMillis = nowMillis - 10_000L,
+                endAtMillis = nowMillis + 20 * 60_000L, // 22:33 UTC
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+                iconEmoji = null,
+            ),
+            ActiveLiveSessionRecord(
+                checklistId = 1L,
+                itemId = 11L,
+                startAtMillis = nowMillis - 10_000L,
+                endAtMillis = nowMillis + 15 * 60_000L,
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = true, // filtered out
+            ),
+            ActiveLiveSessionRecord(
+                checklistId = 1L,
+                itemId = 12L,
+                startAtMillis = nowMillis - 60_000L,
+                endAtMillis = nowMillis - 1L, // expired, filtered out
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+            ),
+        )
+
+        val rows = buildDiagnosticActiveSessionRows(
+            activeSessions = sessions,
+            checklists = checklists,
+            itemsByChecklist = itemsByChecklist,
+            nowMillis = nowMillis,
+            zoneId = utc,
+        )
+
+        assertEquals(3, rows.size)
+
+        // Row 0: item #10 (ends earliest at 22:23, 10m left, with emoji)
+        assertEquals(1L, rows[0].checklistId)
+        assertEquals("Carry-On", rows[0].checklistName)
+        assertEquals(10L, rows[0].itemId)
+        assertEquals("Take Medicine", rows[0].itemLabel)
+        assertEquals("💊", rows[0].iconEmoji)
+        assertEquals(10L, rows[0].remainingMinutes)
+        assertEquals("22:23", rows[0].endTimeLabel)
+
+        // Row 1: missing item #99 (ends 22:33, 20m left, fallback null label)
+        assertEquals(1L, rows[1].checklistId)
+        assertEquals(99L, rows[1].itemId)
+        assertNull(rows[1].itemLabel)
+        assertNull(rows[1].iconEmoji)
+        assertEquals(20L, rows[1].remainingMinutes)
+        assertEquals("22:33", rows[1].endTimeLabel)
+
+        // Row 2: checklist #1 (ends 22:43, 30m left, itemId = null)
+        assertEquals(1L, rows[2].checklistId)
+        assertEquals("Carry-On", rows[2].checklistName)
+        assertNull(rows[2].itemId)
+        assertNull(rows[2].itemLabel)
+        assertNull(rows[2].iconEmoji)
+        assertEquals(LiveSessionSource.MANUAL, rows[2].source)
+        assertEquals(30L, rows[2].remainingMinutes)
+        assertEquals("22:43", rows[2].endTimeLabel)
     }
 }

@@ -640,6 +640,7 @@ class ChecklistRepository(
         targetDateEpochDay: Long? = null,
         liveUpdateEnabled: Boolean = false,
         windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
     ): UpsertReminderResult = reminderRepository.upsertReminder(
         checklistId = checklistId,
         itemId = itemId,
@@ -651,6 +652,7 @@ class ChecklistRepository(
         targetDateEpochDay = targetDateEpochDay,
         liveUpdateEnabled = liveUpdateEnabled,
         windowEndMinuteOfDay = windowEndMinuteOfDay,
+        liveIconEmoji = liveIconEmoji,
     )
 
     suspend fun handleReminderLongPress(

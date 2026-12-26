@@ -19,6 +19,7 @@ import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.AppPreferencesSnapshot
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.QuickAddNotificationSettings
 import com.example.totalcheck.data.preferences.SoundSettings
@@ -36,6 +37,7 @@ import com.example.totalcheck.data.repository.ReminderLongPressResult
 import com.example.totalcheck.data.repository.UpsertReminderResult
 import com.example.totalcheck.data.widget.WidgetSyncManager
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 // ---- Fine-grained immutable domain state slices ----
 
@@ -65,8 +67,10 @@ data class MainReminderState(
 @Immutable
 data class MainLiveUpdateState(
     val activeSessionsByChecklistId: Map<Long, ActiveLiveSessionRecord> = emptyMap(),
+    val activeSessions: List<ActiveLiveSessionRecord> = emptyList(),
     val quickAddSettings: QuickAddNotificationSettings = QuickAddNotificationSettings(),
     val channelMode: LiveUpdateChannelMode = LiveUpdateChannelMode.AUTO,
+    val checklistLiveProgressStyles: Map<Long, LiveProgressBarStyle> = emptyMap(),
 )
 
 sealed interface ManualLiveSessionStartOutcome {
@@ -130,6 +134,7 @@ interface MainRepositoryPort {
         targetDateEpochDay: Long? = null,
         liveUpdateEnabled: Boolean = false,
         windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
     ): UpsertReminderResult
     suspend fun handleReminderLongPress(checklistId: Long, itemId: Long?): ReminderLongPressResult
     suspend fun undoReminderLongPress(result: ReminderLongPressResult)
@@ -161,6 +166,8 @@ interface MainPreferencesPort {
     val activeLiveSessions: Flow<List<ActiveLiveSessionRecord>>
     val quickAddNotificationSettings: Flow<QuickAddNotificationSettings>
     val liveUpdateChannelMode: Flow<LiveUpdateChannelMode>
+    val checklistLiveProgressStyles: Flow<Map<Long, LiveProgressBarStyle>>
+        get() = flowOf(emptyMap())
 
     suspend fun setDarkMode(enabled: Boolean)
     suspend fun setUseDynamicColor(enabled: Boolean)
@@ -182,6 +189,7 @@ interface MainPreferencesPort {
     suspend fun setVoicePreferredService(componentFlattened: String?)
     suspend fun setQuickAddNotificationSettings(enabled: Boolean, checklistId: Long)
     suspend fun setLiveUpdateChannelMode(mode: LiveUpdateChannelMode)
+    suspend fun setChecklistLiveProgressStyle(checklistId: Long, style: LiveProgressBarStyle) = Unit
 
     suspend fun removeChecklistPreferencesAndReturn(
         checklistId: Long,
@@ -239,9 +247,18 @@ interface MainLiveUpdatePort {
         durationMinutes: Long = LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES,
     ): LiveSessionStartStatus
 
-    suspend fun stopSession(checklistId: Long): Boolean
+    suspend fun stopSession(
+        checklistId: Long,
+        itemId: Long? = null,
+    ): Boolean
+
+    suspend fun evaluateAndStartIfInWindow(reminder: ReminderEntity): LiveSessionStartStatus
 
     suspend fun syncActiveSessionsNow()
+
+    suspend fun syncActiveSessionsSilent() {
+        syncActiveSessionsNow()
+    }
 
     suspend fun syncQuickAddNotificationNow(): QuickAddSyncOutcome
 }
@@ -252,7 +269,14 @@ object NoOpMainLiveUpdatePort : MainLiveUpdatePort {
         durationMinutes: Long,
     ): LiveSessionStartStatus = LiveSessionStartStatus.STARTED
 
-    override suspend fun stopSession(checklistId: Long): Boolean = false
+    override suspend fun stopSession(
+        checklistId: Long,
+        itemId: Long?,
+    ): Boolean = false
+
+    override suspend fun evaluateAndStartIfInWindow(
+        reminder: ReminderEntity,
+    ): LiveSessionStartStatus = LiveSessionStartStatus.INVALID_WINDOW
 
     override suspend fun syncActiveSessionsNow() = Unit
 
@@ -327,6 +351,7 @@ internal class AndroidMainRepositoryPort(
         targetDateEpochDay: Long?,
         liveUpdateEnabled: Boolean,
         windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
     ) = delegate.upsertReminder(
         checklistId = checklistId,
         itemId = itemId,
@@ -338,6 +363,7 @@ internal class AndroidMainRepositoryPort(
         targetDateEpochDay = targetDateEpochDay,
         liveUpdateEnabled = liveUpdateEnabled,
         windowEndMinuteOfDay = windowEndMinuteOfDay,
+        liveIconEmoji = liveIconEmoji,
     )
     override suspend fun handleReminderLongPress(checklistId: Long, itemId: Long?) =
         delegate.handleReminderLongPress(checklistId, itemId)
@@ -372,6 +398,7 @@ internal class AndroidMainPreferencesPort(
     override val activeLiveSessions get() = delegate.activeLiveSessions
     override val quickAddNotificationSettings get() = delegate.quickAddNotificationSettings
     override val liveUpdateChannelMode get() = delegate.liveUpdateChannelMode
+    override val checklistLiveProgressStyles get() = delegate.checklistLiveProgressStyles
 
     override suspend fun setDarkMode(enabled: Boolean) = delegate.setDarkMode(enabled)
     override suspend fun setUseDynamicColor(enabled: Boolean) = delegate.setUseDynamicColor(enabled)
@@ -396,6 +423,8 @@ internal class AndroidMainPreferencesPort(
         delegate.setQuickAddNotificationSettings(enabled, checklistId)
     override suspend fun setLiveUpdateChannelMode(mode: LiveUpdateChannelMode) =
         delegate.setLiveUpdateChannelMode(mode)
+    override suspend fun setChecklistLiveProgressStyle(checklistId: Long, style: LiveProgressBarStyle) =
+        delegate.setChecklistLiveProgressStyle(checklistId, style)
     override suspend fun removeChecklistPreferencesAndReturn(checklistId: Long) =
         delegate.removeChecklistPreferencesAndReturn(checklistId)
     override suspend fun restoreChecklistPreferences(
@@ -493,14 +522,28 @@ internal class AndroidMainLiveUpdatePort(
         durationMinutes = durationMinutes,
     )
 
-    override suspend fun stopSession(checklistId: Long): Boolean =
-        LiveSessionCoordinator.stopSession(
-            context = appContext,
-            checklistId = checklistId,
-        )
+    override suspend fun stopSession(
+        checklistId: Long,
+        itemId: Long?,
+    ): Boolean = LiveSessionCoordinator.stopSession(
+        context = appContext,
+        checklistId = checklistId,
+        itemId = itemId,
+    )
+
+    override suspend fun evaluateAndStartIfInWindow(
+        reminder: ReminderEntity,
+    ): LiveSessionStartStatus = LiveSessionCoordinator.evaluateAndStartIfInWindow(
+        context = appContext,
+        reminder = reminder,
+    )
 
     override suspend fun syncActiveSessionsNow() {
         LiveSessionCoordinator.syncAllActiveSessionsNow(appContext)
+    }
+
+    override suspend fun syncActiveSessionsSilent() {
+        LiveSessionCoordinator.syncAllActiveSessionsNow(appContext, silent = true)
     }
 
     override suspend fun syncQuickAddNotificationNow(): QuickAddSyncOutcome =

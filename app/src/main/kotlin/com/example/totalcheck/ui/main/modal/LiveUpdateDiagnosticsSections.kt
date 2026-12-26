@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
@@ -33,10 +34,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
+import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
+import com.example.totalcheck.ui.main.tactile.TactileButton
+import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -51,6 +55,9 @@ internal data class DiagnosticActiveSessionRow(
     val remainingMinutes: Long,
     val endTimeLabel: String,
     val source: LiveSessionSource,
+    val itemId: Long? = null,
+    val itemLabel: String? = null,
+    val iconEmoji: String? = null,
 )
 
 internal fun buildDiagnosticActiveSessionRows(
@@ -59,9 +66,32 @@ internal fun buildDiagnosticActiveSessionRows(
     nowMillis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): List<DiagnosticActiveSessionRow> {
-    if (activeSessionsByChecklistId.isEmpty()) return emptyList()
+    return buildDiagnosticActiveSessionRows(
+        activeSessions = activeSessionsByChecklistId.values.toList(),
+        checklists = checklists,
+        itemsByChecklist = emptyMap(),
+        nowMillis = nowMillis,
+        zoneId = zoneId,
+    )
+}
+
+internal fun buildDiagnosticActiveSessionRows(
+    activeSessions: List<ActiveLiveSessionRecord>,
+    checklists: List<ChecklistEntity>,
+    itemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
+    nowMillis: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<DiagnosticActiveSessionRow> {
+    if (activeSessions.isEmpty()) return emptyList()
     val nameById = checklists.associate { it.id to it.name }
-    return activeSessionsByChecklistId.values
+    val itemLabelById = buildMap<Long, String> {
+        itemsByChecklist.values.forEach { items ->
+            items.forEach { item ->
+                put(item.id, item.label)
+            }
+        }
+    }
+    return activeSessions
         .asSequence()
         .filter { !it.dismissed && it.endAtMillis > nowMillis }
         .sortedBy { it.endAtMillis }
@@ -70,6 +100,7 @@ internal fun buildDiagnosticActiveSessionRows(
             val endTimeLabel = String.format(Locale.US, "%02d:%02d", localTime.hour, localTime.minute)
             val remainingMs = (record.endAtMillis - nowMillis).coerceAtLeast(0L)
             val remainingMinutes = ((remainingMs + MILLIS_PER_MINUTE - 1L) / MILLIS_PER_MINUTE).coerceAtLeast(1L)
+            val validItemId = record.itemId?.takeIf { it > 0L }
             DiagnosticActiveSessionRow(
                 checklistId = record.checklistId,
                 checklistName = nameById[record.checklistId],
@@ -77,6 +108,9 @@ internal fun buildDiagnosticActiveSessionRows(
                 remainingMinutes = remainingMinutes,
                 endTimeLabel = endTimeLabel,
                 source = record.source,
+                itemId = validItemId,
+                itemLabel = validItemId?.let { itemLabelById[it] },
+                iconEmoji = record.iconEmoji?.takeIf { it.isNotBlank() },
             )
         }
         .toList()
@@ -179,20 +213,21 @@ internal fun LiveUpdateChannelOverrideCard(
 
 @Composable
 internal fun ActiveLiveSessionsSummaryCard(
-    activeSessionsByChecklistId: Map<Long, ActiveLiveSessionRecord>,
+    activeSessions: List<ActiveLiveSessionRecord>,
     checklists: List<ChecklistEntity>,
+    itemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    var nowMillis by remember(activeSessionsByChecklistId) {
+    var nowMillis by remember(activeSessions) {
         mutableLongStateOf(System.currentTimeMillis())
     }
-    LaunchedEffect(activeSessionsByChecklistId) {
-        if (activeSessionsByChecklistId.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(activeSessions) {
+        if (activeSessions.isEmpty()) return@LaunchedEffect
         while (true) {
             val current = System.currentTimeMillis()
             nowMillis = current
-            val nextEnd = activeSessionsByChecklistId.values
+            val nextEnd = activeSessions
                 .asSequence()
                 .filter { !it.dismissed && it.endAtMillis > current }
                 .minOfOrNull { it.endAtMillis }
@@ -205,10 +240,11 @@ internal fun ActiveLiveSessionsSummaryCard(
         }
     }
 
-    val rows = remember(activeSessionsByChecklistId, checklists, nowMillis) {
+    val rows = remember(activeSessions, checklists, itemsByChecklist, nowMillis) {
         buildDiagnosticActiveSessionRows(
-            activeSessionsByChecklistId = activeSessionsByChecklistId,
+            activeSessions = activeSessions,
             checklists = checklists,
+            itemsByChecklist = itemsByChecklist,
             nowMillis = nowMillis,
         )
     }
@@ -295,10 +331,23 @@ internal fun ActiveLiveSessionsSummaryCard(
                         if (index > 0) {
                             HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.35f))
                         }
-                        val title = row.checklistName ?: stringResource(
-                            R.string.live_diag_active_session_fallback_title,
-                            row.checklistId
-                        )
+                        val baseTitle = if (row.itemId != null) {
+                            row.itemLabel ?: stringResource(
+                                R.string.live_diag_active_session_item_fallback_title,
+                                row.itemId
+                            )
+                        } else {
+                            row.checklistName ?: stringResource(
+                                R.string.live_diag_active_session_fallback_title,
+                                row.checklistId
+                            )
+                        }
+                        val title = row.iconEmoji?.let { "$it $baseTitle" } ?: baseTitle
+                        val rowTestTag = if (row.itemId != null) {
+                            "live_diag_active_session_item_row_${row.itemId}"
+                        } else {
+                            "live_diag_active_session_row_${row.checklistId}"
+                        }
                         val sourceLabel = stringResource(
                             when (row.source) {
                                 LiveSessionSource.SCHEDULED -> R.string.live_diag_active_session_source_scheduled
@@ -308,7 +357,7 @@ internal fun ActiveLiveSessionsSummaryCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("live_diag_active_session_row_${row.checklistId}"),
+                                .testTag(rowTestTag),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -359,6 +408,67 @@ internal fun ActiveLiveSessionsSummaryCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun HyperIslandAdvancedExperimentsButtons(
+    onRunProgressThreeButtons: () -> Unit,
+    onRunStepProgressTimer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TactileButton(
+            onClick = onRunProgressThreeButtons,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_progress_3btn_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_progress_3btn),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        TactileButton(
+            onClick = onRunStepProgressTimer,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_step_timer_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_step_timer),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -18,9 +18,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Real SQLite migration tests covering [AppDatabase.MIGRATION_1_2] through [AppDatabase.MIGRATION_5_6].
- * Builds authentic legacy SQLite tables at historical versions (v1..v5) and lets Room execute the full
- * migration chain + compiled v6 schema validation.
+ * Real SQLite migration tests covering [AppDatabase.MIGRATION_1_2] through [AppDatabase.MIGRATION_6_7].
+ * Builds authentic legacy SQLite tables at historical versions (v1..v6) and lets Room execute the full
+ * migration chain + compiled v7 schema validation.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -72,6 +72,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()
@@ -134,7 +135,7 @@ class AppDatabaseMigrationTest {
             assertEquals(0, items[0].priority)
             assertTrue(items[0].createdAt > 0L)
 
-            // Verify newly migrated v6 reminders and item_status_logs tables work end-to-end
+            // Verify newly migrated v7 reminders and item_status_logs tables work end-to-end
             val reminderId = roomDb.reminderDao().insertReminder(
                 ReminderEntity(
                     checklistId = 1L,
@@ -142,11 +143,13 @@ class AppDatabaseMigrationTest {
                     minute = 30,
                     liveUpdateEnabled = true,
                     windowEndMinuteOfDay = 600,
+                    liveIconEmoji = "🔑",
                 )
             )
             val savedReminder = roomDb.reminderDao().getReminderById(reminderId)
             assertEquals(true, savedReminder?.liveUpdateEnabled)
             assertEquals(600, savedReminder?.windowEndMinuteOfDay)
+            assertEquals("🔑", savedReminder?.liveIconEmoji)
 
             roomDb.itemStatusLogDao().insertLog(
                 ItemStatusLogEntity(
@@ -233,6 +236,7 @@ class AppDatabaseMigrationTest {
             assertNull(reminder?.targetDateEpochDay)
             assertEquals(false, reminder?.liveUpdateEnabled)
             assertNull(reminder?.windowEndMinuteOfDay)
+            assertNull(reminder?.liveIconEmoji)
         } finally {
             roomDb.close()
         }
@@ -330,6 +334,130 @@ class AppDatabaseMigrationTest {
             assertEquals(20150L, reminder?.targetDateEpochDay)
             assertEquals(false, reminder?.liveUpdateEnabled)
             assertNull(reminder?.windowEndMinuteOfDay)
+            assertNull(reminder?.liveIconEmoji)
+        } finally {
+            roomDb.close()
+        }
+    }
+
+    @Test
+    fun migrate_v6ToV7_preservesExistingRemindersAndSupportsLiveIconEmoji() = runBlocking {
+        val dbName = newDbName("v6_to_v7")
+        createLegacyDatabase(dbName, version = 6) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `checklists` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `check_items` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `checklistId` INTEGER NOT NULL,
+                    `label` TEXT NOT NULL,
+                    `isChecked` INTEGER NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `category` TEXT NOT NULL,
+                    `iconKey` TEXT NOT NULL,
+                    `isArchived` INTEGER NOT NULL DEFAULT 0,
+                    `createdAt` INTEGER NOT NULL DEFAULT 0,
+                    `updatedAt` INTEGER NOT NULL DEFAULT 0,
+                    `lastCheckedAt` INTEGER,
+                    `archivedAt` INTEGER,
+                    `tags` TEXT NOT NULL DEFAULT '',
+                    `note` TEXT NOT NULL DEFAULT '',
+                    `quantity` INTEGER NOT NULL DEFAULT 1,
+                    `priority` INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY(`checklistId`) REFERENCES `checklists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_check_items_checklistId` ON `check_items` (`checklistId`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `reminders` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `checklistId` INTEGER NOT NULL,
+                    `itemId` INTEGER,
+                    `hour` INTEGER NOT NULL,
+                    `minute` INTEGER NOT NULL,
+                    `repeatDaysBitmask` INTEGER NOT NULL,
+                    `triggerEpochMillis` INTEGER NOT NULL,
+                    `onlyIfUnchecked` INTEGER NOT NULL,
+                    `isEnabled` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `scheduleKind` TEXT NOT NULL DEFAULT 'REMINDER',
+                    `targetDateEpochDay` INTEGER DEFAULT NULL,
+                    `liveUpdateEnabled` INTEGER NOT NULL DEFAULT 0,
+                    `windowEndMinuteOfDay` INTEGER DEFAULT NULL,
+                    FOREIGN KEY(`checklistId`) REFERENCES `checklists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`itemId`) REFERENCES `check_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_reminders_checklistId` ON `reminders` (`checklistId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_reminders_itemId` ON `reminders` (`itemId`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `item_status_logs` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `itemId` INTEGER NOT NULL,
+                    `checklistId` INTEGER NOT NULL,
+                    `actionType` TEXT NOT NULL,
+                    `previousValue` TEXT NOT NULL,
+                    `newValue` TEXT NOT NULL,
+                    `occurredAt` INTEGER NOT NULL,
+                    FOREIGN KEY(`itemId`) REFERENCES `check_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`checklistId`) REFERENCES `checklists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_item_status_logs_itemId` ON `item_status_logs` (`itemId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_item_status_logs_checklistId` ON `item_status_logs` (`checklistId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_item_status_logs_occurredAt` ON `item_status_logs` (`occurredAt`)")
+
+            db.execSQL("INSERT INTO `checklists` (`id`, `name`, `sortOrder`, `createdAt`) VALUES (4, 'Daily', 0, 1700000000000)")
+            db.execSQL(
+                "INSERT INTO `check_items` (`id`, `checklistId`, `label`, `isChecked`, `sortOrder`, `category`, `iconKey`) " +
+                    "VALUES (40, 4, 'Meds', 0, 0, '', 'default')"
+            )
+            db.execSQL(
+                "INSERT INTO `reminders` (`id`, `checklistId`, `itemId`, `hour`, `minute`, `repeatDaysBitmask`, `triggerEpochMillis`, `onlyIfUnchecked`, `isEnabled`, `createdAt`, `scheduleKind`, `targetDateEpochDay`, `liveUpdateEnabled`, `windowEndMinuteOfDay`) " +
+                    "VALUES (9, 4, NULL, 8, 0, 31, 1740000000000, 1, 1, 1700000000000, 'REMINDER', NULL, 1, 570)"
+            )
+        }
+
+        val roomDb = openMigratedRoomDb(dbName)
+        try {
+            val migrated = roomDb.reminderDao().getReminderById(9L)
+            assertEquals(4L, migrated?.checklistId)
+            assertEquals(true, migrated?.liveUpdateEnabled)
+            assertEquals(570, migrated?.windowEndMinuteOfDay)
+            assertNull(migrated?.liveIconEmoji)
+
+            val insertedItemReminderId = roomDb.reminderDao().insertReminder(
+                ReminderEntity(
+                    checklistId = 4L,
+                    itemId = 40L,
+                    hour = 20,
+                    minute = 0,
+                    repeatDaysBitmask = 127,
+                    scheduleKind = "REMINDER",
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 1320,
+                    liveIconEmoji = "💊",
+                )
+            )
+            val savedItemReminder = roomDb.reminderDao().getReminderById(insertedItemReminderId)
+            assertEquals(40L, savedItemReminder?.itemId)
+            assertEquals(true, savedItemReminder?.liveUpdateEnabled)
+            assertEquals(1320, savedItemReminder?.windowEndMinuteOfDay)
+            assertEquals("💊", savedItemReminder?.liveIconEmoji)
         } finally {
             roomDb.close()
         }

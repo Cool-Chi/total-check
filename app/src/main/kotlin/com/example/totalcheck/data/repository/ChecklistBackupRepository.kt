@@ -11,6 +11,7 @@ import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.parser.AppBackupChecklistEntry
 import com.example.totalcheck.data.parser.AppBackupPayload
+import com.example.totalcheck.data.parser.ChecklistTransferCodec
 import com.example.totalcheck.data.parser.FullChecklistTransferPayload
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
@@ -150,13 +151,18 @@ class ChecklistBackupRepository(
             } else {
                 0L
             }
-            val isChecklistReminder = mappedItemId == null && remSpec.scheduleKind == ReminderEntity.KIND_REMINDER
-            val safeWindowEnd = if (isChecklistReminder) {
+            val isLiveEligibleKind = remSpec.scheduleKind == ReminderEntity.KIND_REMINDER
+            val safeWindowEnd = if (isLiveEligibleKind) {
                 remSpec.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
             } else {
                 null
             }
-            val safeLiveUpdateEnabled = isChecklistReminder && remSpec.liveUpdateEnabled
+            val safeLiveUpdateEnabled = isLiveEligibleKind && remSpec.liveUpdateEnabled
+            val safeLiveIconEmoji = if (isLiveEligibleKind) {
+                ChecklistTransferCodec.sanitizeLiveIconEmoji(remSpec.liveIconEmoji)
+            } else {
+                null
+            }
             val entity = ReminderEntity(
                 checklistId = newChecklistId,
                 itemId = mappedItemId,
@@ -171,6 +177,7 @@ class ChecklistBackupRepository(
                 targetDateEpochDay = effectiveTargetDate,
                 liveUpdateEnabled = safeLiveUpdateEnabled,
                 windowEndMinuteOfDay = safeWindowEnd,
+                liveIconEmoji = safeLiveIconEmoji,
             )
             val savedId = reminderDao.insertReminder(entity)
             val saved = entity.copy(id = savedId)

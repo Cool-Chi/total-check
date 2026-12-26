@@ -63,8 +63,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 清單層級提醒專屬之即時動態（Live Update）時段視窗設定區：
- * 提供開關、結束時間摘要列（含跨日隔日標示與相等阻止提示）以及可展開複用之 UI-43 滾輪／四格直輸。
+ * 提醒排程之即時動態（Live Update）時段視窗設定區（清單級與單項目提醒皆適用）：
+ * 提供開關、結束時間摘要列（含跨日隔日標示與相等阻止提示）、可展開複用之 UI-43 滾輪／四格直輸，
+ * 以及單項目提醒專屬之自訂 Emoji 圖示選擇器。
  */
 @Composable
 internal fun ReminderLiveWindowSection(
@@ -90,6 +91,10 @@ internal fun ReminderLiveWindowSection(
     onExitEndDirectInput: (imeWasFocusLost: Boolean) -> Unit,
     onEndDirectInputFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    showLiveEmojiPicker: Boolean = false,
+    liveIconEmoji: String? = null,
+    onLiveIconEmojiChange: (String?) -> Unit = {},
+    onEmojiInputFocusChanged: (Boolean) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -453,6 +458,15 @@ internal fun ReminderLiveWindowSection(
                             )
                         }
                     }
+                }
+
+                if (showLiveEmojiPicker) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    ReminderLiveEmojiPickerSection(
+                        selectedEmoji = liveIconEmoji,
+                        onSelectEmoji = onLiveIconEmojiChange,
+                        onInputFocusChanged = onEmojiInputFocusChanged,
+                    )
                 }
             }
         }

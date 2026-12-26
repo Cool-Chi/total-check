@@ -90,6 +90,60 @@ enum class LiveSessionSource(val storageCode: String) {
     }
 }
 
+enum class LiveProgressBarStyle(val storageCode: String) {
+    CONTINUOUS("CONTINUOUS"),
+    STEP_LOCATOR("STEP_LOCATOR");
+
+    companion object {
+        const val EMPTY_MAP_JSON = "{}"
+
+        fun fromStorageCode(raw: String?): LiveProgressBarStyle {
+            val normalized = raw?.trim()?.uppercase()
+            return entries.firstOrNull { it.storageCode == normalized } ?: CONTINUOUS
+        }
+
+        fun serializeMap(styles: Map<Long, LiveProgressBarStyle>): String {
+            val cleanEntries = styles.entries
+                .asSequence()
+                .filter { (checklistId, _) -> checklistId > 0L }
+                .sortedBy { it.key }
+                .toList()
+            if (cleanEntries.isEmpty()) return EMPTY_MAP_JSON
+            val sb = StringBuilder(cleanEntries.size * 28)
+            sb.append('{')
+            cleanEntries.forEachIndexed { index, (checklistId, style) ->
+                if (index > 0) sb.append(',')
+                sb.append('"')
+                sb.append(checklistId)
+                sb.append("\":\"")
+                sb.append(style.storageCode)
+                sb.append('"')
+            }
+            sb.append('}')
+            return sb.toString()
+        }
+
+        fun deserializeMap(rawJson: String?): Map<Long, LiveProgressBarStyle> {
+            val trimmed = rawJson?.trim().orEmpty()
+            if (trimmed.isEmpty() || trimmed == EMPTY_MAP_JSON) return emptyMap()
+            val parsedObject = runCatching {
+                ActiveLiveSessionRecord.parseRootObject(trimmed)
+            }.getOrNull() ?: return emptyMap()
+
+            val result = LinkedHashMap<Long, LiveProgressBarStyle>(parsedObject.size)
+            for ((rawKey, rawValue) in parsedObject) {
+                val checklistId = rawKey.trim().toLongOrNull()?.takeIf { it > 0L } ?: continue
+                val code = (rawValue as? String)?.trim()?.uppercase() ?: continue
+                val style = entries.firstOrNull { it.storageCode == code } ?: continue
+                if (style != CONTINUOUS) {
+                    result[checklistId] = style
+                }
+            }
+            return result
+        }
+    }
+}
+
 /**
  * 本機活躍 Live Session 狀態紀錄（純 Kotlin 編解碼，0 org.json、0 android.* 依賴）。
  */
@@ -99,22 +153,56 @@ data class ActiveLiveSessionRecord(
     val endAtMillis: Long,
     val source: LiveSessionSource = LiveSessionSource.SCHEDULED,
     val dismissed: Boolean = false,
+    val itemId: Long? = null,
+    val iconEmoji: String? = null,
+    val pendingCloseAtMillis: Long? = null,
+    val previewItemId: Long? = null,
 ) {
+    val isItemSession: Boolean
+        get() = itemId != null && itemId > 0L
+
+    val sessionKey: String
+        get() = sessionKeyFor(checklistId = checklistId, itemId = itemId)
+
     companion object {
         const val EMPTY_JSON = "[]"
         private const val MAX_PARSE_DEPTH = 16
 
+        fun sessionKeyFor(checklistId: Long, itemId: Long? = null): String =
+            if (itemId != null && itemId > 0L) "item:$itemId" else "checklist:$checklistId"
+
+        internal fun parseRootObject(rawJson: String): Map<String, Any?>? {
+            return PureJsonReader(rawJson).parseRootObject()
+        }
+
         fun serializeList(records: List<ActiveLiveSessionRecord>): String {
             if (records.isEmpty()) return EMPTY_JSON
-            val deduped = LinkedHashMap<Long, ActiveLiveSessionRecord>(records.size)
+            val deduped = LinkedHashMap<String, ActiveLiveSessionRecord>(records.size)
             for (record in records) {
                 if (record.checklistId <= 0L || record.startAtMillis < 0L || record.endAtMillis <= record.startAtMillis) {
                     continue
                 }
-                deduped[record.checklistId] = record
+                val validItemId = record.itemId
+                if (validItemId != null && validItemId <= 0L) {
+                    continue
+                }
+                val normalized = record.copy(
+                    iconEmoji = record.iconEmoji?.trim()?.takeIf { it.isNotEmpty() },
+                    pendingCloseAtMillis = if (validItemId != null) {
+                        record.pendingCloseAtMillis?.takeIf { it > 0L }
+                    } else {
+                        null
+                    },
+                    previewItemId = if (validItemId == null) {
+                        record.previewItemId?.takeIf { it > 0L }
+                    } else {
+                        null
+                    },
+                )
+                deduped[normalized.sessionKey] = normalized
             }
             if (deduped.isEmpty()) return EMPTY_JSON
-            val sb = StringBuilder(deduped.size * 96)
+            val sb = StringBuilder(deduped.size * 128)
             sb.append('[')
             var first = true
             for (record in deduped.values) {
@@ -130,6 +218,22 @@ data class ActiveLiveSessionRecord(
                 sb.append(record.source.storageCode)
                 sb.append("\",\"dismissed\":")
                 sb.append(record.dismissed)
+                if (record.itemId != null) {
+                    sb.append(",\"itemId\":")
+                    sb.append(record.itemId)
+                }
+                if (record.iconEmoji != null) {
+                    sb.append(",\"iconEmoji\":")
+                    appendJsonString(sb, record.iconEmoji)
+                }
+                if (record.pendingCloseAtMillis != null) {
+                    sb.append(",\"pendingCloseAtMillis\":")
+                    sb.append(record.pendingCloseAtMillis)
+                }
+                if (record.previewItemId != null) {
+                    sb.append(",\"previewItemId\":")
+                    sb.append(record.previewItemId)
+                }
                 sb.append('}')
             }
             sb.append(']')
@@ -143,7 +247,7 @@ data class ActiveLiveSessionRecord(
                 PureJsonReader(trimmed).parseRootArray()
             }.getOrNull() ?: return emptyList()
 
-            val deduped = LinkedHashMap<Long, ActiveLiveSessionRecord>(parsedArray.size)
+            val deduped = LinkedHashMap<String, ActiveLiveSessionRecord>(parsedArray.size)
             for (entry in parsedArray) {
                 val map = entry as? Map<*, *> ?: continue
                 val checklistId = (map["checklistId"] as? Long)?.takeIf { it > 0L } ?: continue
@@ -155,15 +259,65 @@ data class ActiveLiveSessionRecord(
                     null -> false
                     else -> continue
                 }
-                deduped[checklistId] = ActiveLiveSessionRecord(
+                val itemId = when (val rawItemId = map["itemId"]) {
+                    null -> null
+                    is Long -> rawItemId.takeIf { it > 0L } ?: continue
+                    else -> continue
+                }
+                val iconEmoji = when (val rawEmoji = map["iconEmoji"]) {
+                    null -> null
+                    is String -> rawEmoji.trim().takeIf { it.isNotEmpty() }
+                    else -> continue
+                }
+                val pendingCloseAtMillis = when (val rawPendingClose = map["pendingCloseAtMillis"]) {
+                    null -> null
+                    is Long -> if (itemId != null) rawPendingClose.takeIf { it > 0L } else null
+                    else -> continue
+                }
+                val previewItemId = when (val rawPreviewItemId = map["previewItemId"]) {
+                    null -> null
+                    is Long -> if (itemId == null) rawPreviewItemId.takeIf { it > 0L } else null
+                    else -> continue
+                }
+                val record = ActiveLiveSessionRecord(
                     checklistId = checklistId,
                     startAtMillis = startAtMillis,
                     endAtMillis = endAtMillis,
                     source = source,
                     dismissed = dismissed,
+                    itemId = itemId,
+                    iconEmoji = iconEmoji,
+                    pendingCloseAtMillis = pendingCloseAtMillis,
+                    previewItemId = previewItemId,
                 )
+                deduped[record.sessionKey] = record
             }
             return deduped.values.toList()
+        }
+
+        private fun appendJsonString(sb: StringBuilder, value: String) {
+            sb.append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\b' -> sb.append("\\b")
+                    '\u000C' -> sb.append("\\f")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> {
+                        if (ch.code < 0x20) {
+                            sb.append("\\u")
+                            val hex = ch.code.toString(16).padStart(4, '0')
+                            sb.append(hex)
+                        } else {
+                            sb.append(ch)
+                        }
+                    }
+                }
+            }
+            sb.append('"')
         }
 
         private class PureJsonReader(private val input: String) {
@@ -175,6 +329,14 @@ data class ActiveLiveSessionRecord(
                 val array = parseArray(depth = 0) ?: return null
                 skipWhitespace()
                 return if (pos == input.length) array else null
+            }
+
+            fun parseRootObject(): Map<String, Any?>? {
+                skipWhitespace()
+                if (pos >= input.length || input[pos] != '{') return null
+                val obj = parseObject(depth = 0)
+                skipWhitespace()
+                return if (pos == input.length) obj else null
             }
 
             private fun parseValue(depth: Int): Any? {

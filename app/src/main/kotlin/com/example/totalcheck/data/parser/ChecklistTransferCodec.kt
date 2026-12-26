@@ -40,7 +40,8 @@ data class TransferReminderSpec(
     val isEnabled: Boolean = true,
     val targetDateEpochDay: Long? = null,
     val liveUpdateEnabled: Boolean = false,
-    val windowEndMinuteOfDay: Int? = null
+    val windowEndMinuteOfDay: Int? = null,
+    val liveIconEmoji: String? = null
 )
 
 data class FullChecklistTransferPayload(
@@ -203,13 +204,18 @@ object ChecklistTransferCodec {
                 itemIdToLocalId[rem.itemId] ?: continue
             }
             val normalizedKind = normalizeScheduleKind(rem.scheduleKind)
-            val isChecklistReminder = mappedLocalId == null && normalizedKind == ReminderEntity.KIND_REMINDER
-            val sanitizedWindowEnd = if (isChecklistReminder) {
+            val isLiveEligibleKind = normalizedKind == ReminderEntity.KIND_REMINDER
+            val sanitizedWindowEnd = if (isLiveEligibleKind) {
                 rem.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
             } else {
                 null
             }
-            val sanitizedLiveEnabled = isChecklistReminder && rem.liveUpdateEnabled
+            val sanitizedLiveEnabled = isLiveEligibleKind && rem.liveUpdateEnabled
+            val sanitizedLiveEmoji = if (isLiveEligibleKind) {
+                sanitizeLiveIconEmoji(rem.liveIconEmoji)
+            } else {
+                null
+            }
             val remObj = JSONObject().apply {
                 put("scope", if (mappedLocalId == null) SCOPE_CHECKLIST else SCOPE_ITEM)
                 if (mappedLocalId != null) {
@@ -227,6 +233,7 @@ object ChecklistTransferCodec {
                 put("isEnabled", rem.isEnabled)
                 put("liveUpdateEnabled", sanitizedLiveEnabled)
                 put("windowEndMinuteOfDay", sanitizedWindowEnd ?: JSONObject.NULL)
+                put("liveIconEmoji", sanitizedLiveEmoji ?: JSONObject.NULL)
             }
             remindersArray.put(remObj)
         }
@@ -409,14 +416,19 @@ object ChecklistTransferCodec {
             }
             val onlyIfUnchecked = obj.optBoolean("onlyIfUnchecked", true)
             val isEnabled = obj.optBoolean("isEnabled", true)
-            val isChecklistReminder = itemLocalId == null && scheduleKind == ReminderEntity.KIND_REMINDER
-            val liveUpdateEnabled = if (isChecklistReminder) {
+            val isLiveEligibleKind = scheduleKind == ReminderEntity.KIND_REMINDER
+            val liveUpdateEnabled = if (isLiveEligibleKind) {
                 obj.optBoolean("liveUpdateEnabled", false)
             } else {
                 false
             }
-            val windowEndMinuteOfDay = if (isChecklistReminder) {
+            val windowEndMinuteOfDay = if (isLiveEligibleKind) {
                 parseWindowEndMinuteOfDay(obj)
+            } else {
+                null
+            }
+            val liveIconEmoji = if (isLiveEligibleKind) {
+                parseLiveIconEmoji(obj)
             } else {
                 null
             }
@@ -432,7 +444,8 @@ object ChecklistTransferCodec {
                     isEnabled = isEnabled,
                     targetDateEpochDay = targetDateEpochDay,
                     liveUpdateEnabled = liveUpdateEnabled,
-                    windowEndMinuteOfDay = windowEndMinuteOfDay
+                    windowEndMinuteOfDay = windowEndMinuteOfDay,
+                    liveIconEmoji = liveIconEmoji
                 )
             )
         }
@@ -489,4 +502,77 @@ object ChecklistTransferCodec {
         }
         return value.takeIf { it in 0..1439 }
     }
+
+    internal fun parseLiveIconEmoji(obj: JSONObject): String? {
+        if (!obj.has("liveIconEmoji") || obj.isNull("liveIconEmoji")) return null
+        val raw = obj.opt("liveIconEmoji") as? String ?: return null
+        return sanitizeLiveIconEmoji(raw)
+    }
+
+    /**
+     * 純 Kotlin 單一字素簇清洗工具 (0 android.* 依賴):
+     * 去除前後空白與控制字元, 保留單一 Emoji 字素簇 (含 ZWJ 連字, 膚色修飾符, 區域旗幟, 鍵帽與變體選擇器).
+     * 若輸入為空或不含有效字元則回傳 null.
+     */
+    fun sanitizeLiveIconEmoji(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.any { it.code < 0x20 || it.code == 0x7F }) return null
+
+        var start = 0
+        while (start < trimmed.length) {
+            val cp = trimmed.codePointAt(start)
+            if (cp >= 0x20 && cp != 0x7F && !Character.isWhitespace(cp)) break
+            start += Character.charCount(cp)
+        }
+        if (start >= trimmed.length) return null
+
+        val firstCp = trimmed.codePointAt(start)
+        var end = start + Character.charCount(firstCp)
+
+        // Regional indicator flag pair (e.g. two U+1F1E6..U+1F1FF code points)
+        if (isRegionalIndicator(firstCp) && end < trimmed.length) {
+            val nextCp = trimmed.codePointAt(end)
+            if (isRegionalIndicator(nextCp)) {
+                end += Character.charCount(nextCp)
+            }
+        }
+
+        while (end < trimmed.length) {
+            val cp = trimmed.codePointAt(end)
+            when {
+                isEmojiExtensionCodePoint(cp) -> {
+                    end += Character.charCount(cp)
+                }
+                cp == CODEPOINT_ZWJ -> {
+                    val afterZwj = end + Character.charCount(cp)
+                    if (afterZwj >= trimmed.length) break
+                    val joinedCp = trimmed.codePointAt(afterZwj)
+                    if (joinedCp < 0x20 || joinedCp == 0x7F || Character.isWhitespace(joinedCp)) break
+                    end = afterZwj + Character.charCount(joinedCp)
+                }
+                else -> break
+            }
+            if (end - start >= MAX_LIVE_ICON_EMOJI_UTF16_LEN) break
+        }
+
+        val cluster = trimmed.substring(start, end)
+            .take(MAX_LIVE_ICON_EMOJI_UTF16_LEN)
+            .trim()
+        return cluster.takeIf { it.isNotEmpty() }
+    }
+
+    private fun isRegionalIndicator(cp: Int): Boolean = cp in 0x1F1E6..0x1F1FF
+
+    private fun isEmojiExtensionCodePoint(cp: Int): Boolean {
+        return cp == 0xFE0F ||
+            cp == 0xFE0E ||
+            cp == 0x20E3 ||
+            cp in 0x1F3FB..0x1F3FF ||
+            cp in 0xE0020..0xE007F
+    }
+
+    private const val CODEPOINT_ZWJ = 0x200D
+    private const val MAX_LIVE_ICON_EMOJI_UTF16_LEN = 24
 }

@@ -2,6 +2,7 @@ package com.example.totalcheck.ui.main.modal
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +59,7 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.liveupdate.LiveUpdatePocOutcome
 import com.example.totalcheck.data.liveupdate.LiveUpdatePocTester
 import com.example.totalcheck.data.liveupdate.LiveUpdateSettingsTarget
+import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.ui.main.MainLiveUpdateState
@@ -67,11 +70,16 @@ import com.example.totalcheck.ui.main.tactile.TactileTextButton
 private enum class LiveUpdateTestChannel {
     ANDROID_16_NATIVE,
     HYPER_ISLAND_KIT,
+    HYPER_ISLAND_HINT_INFO,
+    HYPER_ISLAND_CUSTOM_EXPAND,
+    HYPER_ISLAND_TOP_ACTION,
+    HYPER_ISLAND_PROGRESS_3BTN,
+    HYPER_ISLAND_STEP_TIMER,
 }
 
 /**
  * 隱藏工程診斷彈窗（UI-52）：長按 UI-05 頂欄設定鈕（500ms）觸發，
- * 保留 Phase 0 雙通道 PoC 測試，並提供渲染通道覆寫切換與目前活躍即時動態摘要。
+ * 保留 Phase 0 雙通道 PoC 測試，並提供超級島進階實驗通道、渲染通道覆寫切換與目前活躍即時動態摘要。
  */
 @Composable
 internal fun LiveUpdateDiagnosticsModalBody(
@@ -88,6 +96,7 @@ internal fun LiveUpdateDiagnosticsModalBody(
     confirmFocus: FocusRequester,
     onDismissRequest: () -> Unit,
     onRequestClose: (restoreFocus: Boolean) -> Unit,
+    itemsByChecklist: Map<Long, List<CheckItemEntity>> = emptyMap(),
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -125,14 +134,59 @@ internal fun LiveUpdateDiagnosticsModalBody(
                 val nextStep = LiveUpdatePocTester.nextStep(android16Step)
                 android16Step = nextStep
                 val outcome = LiveUpdatePocTester.postAndroid16NativeTest(context, nextStep)
-                statusSummary = formatNativeOutcome(context, outcome)
+                statusSummary = formatNativeOutcome(resources, outcome)
                 statusIsError = !outcome.isSuccess
             }
             LiveUpdateTestChannel.HYPER_ISLAND_KIT -> {
                 val nextStep = LiveUpdatePocTester.nextStep(hyperIslandStep)
                 hyperIslandStep = nextStep
                 val outcome = LiveUpdatePocTester.postHyperIslandKitTest(context, nextStep)
-                statusSummary = formatHyperIslandOutcome(context, outcome)
+                statusSummary = formatHyperIslandOutcome(resources, outcome)
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_HINT_INFO -> {
+                val outcome = LiveUpdatePocTester.postHintInfoExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "HintInfo",
+                    outcome = outcome,
+                )
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_CUSTOM_EXPAND -> {
+                val outcome = LiveUpdatePocTester.postCustomExpandRemoteViewExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "CustomExpand",
+                    outcome = outcome,
+                )
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_TOP_ACTION -> {
+                val outcome = LiveUpdatePocTester.postTopLevelActionExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "TopAction",
+                    outcome = outcome,
+                )
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_PROGRESS_3BTN -> {
+                val outcome = LiveUpdatePocTester.postProgressBarThreeButtonsExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "Exp F",
+                    outcome = outcome,
+                )
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_STEP_TIMER -> {
+                val outcome = LiveUpdatePocTester.postStepProgressTimerExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "Exp G",
+                    outcome = outcome,
+                )
                 statusIsError = !outcome.isSuccess
             }
         }
@@ -337,8 +391,9 @@ internal fun LiveUpdateDiagnosticsModalBody(
         Spacer(modifier = Modifier.height(10.dp))
 
         ActiveLiveSessionsSummaryCard(
-            activeSessionsByChecklistId = liveUpdateState.activeSessionsByChecklistId,
-            checklists = allChecklists
+            activeSessions = liveUpdateState.activeSessions,
+            checklists = allChecklists,
+            itemsByChecklist = itemsByChecklist,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -453,6 +508,101 @@ internal fun LiveUpdateDiagnosticsModalBody(
             )
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+
+        TactileButton(
+            onClick = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_HINT_INFO)
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_hint_info_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_hint_info),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        TactileButton(
+            onClick = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_CUSTOM_EXPAND)
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_custom_expand_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_custom_expand),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        TactileButton(
+            onClick = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_TOP_ACTION)
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_top_action_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsActive,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_top_action),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        HyperIslandAdvancedExperimentsButtons(
+            onRunProgressThreeButtons = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_PROGRESS_3BTN)
+            },
+            onRunStepProgressTimer = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_STEP_TIMER)
+            },
+        )
+
         Spacer(modifier = Modifier.height(10.dp))
 
         // 底部單行執行結果回顯文字（可水平滑動檢視完整例外訊息）
@@ -549,21 +699,21 @@ private fun DiagnosticStatusRow(
 }
 
 private fun formatNativeOutcome(
-    context: android.content.Context,
+    resources: Resources,
     outcome: LiveUpdatePocOutcome,
 ): String {
     val stepLabel = "${outcome.step}/${outcome.totalSteps}"
     return if (outcome.isSuccess) {
-        val mode = context.getString(
+        val mode = resources.getString(
             if (outcome.usedNativeApi36Path) {
                 R.string.live_diag_mode_api36
             } else {
                 R.string.live_diag_mode_legacy
             }
         )
-        context.getString(R.string.live_diag_result_test_a_ok, stepLabel, mode)
+        resources.getString(R.string.live_diag_result_test_a_ok, stepLabel, mode)
     } else {
-        context.getString(
+        resources.getString(
             R.string.live_diag_result_test_a_err,
             stepLabel,
             outcome.errorDetail.orEmpty()
@@ -572,17 +722,35 @@ private fun formatNativeOutcome(
 }
 
 private fun formatHyperIslandOutcome(
-    context: android.content.Context,
+    resources: Resources,
     outcome: LiveUpdatePocOutcome,
 ): String {
     val stepLabel = "${outcome.step}/${outcome.totalSteps}"
     val supportedStr = (outcome.hyperIslandSupported == true).toString()
     return if (outcome.isSuccess) {
-        context.getString(R.string.live_diag_result_test_b_ok, stepLabel, supportedStr)
+        resources.getString(R.string.live_diag_result_test_b_ok, stepLabel, supportedStr)
     } else {
-        context.getString(
+        resources.getString(
             R.string.live_diag_result_test_b_err,
             stepLabel,
+            supportedStr,
+            outcome.errorDetail.orEmpty()
+        )
+    }
+}
+
+private fun formatHyperIslandExperimentOutcome(
+    resources: Resources,
+    label: String,
+    outcome: LiveUpdatePocOutcome,
+): String {
+    val supportedStr = (outcome.hyperIslandSupported == true).toString()
+    return if (outcome.isSuccess) {
+        resources.getString(R.string.live_diag_result_exp_ok, label, supportedStr)
+    } else {
+        resources.getString(
+            R.string.live_diag_result_exp_err,
+            label,
             supportedStr,
             outcome.errorDetail.orEmpty()
         )

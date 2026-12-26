@@ -19,6 +19,7 @@ import com.example.totalcheck.data.parser.ParsedItemDraft
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
@@ -26,6 +27,7 @@ import com.example.totalcheck.data.preferences.VoiceInputMode
 import com.example.totalcheck.data.preferences.VoiceInputSettings
 import com.example.totalcheck.data.repository.LiveUpdateSyncPort
 import com.example.totalcheck.data.repository.MigratedItemUndoSnapshot
+import com.example.totalcheck.data.repository.ReminderLongPressOutcome
 import com.example.totalcheck.data.repository.ReminderLongPressResult
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
@@ -394,6 +396,12 @@ class MainViewModel(
         onUpdated: () -> Unit = {},
     ) = liveUpdateCoordinator.setLiveUpdateChannelMode(mode, onUpdated)
 
+    fun setChecklistLiveProgressStyle(
+        checklistId: Long,
+        style: LiveProgressBarStyle,
+        onUpdated: () -> Unit = {},
+    ) = liveUpdateCoordinator.setChecklistLiveProgressStyle(checklistId, style, onUpdated)
+
     // ---- Tag & filter delegation ----
 
     fun toggleFilterUncheckedOnly() = tagFilterCoordinator.toggleFilterUncheckedOnly()
@@ -521,6 +529,7 @@ class MainViewModel(
         targetDateEpochDay: Long? = null,
         liveUpdateEnabled: Boolean = false,
         windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
         onSaved: (ReminderEntity, Boolean) -> Unit = { _, _ -> },
     ) {
         viewModelScope.launch {
@@ -535,7 +544,9 @@ class MainViewModel(
                 targetDateEpochDay = targetDateEpochDay,
                 liveUpdateEnabled = liveUpdateEnabled,
                 windowEndMinuteOfDay = windowEndMinuteOfDay,
+                liveIconEmoji = liveIconEmoji,
             )
+            liveUpdateCoordinator.syncScheduledLiveSessionAfterSave(result.reminder)
             onSaved(result.reminder, result.wasRolledOverToTomorrow)
         }
     }
@@ -547,6 +558,9 @@ class MainViewModel(
     ) {
         viewModelScope.launch {
             val result = repository.handleReminderLongPress(checklistId = checklistId, itemId = itemId)
+            if (result.outcome == ReminderLongPressOutcome.CANCELLED) {
+                liveUpdateCoordinator.stopScheduledLiveSessionForReminder(result.previousReminder)
+            }
             onHandled(result)
         }
     }
@@ -558,7 +572,10 @@ class MainViewModel(
     fun deleteReminder(reminderId: Long, onDeleted: () -> Unit = {}) {
         if (reminderId <= 0L) return
         viewModelScope.launch {
+            val target = reminders.value.firstOrNull { it.id == reminderId }
+                ?: repository.getAllReminders().firstOrNull { it.id == reminderId }
             repository.deleteReminder(reminderId)
+            liveUpdateCoordinator.stopScheduledLiveSessionForReminder(target)
             onDeleted()
         }
     }

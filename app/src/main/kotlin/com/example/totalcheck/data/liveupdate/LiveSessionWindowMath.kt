@@ -7,15 +7,24 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
+ * 當前命中的即時動態有效時段邊界（毫秒時間戳）。
+ */
+data class ActiveWindowBounds(
+    val startAtMillis: Long,
+    val endAtMillis: Long,
+)
+
+/**
  * 純 Kotlin 時段視窗數學模型（0 android.*、0 Compose 依賴）。
  *
- * 負責判定清單層級提醒是否具備合法之 Live Session 時段視窗，以及計算當日或跨午夜結束時間戳。
+ * 負責判定清單或單項目提醒是否具備合法之 Live Session 時段視窗，以及計算當日或跨午夜結束時間戳。
  */
 object LiveSessionWindowMath {
 
     const val MIN_MINUTE_OF_DAY = 0
     const val MAX_MINUTE_OF_DAY = 1439
     const val MINUTES_PER_DAY = 1440
+    private const val DAILY_WEEKDAY_MASK = 0x7F
 
     fun minuteOfDay(hour: Int, minute: Int): Int {
         return hour.coerceIn(0, 23) * 60 + minute.coerceIn(0, 59)
@@ -48,17 +57,16 @@ object LiveSessionWindowMath {
     }
 
     /**
-     * 僅允許清單層級（itemId == null）、類型為 KIND_REMINDER、已開啟 liveUpdateEnabled
-     * 且起訖時段合法之排程觸發 Live Session；KIND_AUTO_RESTORE 與單品排程一律排除。
+     * 允許清單層級（itemId == null）與單項目層級（itemId != null）且類型為 KIND_REMINDER、
+     * 已開啟 liveUpdateEnabled 且起訖時段合法之排程觸發 Live Session；KIND_AUTO_RESTORE 一律排除。
      */
     fun isEligibleLiveSessionReminder(reminder: ReminderEntity): Boolean {
         if (!reminder.liveUpdateEnabled) return false
-        if (reminder.itemId != null) return false
         if (reminder.scheduleKind != ReminderEntity.KIND_REMINDER) return false
         return isValidWindow(
             startHour = reminder.hour,
             startMinute = reminder.minute,
-            windowEndMinuteOfDay = reminder.windowEndMinuteOfDay
+            windowEndMinuteOfDay = reminder.windowEndMinuteOfDay,
         )
     }
 
@@ -120,5 +128,61 @@ object LiveSessionWindowMath {
             windowEndMinuteOfDay = reminder.windowEndMinuteOfDay,
             zone = zone,
         )
+    }
+
+    /**
+     * 判斷目前時刻 [nowMillis] 是否正落於 [reminder] 的有效即時動態時段視窗 `[start, end)` 內。
+     * 支援當日、跨午夜（檢查昨日起算之跨夜視窗與今日視窗）、週期位元遮罩與單次指定日期。
+     */
+    fun resolveActiveWindowForNow(
+        reminder: ReminderEntity,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): ActiveWindowBounds? {
+        if (!reminder.isEnabled) return null
+        if (!isEligibleLiveSessionReminder(reminder)) return null
+
+        val startMinuteOfDay = reminder.hour * 60 + reminder.minute
+        val endMinuteOfDay = reminder.windowEndMinuteOfDay ?: return null
+        val crossMidnight = isCrossMidnight(startMinuteOfDay, endMinuteOfDay)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val candidateDates = if (crossMidnight) {
+            listOf(today.minusDays(1), today)
+        } else {
+            listOf(today)
+        }
+        val maskedDays = reminder.repeatDaysBitmask and DAILY_WEEKDAY_MASK
+        val startTime = LocalTime.of(reminder.hour, reminder.minute)
+
+        for (date in candidateDates) {
+            val matchesSchedule = when {
+                maskedDays != 0 -> {
+                    val dayBit = 1 shl (date.dayOfWeek.value - 1)
+                    (maskedDays and dayBit) != 0
+                }
+                reminder.targetDateEpochDay != null -> {
+                    date.toEpochDay() == reminder.targetDateEpochDay
+                }
+                else -> true
+            }
+            if (!matchesSchedule) continue
+
+            val startMillis = ZonedDateTime.of(date, startTime, zone).toInstant().toEpochMilli()
+            val endMillis = computeWindowEndEpochMillis(
+                startEpochMillis = startMillis,
+                startHour = reminder.hour,
+                startMinute = reminder.minute,
+                windowEndMinuteOfDay = endMinuteOfDay,
+                zone = zone,
+            ) ?: continue
+
+            if (nowMillis in startMillis until endMillis) {
+                return ActiveWindowBounds(
+                    startAtMillis = startMillis,
+                    endAtMillis = endMillis,
+                )
+            }
+        }
+        return null
     }
 }

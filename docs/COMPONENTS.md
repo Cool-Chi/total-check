@@ -40,7 +40,7 @@
 | UI-21 | 設定面板標籤管理區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/TagScopeSettingsCard.kt` | 清單空心標籤管理與原地再編輯, 儲存同步全清單項目與小工具 | ADR-010 |
 | UI-22 | 設定面板封存區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ArchivedItemsSettingsCard.kt` | 當前清單封存項目列表, 支援單項還原與永久刪除 | 無 |
 | UI-22b | 設定面板匯入匯出區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ImportExportSettingsCard.kt` | 單清單剪貼簿智慧匯入 (純文字/JSON) 與複製或儲存 JSON | 無 |
-| UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 手動啟動臨時即時動態, 語意文案範本與三區即時迷你示意表單 | ADR-016 |
+| UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 手動啟動臨時即時動態, 各清單即時動態進度樣式 (連續進度條/分段定位條), 語意文案範本與三區即時迷你示意表單 | ADR-016 |
 
 ## 4. 項目堆疊列表與項目卡片 (UI-23~UI-34)
 
@@ -75,7 +75,7 @@
 | UI-39 | 新增清單彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/CreateChecklistModalContent.kt` | 建立空白清單或經 SAF/剪貼簿解析匯入清單並即時預覽微調 | ADR-018 |
 | UI-40 | 清單改名彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/ChecklistActionModals.kt` | 短按資訊卡編輯鈕開啟之清單改名對話框 | 無 |
 | UI-41 | 清單刪除彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/ChecklistActionModals.kt` | 點擊資訊卡刪除鈕開啟並顯示項目數之刪除二次確認框 | 無 |
-| UI-42 | 提醒排程彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderModalContent.kt` | 清點提醒/自動復原雙分頁排程窗, 含可靠度警示與即時動態時段 | ADR-011, ADR-012, ADR-016 |
+| UI-42 | 提醒排程彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderModalContent.kt` | 清點提醒/自動復原雙分頁排程窗, 含可靠度警示, 清單與單項目即時動態時段及自訂 Emoji 圖示 | ADR-011, ADR-012, ADR-016 |
 | UI-43 | 3D 時間滾輪 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/TactileDrumWheel.kt` | 時/分 3D 圓柱滾輪, 支援點擊切四格直輸與快滑刻度觸覺音效 | ADR-014 |
 | UI-44 | 時間快捷與週期列 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderConfigContent.kt` | 相對/定點快捷時間晶片, 4 格分頁列 (含膠囊日曆) 與星期循環鈕 | 無 |
 | UI-45 | 項目標籤彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/TagModalsContent.kt` | 短按項目狀態窗標籤面開啟之合併標籤選取窗, 區分實心全域與空心清單 | ADR-010 |
@@ -93,7 +93,7 @@
 | UI-49 | 計數條桌面小工具 | `app/src/main/kotlin/com/example/totalcheck/data/widget/TotalCheckCounterWidgetReceiver.kt` | 單列計數與進度條小工具, 支援清單切換, 色盤同步與寬版重置 | ADR-002, Guard 4 |
 | UI-50 | 通知延後刻度浮層 | `app/src/main/kotlin/com/example/totalcheck/ui/main/SnoozeOverlayActivity.kt` | 獨立透明延後滑桿浮層, 排程成功才清原通知, 取消保留原通知 | ADR-013 |
 | UI-51 | 通知列常駐快速新增設定卡 | `app/src/main/kotlin/com/example/totalcheck/ui/main/settings/global/QuickAddNotificationSettingsCard.kt` | 軌道 B 常駐快速新增總開關與目標清單卡, 無副標 | ADR-008, ADR-017 |
-| UI-52 | 即時動態診斷面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/LiveUpdateDiagnosticsModal.kt` | 長按頂欄設定鈕開啟, 提供環境狀態, 通道切換與雙通道 PoC 測試 | ADR-016 |
+| UI-52 | 即時動態診斷面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/LiveUpdateDiagnosticsModal.kt` | 長按頂欄設定鈕開啟, 提供環境狀態, 通道切換, 雙通道/超級島實驗 PoC 與活躍清單/單項目工作階段摘要 | ADR-016 |
 
 ## 8. UI 原語
 

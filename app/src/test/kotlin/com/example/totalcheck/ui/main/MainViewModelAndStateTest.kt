@@ -1,5 +1,6 @@
 package com.example.totalcheck.ui.main
 
+import com.example.totalcheck.data.liveupdate.LiveSessionStartStatus
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
@@ -13,6 +14,8 @@ import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.QuickAddNotificationSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
+import com.example.totalcheck.data.repository.ReminderLongPressOutcome
+import com.example.totalcheck.data.repository.ReminderLongPressResult
 import com.example.totalcheck.testutil.FakeMainLiveUpdatePort
 import com.example.totalcheck.testutil.FakeMainNotificationPort
 import com.example.totalcheck.testutil.FakeMainPreferencesPort
@@ -638,6 +641,350 @@ class MainViewModelAndStateTest {
                 assertEquals(LiveUpdateChannelMode.ANDROID_NATIVE, vm.liveUpdateState.value.channelMode)
                 assertEquals(1, livePort.syncQuickAddCount)
                 assertEquals(1, livePort.syncActiveSessionsCount)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_saveSingleItemReminderWithLiveUpdateForwardsEmojiAndEvaluatesImmediately() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Carry-On", sortOrder = 0)),
+                    initialItems = listOf(CheckItemEntity(id = 10L, checklistId = 1L, label = "Medicine", sortOrder = 0)),
+                )
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = FakeMainPreferencesPort(),
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+
+                var callbackReminder: ReminderEntity? = null
+                vm.saveReminder(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 9,
+                    minute = 0,
+                    repeatDaysBitmask = 0,
+                    onlyIfUnchecked = true,
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 600,
+                    liveIconEmoji = "💊",
+                ) { saved, _ -> callbackReminder = saved }
+                runCurrent()
+
+                assertEquals("💊", repo.lastUpsertedReminder?.liveIconEmoji)
+                assertEquals(10L, repo.lastUpsertedReminder?.itemId)
+                assertEquals("💊", callbackReminder?.liveIconEmoji)
+                assertEquals(1, livePort.evaluatedReminders.size)
+                assertEquals(1L, livePort.evaluatedReminders[0].checklistId)
+                assertEquals(10L, livePort.evaluatedReminders[0].itemId)
+                assertEquals("💊", livePort.evaluatedReminders[0].liveIconEmoji)
+                assertTrue(livePort.stoppedTargets.isEmpty())
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_saveAutoRestoreReminderNeverEvaluatesOrStopsLiveSession() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val scheduledChecklistSession = ActiveLiveSessionRecord(
+                    checklistId = 1L,
+                    itemId = null,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = false,
+                )
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Carry-On", sortOrder = 0)),
+                )
+                val prefs = FakeMainPreferencesPort(
+                    initialActiveLiveSessions = listOf(scheduledChecklistSession),
+                )
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+
+                vm.saveReminder(
+                    checklistId = 1L,
+                    itemId = null,
+                    hour = 4,
+                    minute = 0,
+                    repeatDaysBitmask = 0b1111111,
+                    onlyIfUnchecked = false,
+                    scheduleKind = "AUTO_RESTORE",
+                    liveUpdateEnabled = false,
+                    windowEndMinuteOfDay = null,
+                    liveIconEmoji = null,
+                )
+                runCurrent()
+
+                assertEquals("AUTO_RESTORE", repo.lastUpsertedReminder?.scheduleKind)
+                assertFalse(repo.lastUpsertedReminder!!.liveUpdateEnabled)
+                assertNull(repo.lastUpsertedReminder?.windowEndMinuteOfDay)
+                assertNull(repo.lastUpsertedReminder?.liveIconEmoji)
+                assertTrue(livePort.evaluatedReminders.isEmpty())
+                assertTrue(livePort.stoppedTargets.isEmpty())
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_disablingOrOutOfWindowLiveUpdateStopsScheduledSessionOnlyAndPreservesManual() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val manualChecklistSession = ActiveLiveSessionRecord(
+                    checklistId = 1L,
+                    itemId = null,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.MANUAL,
+                    dismissed = false,
+                )
+                val scheduledItemSession = ActiveLiveSessionRecord(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = false,
+                    iconEmoji = "💊",
+                )
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Carry-On", sortOrder = 0)),
+                )
+                val prefs = FakeMainPreferencesPort(
+                    initialActiveLiveSessions = listOf(manualChecklistSession, scheduledItemSession),
+                )
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+
+                // Disabling liveUpdate on checklist 1 must NOT stop the MANUAL checklist session
+                vm.saveReminder(
+                    checklistId = 1L,
+                    itemId = null,
+                    hour = 8,
+                    minute = 0,
+                    repeatDaysBitmask = 0,
+                    onlyIfUnchecked = true,
+                    liveUpdateEnabled = false,
+                    windowEndMinuteOfDay = null,
+                )
+                runCurrent()
+                assertTrue(livePort.stoppedTargets.isEmpty())
+
+                // Disabling liveUpdate on item 10 MUST stop its active SCHEDULED session
+                vm.saveReminder(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 8,
+                    minute = 0,
+                    repeatDaysBitmask = 0,
+                    onlyIfUnchecked = true,
+                    liveUpdateEnabled = false,
+                    windowEndMinuteOfDay = null,
+                )
+                runCurrent()
+                assertEquals(listOf(1L to 10L), livePort.stoppedTargets)
+
+                // Moving window out of current time (INVALID_WINDOW) stops stale SCHEDULED session
+                livePort.stoppedTargets.clear()
+                livePort.nextEvaluateStatus = LiveSessionStartStatus.INVALID_WINDOW
+                vm.saveReminder(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 22,
+                    minute = 0,
+                    repeatDaysBitmask = 0,
+                    onlyIfUnchecked = true,
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 1380,
+                    liveIconEmoji = "💊",
+                )
+                runCurrent()
+                assertEquals(1, livePort.evaluatedReminders.size)
+                assertEquals(listOf(1L to 10L), livePort.stoppedTargets)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_deleteAndCancelReminderStopActiveScheduledSession() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val itemReminder = ReminderEntity(
+                    id = 42L,
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 9,
+                    minute = 0,
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 600,
+                    liveIconEmoji = "🔑",
+                )
+                val checklistReminder = ReminderEntity(
+                    id = 43L,
+                    checklistId = 2L,
+                    itemId = null,
+                    hour = 9,
+                    minute = 0,
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 600,
+                )
+                val scheduledItemSession = ActiveLiveSessionRecord(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = false,
+                )
+                val scheduledChecklistSession = ActiveLiveSessionRecord(
+                    checklistId = 2L,
+                    itemId = null,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = false,
+                )
+                val repo = FakeMainRepositoryPort(
+                    initialReminders = listOf(itemReminder, checklistReminder),
+                ).apply {
+                    onHandleReminderLongPress = { _, _ ->
+                        ReminderLongPressResult(
+                            outcome = ReminderLongPressOutcome.CANCELLED,
+                            previousReminder = checklistReminder,
+                            reminder = null,
+                        )
+                    }
+                }
+                val prefs = FakeMainPreferencesPort(
+                    initialActiveLiveSessions = listOf(scheduledItemSession, scheduledChecklistSession),
+                )
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+
+                var deletedCalled = false
+                vm.deleteReminder(42L) { deletedCalled = true }
+                runCurrent()
+                assertTrue(deletedCalled)
+                assertEquals(listOf(1L to 10L), livePort.stoppedTargets)
+
+                var longPressOutcome: ReminderLongPressOutcome? = null
+                vm.handleReminderLongPress(checklistId = 2L, itemId = null) {
+                    longPressOutcome = it.outcome
+                }
+                runCurrent()
+                assertEquals(ReminderLongPressOutcome.CANCELLED, longPressOutcome)
+                assertEquals(listOf(1L to 10L, 2L to null), livePort.stoppedTargets)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_liveUpdateStateKeepsChecklistMapScopedAndExposesItemSessionsInList() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val checklistSession = ActiveLiveSessionRecord(
+                    checklistId = 1L,
+                    itemId = null,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.MANUAL,
+                    dismissed = false,
+                )
+                val itemSession = ActiveLiveSessionRecord(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = false,
+                    iconEmoji = "💊",
+                )
+                val dismissedItemSession = ActiveLiveSessionRecord(
+                    checklistId = 1L,
+                    itemId = 11L,
+                    startAtMillis = 1_000L,
+                    endAtMillis = 3_601_000L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = true,
+                    iconEmoji = "🔑",
+                )
+                val prefs = FakeMainPreferencesPort(
+                    initialActiveLiveSessions = listOf(checklistSession, itemSession, dismissedItemSession),
+                )
+                val vm = MainViewModel(
+                    repository = FakeMainRepositoryPort(),
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = FakeMainLiveUpdatePort(),
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.liveUpdateState.collect() }
+                runCurrent()
+
+                // activeSessionsByChecklistId must strictly exclude item sessions so checklist settings card is never overwritten
+                assertEquals(mapOf(1L to checklistSession), vm.liveUpdateState.value.activeSessionsByChecklistId)
+                // activeSessions exposes both checklist and single-item visible sessions (excluding dismissed)
+                assertEquals(listOf(checklistSession, itemSession), vm.liveUpdateState.value.activeSessions)
             }
         } finally {
             Dispatchers.resetMain()

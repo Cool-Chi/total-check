@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,14 +40,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.ui.main.tactile.TactileButton
 import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
+import com.example.totalcheck.ui.main.tactile.slideOutCancelClickable
 import kotlinx.coroutines.delay
 
 /**
@@ -236,6 +243,128 @@ internal fun ChecklistLiveUpdateSection(
                     )
                 }
             }
+
+            LiveProgressBarStyleRow(
+                selectedStyle = actions.progressBarStyle,
+                onSelectStyle = actions.onSelectProgressBarStyle,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveProgressBarStyleRow(
+    selectedStyle: LiveProgressBarStyle,
+    onSelectStyle: (LiveProgressBarStyle) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val continuousLabel = stringResource(R.string.settings_live_progress_style_continuous)
+    val stepLocatorLabel = stringResource(R.string.settings_live_progress_style_step_locator)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_live_progress_style_label),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LiveProgressStyleSegmentChip(
+                label = continuousLabel,
+                isSelected = selectedStyle == LiveProgressBarStyle.CONTINUOUS,
+                testTag = "settings_live_progress_style_continuous",
+                onClick = { onSelectStyle(LiveProgressBarStyle.CONTINUOUS) },
+                modifier = Modifier.weight(1f)
+            )
+            LiveProgressStyleSegmentChip(
+                label = stepLocatorLabel,
+                isSelected = selectedStyle == LiveProgressBarStyle.STEP_LOCATOR,
+                testTag = "settings_live_progress_style_step_locator",
+                onClick = { onSelectStyle(LiveProgressBarStyle.STEP_LOCATOR) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveProgressStyleSegmentChip(
+    label: String,
+    isSelected: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            colorScheme.primaryContainer
+        } else {
+            colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+        },
+        label = "liveProgressStyleBg_$testTag"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            colorScheme.onPrimaryContainer
+        } else {
+            colorScheme.onSurfaceVariant
+        },
+        label = "liveProgressStyleContent_$testTag"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            colorScheme.primary.copy(alpha = 0.72f)
+        } else {
+            colorScheme.outlineVariant.copy(alpha = 0.65f)
+        },
+        label = "liveProgressStyleBorder_$testTag"
+    )
+
+    Surface(
+        modifier = modifier
+            .height(26.dp)
+            .semantics { selected = isSelected }
+            .slideOutCancelClickable(
+                shape = RoundedCornerShape(50),
+                role = Role.RadioButton,
+                clickHaptic = if (isSelected) {
+                    TactileClickFeedback.None
+                } else {
+                    TactileClickFeedback.ToggleConfirm
+                },
+                onClick = onClick
+            )
+            .testTag(testTag),
+        shape = RoundedCornerShape(50),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

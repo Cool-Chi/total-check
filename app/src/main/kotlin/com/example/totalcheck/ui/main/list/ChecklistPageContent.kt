@@ -32,6 +32,7 @@ import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.ui.main.ChecklistFilterState
 import com.example.totalcheck.ui.main.FloatValueHolder
 import com.example.totalcheck.ui.main.ImmutableList
@@ -62,6 +63,7 @@ internal fun ChecklistPageContent(
     stableChecklistTagPool: ImmutableList<TagDefinition>,
     displayConfig: ChecklistDisplayConfig,
     activeLiveSession: ActiveLiveSessionRecord? = null,
+    liveProgressBarStyle: LiveProgressBarStyle = LiveProgressBarStyle.CONTINUOUS,
     editingItemId: Long?,
     isActivePageProvider: () -> Boolean,
     isTopInsetFrozenProvider: () -> Boolean,
@@ -346,9 +348,11 @@ internal fun ChecklistPageContent(
                 onSettingsPanelOpenChanged = onSettingsPanelOpenChanged,
                 onSettingsTextInputFocusChanged = onSettingsTextInputFocusChanged,
                 activeLiveSession = activeLiveSession,
+                liveProgressBarStyle = liveProgressBarStyle,
                 onStartManualLiveSession = infoCardCallbacks.onStartManualLiveSession,
                 onStopLiveSession = infoCardCallbacks.onStopLiveSession,
                 onLiveUpdatePermissionDenied = infoCardCallbacks.onLiveUpdatePermissionDenied,
+                onSelectLiveProgressBarStyle = infoCardCallbacks.onSelectLiveProgressBarStyle,
                 reminderButtonFocusRequester = reminderButtonFocusRequester,
                 renameButtonFocusRequester = renameButtonFocusRequester,
                 deleteButtonFocusRequester = deleteButtonFocusRequester,
