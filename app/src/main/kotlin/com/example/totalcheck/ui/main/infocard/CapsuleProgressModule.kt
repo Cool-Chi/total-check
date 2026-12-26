@@ -53,6 +53,7 @@ import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import com.example.totalcheck.ui.theme.LocalThemeTransitioning
 import com.example.totalcheck.ui.main.ChecklistFilterState
@@ -98,9 +99,11 @@ fun CapsuleProgressModule(
     onSettingsPanelOpenChanged: (Boolean) -> Unit = {},
     onSettingsTextInputFocusChanged: (Boolean) -> Unit = {},
     activeLiveSession: ActiveLiveSessionRecord? = null,
+    liveProgressBarStyle: LiveProgressBarStyle = LiveProgressBarStyle.CONTINUOUS,
     onStartManualLiveSession: () -> Unit = {},
     onStopLiveSession: () -> Unit = {},
     onLiveUpdatePermissionDenied: () -> Unit = {},
+    onSelectLiveProgressBarStyle: (LiveProgressBarStyle) -> Unit = {},
     activeChecklistReminder: ReminderEntity? = null,
     hasAnyActiveItemReminder: Boolean = false,
     onOpenChecklistReminder: () -> Unit = {},
@@ -289,14 +292,18 @@ fun CapsuleProgressModule(
 
             if (holdExpandState.isSettingsContentMounted) {
                 val liveSessionActions = remember(
+                    liveProgressBarStyle,
                     onStartManualLiveSession,
                     onStopLiveSession,
-                    onLiveUpdatePermissionDenied
+                    onLiveUpdatePermissionDenied,
+                    onSelectLiveProgressBarStyle,
                 ) {
                     ChecklistLiveSessionActions(
                         onStartManualLiveSession = onStartManualLiveSession,
                         onStopLiveSession = onStopLiveSession,
                         onNotificationPermissionDenied = onLiveUpdatePermissionDenied,
+                        progressBarStyle = liveProgressBarStyle,
+                        onSelectProgressBarStyle = onSelectLiveProgressBarStyle,
                     )
                 }
                 InfoCardSettingsPanelContent(

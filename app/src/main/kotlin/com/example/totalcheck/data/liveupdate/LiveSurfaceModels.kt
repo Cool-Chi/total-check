@@ -13,6 +13,7 @@ import com.example.totalcheck.MainActivity
 import com.example.totalcheck.R
 import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.preferences.AppLanguageManager
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.theme.CorePaletteArgb
 import com.example.totalcheck.data.theme.ThemeColorMath
@@ -68,6 +69,13 @@ data class LiveSessionRenderSnapshot(
     val subtitle: String? = null,
     val nextUncheckedItemId: Long? = null,
     val nextUncheckedItemTitle: String? = null,
+    val currentPreviewItemId: Long? = nextUncheckedItemId,
+    val currentPreviewItemTitle: String? = nextUncheckedItemTitle,
+    val previewIndex: Int = 0,
+    val uncheckedCount: Int = (totalCount - checkedCount).coerceAtLeast(0),
+    val progressBarStyle: LiveProgressBarStyle = LiveProgressBarStyle.CONTINUOUS,
+    val isExpiringSoon: Boolean = false,
+    val isSilentUpdate: Boolean = false,
 ) {
     val isItemSession: Boolean
         get() = itemId != null && itemId > 0L
@@ -80,6 +88,15 @@ data class LiveSessionRenderSnapshot(
 
     val safeCheckedCount: Int
         get() = if (safeTotalCount == 0) 0 else checkedCount.coerceIn(0, safeTotalCount)
+
+    val safeUncheckedCount: Int
+        get() = uncheckedCount.coerceAtLeast(0)
+
+    val resolvedPreviewItemId: Long?
+        get() = (currentPreviewItemId ?: nextUncheckedItemId)?.takeIf { it > 0L }
+
+    val resolvedPreviewItemTitle: String?
+        get() = (currentPreviewItemTitle ?: nextUncheckedItemTitle)?.trim()?.takeIf { it.isNotEmpty() }
 
     val progressRatioText: String
         get() = "$safeCheckedCount/$safeTotalCount"
@@ -95,6 +112,107 @@ data class LiveSessionRenderSnapshot(
 
     val accentHex: String
         get() = ThemeColorMath.formatHex(accentArgb)
+}
+
+/**
+ * 純 Kotlin 清單即時動態進度視覺格式化器（0 Android / Compose 依賴，便於三層渲染器共用與 JVM 單測）。
+ */
+object LiveChecklistVisualFormatter {
+
+    const val DEFAULT_CONTINUOUS_SLOTS = 5
+    const val DEFAULT_MAX_VISIBLE_DOTS = 6
+    private const val BLOCK_FILLED = '▓'
+    private const val BLOCK_EMPTY = '░'
+    private const val DOT_CURRENT = '●'
+    private const val DOT_OTHER = '○'
+
+    fun formatContinuousBar(
+        checkedCount: Int,
+        totalCount: Int,
+        slots: Int = DEFAULT_CONTINUOUS_SLOTS,
+    ): String {
+        val safeSlots = slots.coerceAtLeast(1)
+        if (totalCount <= 0) {
+            return BLOCK_EMPTY.toString().repeat(safeSlots)
+        }
+        val clampedChecked = checkedCount.coerceIn(0, totalCount)
+        val filled = when {
+            clampedChecked == 0 -> 0
+            clampedChecked >= totalCount -> safeSlots
+            safeSlots == 1 -> 1
+            else -> ((clampedChecked * safeSlots + totalCount / 2) / totalCount)
+                .coerceIn(1, safeSlots - 1)
+        }
+        val sb = StringBuilder(safeSlots)
+        repeat(filled) { sb.append(BLOCK_FILLED) }
+        repeat(safeSlots - filled) { sb.append(BLOCK_EMPTY) }
+        return sb.toString()
+    }
+
+    fun formatStepLocatorDots(
+        previewIndex: Int,
+        uncheckedCount: Int,
+        maxVisibleDots: Int = DEFAULT_MAX_VISIBLE_DOTS,
+    ): String {
+        if (uncheckedCount <= 0) return ""
+        val safeMax = maxVisibleDots.coerceAtLeast(1)
+        val safeIndex = previewIndex.coerceIn(0, uncheckedCount - 1)
+        if (uncheckedCount <= safeMax) {
+            val sb = StringBuilder(uncheckedCount)
+            for (i in 0 until uncheckedCount) {
+                sb.append(if (i == safeIndex) DOT_CURRENT else DOT_OTHER)
+            }
+            return sb.toString()
+        }
+        val windowStart = (safeIndex - safeMax / 2).coerceIn(0, uncheckedCount - safeMax)
+        val localIndex = safeIndex - windowStart
+        val hasLeadingMore = windowStart > 0
+        val hasTrailingMore = windowStart + safeMax < uncheckedCount
+        val sb = StringBuilder(safeMax + 2)
+        if (hasLeadingMore) sb.append('‹')
+        for (i in 0 until safeMax) {
+            sb.append(if (i == localIndex) DOT_CURRENT else DOT_OTHER)
+        }
+        if (hasTrailingMore) sb.append('›')
+        return sb.toString()
+    }
+
+    fun formatChecklistProgressLine(
+        style: LiveProgressBarStyle,
+        checkedCount: Int,
+        totalCount: Int,
+        previewIndex: Int,
+        uncheckedCount: Int,
+        stepIndicatorText: String?,
+        untilCompactText: String,
+    ): String {
+        if (totalCount <= 0) return untilCompactText
+        return when (style) {
+            LiveProgressBarStyle.CONTINUOUS -> {
+                val bar = formatContinuousBar(checkedCount = checkedCount, totalCount = totalCount)
+                val safeChecked = checkedCount.coerceIn(0, totalCount)
+                "$bar $safeChecked/$totalCount · $untilCompactText"
+            }
+            LiveProgressBarStyle.STEP_LOCATOR -> {
+                if (uncheckedCount <= 0) {
+                    val bar = formatContinuousBar(checkedCount = checkedCount, totalCount = totalCount)
+                    val safeChecked = checkedCount.coerceIn(0, totalCount)
+                    "$bar $safeChecked/$totalCount · $untilCompactText"
+                } else {
+                    val dots = formatStepLocatorDots(
+                        previewIndex = previewIndex,
+                        uncheckedCount = uncheckedCount,
+                    )
+                    val cleanStep = stepIndicatorText?.trim()?.takeIf { it.isNotEmpty() }
+                    if (cleanStep != null) {
+                        "$dots $cleanStep · $untilCompactText"
+                    } else {
+                        "$dots · $untilCompactText"
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -300,23 +418,101 @@ internal object LiveSessionSurfaceHelper {
     ): PendingIntent? {
         if (snapshot.isItemSession) return null
         if (snapshot.checklistId <= 0L) return null
-        val nextItemId = snapshot.nextUncheckedItemId?.takeIf { it > 0L } ?: return null
-        if (snapshot.nextUncheckedItemTitle.isNullOrBlank()) return null
+        val targetItemId = snapshot.resolvedPreviewItemId ?: return null
+        if (snapshot.resolvedPreviewItemTitle.isNullOrBlank()) return null
 
         val appContext = context.applicationContext
         val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
             action = LiveNotificationActionReceiver.ACTION_LIVE_CHECKLIST_MARK_ITEM
             putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, snapshot.checklistId)
-            putExtra(LiveNotificationActionReceiver.EXTRA_ITEM_ID, nextItemId)
+            putExtra(LiveNotificationActionReceiver.EXTRA_ITEM_ID, targetItemId)
             data = Uri.parse(
-                "totalcheck://live_session/checklist/mark_item/${snapshot.checklistId}/$nextItemId",
+                "totalcheck://live_session/checklist/mark_item/${snapshot.checklistId}/$targetItemId",
             )
         }
         return PendingIntent.getBroadcast(
             appContext,
             PendingIntentRequestCodes.encode(
                 PendingIntentRequestCodes.KIND_LIVE_CHECKLIST_MARK_ITEM,
-                nextItemId,
+                targetItemId,
+            ),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun buildChecklistPreviewPrevPendingIntent(
+        context: Context,
+        checklistId: Long,
+    ): PendingIntent? {
+        if (checklistId <= 0L) return null
+        val appContext = context.applicationContext
+        val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
+            action = LiveNotificationActionReceiver.ACTION_LIVE_PREVIEW_PREV
+            putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, checklistId)
+            data = Uri.parse("totalcheck://live_session/checklist/preview_prev/$checklistId")
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encode(
+                PendingIntentRequestCodes.KIND_LIVE_PREVIEW_PREV,
+                checklistId,
+            ),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun buildChecklistPreviewNextPendingIntent(
+        context: Context,
+        checklistId: Long,
+    ): PendingIntent? {
+        if (checklistId <= 0L) return null
+        val appContext = context.applicationContext
+        val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
+            action = LiveNotificationActionReceiver.ACTION_LIVE_PREVIEW_NEXT
+            putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, checklistId)
+            data = Uri.parse("totalcheck://live_session/checklist/preview_next/$checklistId")
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encode(
+                PendingIntentRequestCodes.KIND_LIVE_PREVIEW_NEXT,
+                checklistId,
+            ),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun buildExtend30mPendingIntent(
+        context: Context,
+        checklistId: Long,
+        itemId: Long? = null,
+    ): PendingIntent? {
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId == null && checklistId <= 0L) return null
+        val appContext = context.applicationContext
+        val uriString = if (validItemId != null) {
+            "totalcheck://live_session/item/extend30m/$validItemId"
+        } else {
+            "totalcheck://live_session/checklist/extend30m/$checklistId"
+        }
+        val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
+            action = LiveNotificationActionReceiver.ACTION_LIVE_EXTEND_30M
+            if (checklistId > 0L) {
+                putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, checklistId)
+            }
+            if (validItemId != null) {
+                putExtra(LiveNotificationActionReceiver.EXTRA_ITEM_ID, validItemId)
+            }
+            data = Uri.parse(uriString)
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encodeLiveSessionExtend30m(
+                checklistId = checklistId,
+                itemId = validItemId,
             ),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -428,21 +624,68 @@ internal object LiveSessionSurfaceHelper {
         return localizedContext.getString(R.string.live_session_until_short, formattedEndTime)
     }
 
-    fun formatChecklistNextItemHintText(
+    fun formatUntilCompact(
+        localizedContext: Context,
+        formattedEndTime: String,
+    ): String {
+        return localizedContext.getString(R.string.live_session_until_compact, formattedEndTime)
+    }
+
+    fun formatChecklistProgressContent(
         localizedContext: Context,
         snapshot: LiveSessionRenderSnapshot,
-    ): String? {
-        if (snapshot.isItemSession) return null
-        if (snapshot.nextUncheckedItemId == null || snapshot.nextUncheckedItemId <= 0L) return null
-        val cleanTitle = snapshot.nextUncheckedItemTitle?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return null
-        return localizedContext.getString(R.string.live_session_next_item_hint, cleanTitle)
+        formattedEndTime: String,
+    ): String {
+        if (snapshot.safeTotalCount <= 0) {
+            return localizedContext.getString(
+                R.string.live_session_content_empty_until,
+                formattedEndTime,
+            )
+        }
+        val untilCompact = formatUntilCompact(localizedContext, formattedEndTime)
+        val stepIndicator = if (snapshot.safeUncheckedCount > 0) {
+            val oneBasedIndex = (snapshot.previewIndex + 1).coerceIn(1, snapshot.safeUncheckedCount)
+            localizedContext.getString(
+                R.string.live_checklist_step_indicator,
+                oneBasedIndex,
+                snapshot.safeUncheckedCount,
+            )
+        } else {
+            null
+        }
+        return LiveChecklistVisualFormatter.formatChecklistProgressLine(
+            style = snapshot.progressBarStyle,
+            checkedCount = snapshot.safeCheckedCount,
+            totalCount = snapshot.safeTotalCount,
+            previewIndex = snapshot.previewIndex,
+            uncheckedCount = snapshot.safeUncheckedCount,
+            stepIndicatorText = stepIndicator,
+            untilCompactText = untilCompact,
+        )
     }
 
     fun formatChecklistNextActionLabel(
         localizedContext: Context,
     ): String {
         return localizedContext.getString(R.string.status_checked)
+    }
+
+    fun formatPrevItemActionLabel(
+        localizedContext: Context,
+    ): String {
+        return localizedContext.getString(R.string.live_action_prev_item)
+    }
+
+    fun formatNextItemActionLabel(
+        localizedContext: Context,
+    ): String {
+        return localizedContext.getString(R.string.live_action_next_item)
+    }
+
+    fun formatExtend30mActionLabel(
+        localizedContext: Context,
+    ): String {
+        return localizedContext.getString(R.string.live_action_extend_30m)
     }
 
     internal fun formatStandardChecklistNextActionLabel(
@@ -465,10 +708,10 @@ internal object LiveSessionSurfaceHelper {
         snapshot: LiveSessionRenderSnapshot,
     ): String? {
         if (snapshot.isItemSession) return null
-        if (snapshot.nextUncheckedItemId == null || snapshot.nextUncheckedItemId <= 0L) return null
+        if (snapshot.resolvedPreviewItemId == null) return null
         return formatStandardChecklistNextActionLabel(
             actionLabel = formatChecklistNextActionLabel(localizedContext),
-            nextItemTitle = snapshot.nextUncheckedItemTitle,
+            nextItemTitle = snapshot.resolvedPreviewItemTitle,
         )
     }
 

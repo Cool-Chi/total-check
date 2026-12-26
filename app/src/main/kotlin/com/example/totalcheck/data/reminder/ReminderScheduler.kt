@@ -41,6 +41,12 @@ sealed interface AlarmTarget {
         val endAtMillis: Long,
         val itemId: Long? = null,
     ) : AlarmTarget
+
+    data class LiveSessionExpiringWarn(
+        val checklistId: Long,
+        val endAtMillis: Long,
+        val itemId: Long? = null,
+    ) : AlarmTarget
 }
 
 /**
@@ -55,6 +61,8 @@ interface AlarmGateway {
     fun cancelSnoozeAlarm(reminderId: Long, stableKey: Long)
     fun cancelLiveSessionEndAlarm(checklistId: Long) = Unit
     fun cancelItemLiveSessionEndAlarm(itemId: Long) = Unit
+    fun cancelLiveSessionExpiringWarnAlarm(checklistId: Long) = Unit
+    fun cancelItemLiveSessionExpiringWarnAlarm(itemId: Long) = Unit
 }
 
 /**
@@ -187,6 +195,43 @@ class ReminderScheduleEngine(
         }
     }
 
+    fun scheduleLiveSessionExpiringWarn(
+        checklistId: Long,
+        warnAtMillis: Long,
+        endAtMillis: Long,
+        itemId: Long? = null,
+    ) {
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (checklistId <= 0L && validItemId == null) return
+        if (warnAtMillis <= clock() || endAtMillis <= warnAtMillis) {
+            cancelLiveSessionExpiringWarn(checklistId = checklistId, itemId = validItemId)
+            return
+        }
+        scheduleExactOrFallback(
+            triggerAtMillis = warnAtMillis,
+            target = AlarmTarget.LiveSessionExpiringWarn(
+                checklistId = checklistId,
+                endAtMillis = endAtMillis,
+                itemId = validItemId,
+            ),
+            useAlarmClock = false,
+            checklistId = checklistId,
+        )
+    }
+
+    fun cancelLiveSessionExpiringWarn(
+        checklistId: Long,
+        itemId: Long? = null,
+    ) {
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId != null) {
+            alarmGateway.cancelItemLiveSessionExpiringWarnAlarm(validItemId)
+        } else {
+            if (checklistId <= 0L) return
+            alarmGateway.cancelLiveSessionExpiringWarnAlarm(checklistId)
+        }
+    }
+
     private fun scheduleExactOrFallback(
         triggerAtMillis: Long,
         target: AlarmTarget,
@@ -298,10 +343,33 @@ internal class AndroidAlarmGateway(
         )
     }
 
+    override fun cancelLiveSessionExpiringWarnAlarm(checklistId: Long) {
+        if (checklistId <= 0L) return
+        val manager = alarmManager() ?: return
+        manager.cancel(buildLiveSessionExpiringWarnPendingIntent(checklistId = checklistId, endAtMillis = -1L))
+    }
+
+    override fun cancelItemLiveSessionExpiringWarnAlarm(itemId: Long) {
+        if (itemId <= 0L) return
+        val manager = alarmManager() ?: return
+        manager.cancel(
+            buildLiveSessionExpiringWarnPendingIntent(
+                checklistId = 0L,
+                endAtMillis = -1L,
+                itemId = itemId,
+            ),
+        )
+    }
+
     private fun buildTargetPendingIntent(target: AlarmTarget): PendingIntent = when (target) {
         is AlarmTarget.FireReminder -> buildFirePendingIntent(target.reminderId)
         is AlarmTarget.SnoozeReminder -> buildSnoozePendingIntent(target)
         is AlarmTarget.LiveSessionEnd -> buildLiveSessionEndPendingIntent(
+            checklistId = target.checklistId,
+            endAtMillis = target.endAtMillis,
+            itemId = target.itemId,
+        )
+        is AlarmTarget.LiveSessionExpiringWarn -> buildLiveSessionExpiringWarnPendingIntent(
             checklistId = target.checklistId,
             endAtMillis = target.endAtMillis,
             itemId = target.itemId,
@@ -398,11 +466,51 @@ internal class AndroidAlarmGateway(
         )
     }
 
+    private fun buildLiveSessionExpiringWarnPendingIntent(
+        checklistId: Long,
+        endAtMillis: Long,
+        itemId: Long? = null,
+    ): PendingIntent {
+        val validItemId = itemId?.takeIf { it > 0L }
+        val intent = Intent().apply {
+            component = ComponentName.createRelative(
+                appContext.packageName,
+                LIVE_NOTIFICATION_ACTION_RECEIVER_CLASS,
+            )
+            action = ACTION_LIVE_EXPIRING_WARN
+            if (checklistId > 0L) {
+                putExtra(EXTRA_LIVE_CHECKLIST_ID, checklistId)
+            }
+            if (validItemId != null) {
+                putExtra(EXTRA_LIVE_ITEM_ID, validItemId)
+            }
+            if (endAtMillis > 0L) {
+                putExtra(EXTRA_LIVE_END_AT_MILLIS, endAtMillis)
+            }
+            data = if (validItemId != null) {
+                Uri.parse("totalcheck://live_session/item/warn/$validItemId")
+            } else {
+                Uri.parse("totalcheck://live_session/warn/$checklistId")
+            }
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encodeLiveSessionExpiringWarn(
+                checklistId = checklistId,
+                itemId = validItemId,
+            ),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     companion object {
         private const val LIVE_NOTIFICATION_ACTION_RECEIVER_CLASS =
             ".data.liveupdate.LiveNotificationActionReceiver"
         private const val ACTION_LIVE_SESSION_END =
             "com.example.totalcheck.liveupdate.ACTION_LIVE_SESSION_END"
+        private const val ACTION_LIVE_EXPIRING_WARN =
+            "com.example.totalcheck.liveupdate.ACTION_LIVE_EXPIRING_WARN"
         private const val EXTRA_LIVE_CHECKLIST_ID = "extra_live_checklist_id"
         private const val EXTRA_LIVE_ITEM_ID = "extra_live_item_id"
         private const val EXTRA_LIVE_END_AT_MILLIS = "extra_live_end_at_millis"
@@ -652,6 +760,32 @@ object ReminderScheduler {
         itemId: Long? = null,
     ) {
         ReminderScheduleEngine(AndroidAlarmGateway(context)).cancelLiveSessionEnd(
+            checklistId = checklistId,
+            itemId = itemId,
+        )
+    }
+
+    fun scheduleLiveSessionExpiringWarn(
+        context: Context,
+        checklistId: Long,
+        warnAtMillis: Long,
+        endAtMillis: Long,
+        itemId: Long? = null,
+    ) {
+        ReminderScheduleEngine(AndroidAlarmGateway(context)).scheduleLiveSessionExpiringWarn(
+            checklistId = checklistId,
+            warnAtMillis = warnAtMillis,
+            endAtMillis = endAtMillis,
+            itemId = itemId,
+        )
+    }
+
+    fun cancelLiveSessionExpiringWarn(
+        context: Context,
+        checklistId: Long,
+        itemId: Long? = null,
+    ) {
+        ReminderScheduleEngine(AndroidAlarmGateway(context)).cancelLiveSessionExpiringWarn(
             checklistId = checklistId,
             itemId = itemId,
         )

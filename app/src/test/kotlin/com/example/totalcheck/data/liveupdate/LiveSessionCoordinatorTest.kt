@@ -5,6 +5,7 @@ import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.QuickAddNotificationSettings
@@ -104,6 +105,7 @@ class LiveSessionCoordinatorTest {
         var accentArgb: Int = CorePaletteArgb.DARK_PRIMARY,
     ) : LiveSessionStateStore {
         var sessions: List<ActiveLiveSessionRecord> = emptyList()
+        val progressStyles = LinkedHashMap<Long, LiveProgressBarStyle>()
 
         override suspend fun readSessions(): List<ActiveLiveSessionRecord> = sessions
 
@@ -114,6 +116,9 @@ class LiveSessionCoordinatorTest {
         override suspend fun readChannelMode(): LiveUpdateChannelMode = channelMode
 
         override suspend fun readAccentArgb(): Int = accentArgb
+
+        override suspend fun readChecklistProgressBarStyle(checklistId: Long): LiveProgressBarStyle =
+            progressStyles[checklistId] ?: LiveProgressBarStyle.CONTINUOUS
     }
 
     private class FakeAlarmPort : LiveSessionAlarmPort {
@@ -121,6 +126,10 @@ class LiveSessionCoordinatorTest {
         val cancelled = ArrayList<Long>()
         val itemScheduled = ArrayList<Triple<Long, Long, Long>>()
         val itemCancelled = ArrayList<Long>()
+        val warnScheduled = ArrayList<Triple<Long, Long, Long>>()
+        val warnCancelled = ArrayList<Long>()
+        val itemWarnScheduled = ArrayList<List<Long>>()
+        val itemWarnCancelled = ArrayList<Long>()
 
         override fun scheduleEndAlarm(checklistId: Long, endAtMillis: Long) {
             scheduled.add(checklistId to endAtMillis)
@@ -136,6 +145,27 @@ class LiveSessionCoordinatorTest {
 
         override fun cancelItemEndAlarm(itemId: Long) {
             itemCancelled.add(itemId)
+        }
+
+        override fun scheduleExpiringWarnAlarm(checklistId: Long, warnAtMillis: Long, endAtMillis: Long) {
+            warnScheduled.add(Triple(checklistId, warnAtMillis, endAtMillis))
+        }
+
+        override fun cancelExpiringWarnAlarm(checklistId: Long) {
+            warnCancelled.add(checklistId)
+        }
+
+        override fun scheduleItemExpiringWarnAlarm(
+            checklistId: Long,
+            itemId: Long,
+            warnAtMillis: Long,
+            endAtMillis: Long,
+        ) {
+            itemWarnScheduled.add(listOf(checklistId, itemId, warnAtMillis, endAtMillis))
+        }
+
+        override fun cancelItemExpiringWarnAlarm(itemId: Long) {
+            itemWarnCancelled.add(itemId)
         }
     }
 
@@ -1244,5 +1274,486 @@ class LiveSessionCoordinatorTest {
         )
         assertNull(LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", "   "))
         assertNull(LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", null))
+    }
+
+    @Test
+    fun phase4RequestCodesAndExpiringWarnScheduling_haveZeroCollisionsAndFollowContract() {
+        assertEquals(0x15, PendingIntentRequestCodes.KIND_LIVE_EXPIRING_WARN)
+        assertEquals(0x16, PendingIntentRequestCodes.KIND_LIVE_ITEM_EXPIRING_WARN)
+        assertEquals(0x2E, PendingIntentRequestCodes.KIND_LIVE_PREVIEW_PREV)
+        assertEquals(0x30, PendingIntentRequestCodes.KIND_LIVE_PREVIEW_NEXT)
+        assertEquals(0x31, PendingIntentRequestCodes.KIND_LIVE_EXTEND_30M)
+        assertEquals(0x32, PendingIntentRequestCodes.KIND_LIVE_ITEM_EXTEND_30M)
+        assertEquals(1_800_000L, LiveSessionCoordinatorEngine.EXTEND_DURATION_MILLIS)
+        assertEquals(1_800_000L, LiveSessionCoordinatorEngine.EXPIRING_WARN_LEAD_MILLIS)
+
+        // ActiveLiveSessionRecord.sessionKeyFor contract
+        assertEquals("checklist:10", ActiveLiveSessionRecord.sessionKeyFor(checklistId = 10L, itemId = null))
+        assertEquals("checklist:10", ActiveLiveSessionRecord.sessionKeyFor(checklistId = 10L, itemId = 0L))
+        assertEquals("item:5", ActiveLiveSessionRecord.sessionKeyFor(checklistId = 10L, itemId = 5L))
+
+        val allLiveCodes = setOf(
+            PendingIntentRequestCodes.encodeLiveSessionEnd(1L, null),
+            PendingIntentRequestCodes.encodeLiveSessionEnd(1L, 1L),
+            PendingIntentRequestCodes.encodeLiveSessionExpiringWarn(1L, null),
+            PendingIntentRequestCodes.encodeLiveSessionExpiringWarn(1L, 1L),
+            PendingIntentRequestCodes.encodeLiveSessionDismiss(1L, null),
+            PendingIntentRequestCodes.encodeLiveSessionDismiss(1L, 1L),
+            PendingIntentRequestCodes.encodeLiveSessionOpen(1L, null),
+            PendingIntentRequestCodes.encodeLiveSessionOpen(1L, 1L),
+            PendingIntentRequestCodes.encode(0x29, 1L),
+            PendingIntentRequestCodes.encode(0x2A, 1L),
+            PendingIntentRequestCodes.encode(0x2D, 1L),
+            PendingIntentRequestCodes.encode(0x2E, 1L),
+            PendingIntentRequestCodes.encode(0x2F, 1L),
+            PendingIntentRequestCodes.encode(0x30, 1L),
+            PendingIntentRequestCodes.encodeLiveSessionExtend30m(1L, null),
+            PendingIntentRequestCodes.encodeLiveSessionExtend30m(1L, 1L),
+        )
+        assertEquals(16, allLiveCodes.size)
+
+        // ReminderScheduleEngine schedules & cancels expiring-warn alarms for both checklist and item
+        val events = ArrayList<String>()
+        val gateway = object : AlarmGateway {
+            override fun canScheduleExactAlarms(): Boolean = true
+            override fun setAlarmClock(triggerAtMillis: Long, checklistId: Long, target: AlarmTarget) {
+                events.add("alarmClock:$target")
+            }
+
+            override fun setExactAndAllowWhileIdle(triggerAtMillis: Long, target: AlarmTarget) {
+                events.add("exactIdle:$triggerAtMillis:$target")
+            }
+
+            override fun setAndAllowWhileIdle(triggerAtMillis: Long, target: AlarmTarget) {
+                events.add("inexactIdle:$triggerAtMillis:$target")
+            }
+
+            override fun cancelFireAlarm(reminderId: Long) = Unit
+            override fun cancelSnoozeAlarm(reminderId: Long, stableKey: Long) = Unit
+            override fun cancelLiveSessionEndAlarm(checklistId: Long) = Unit
+            override fun cancelItemLiveSessionEndAlarm(itemId: Long) = Unit
+            override fun cancelLiveSessionExpiringWarnAlarm(checklistId: Long) {
+                events.add("cancelWarn:$checklistId")
+            }
+
+            override fun cancelItemLiveSessionExpiringWarnAlarm(itemId: Long) {
+                events.add("cancelItemWarn:$itemId")
+            }
+        }
+        val scheduleEngine = ReminderScheduleEngine(alarmGateway = gateway, clock = { 10_000L })
+        scheduleEngine.scheduleLiveSessionExpiringWarn(checklistId = 5L, warnAtMillis = 5_000L, endAtMillis = 70_000L)
+        scheduleEngine.scheduleLiveSessionExpiringWarn(checklistId = 5L, warnAtMillis = 40_000L, endAtMillis = 70_000L)
+        scheduleEngine.cancelLiveSessionExpiringWarn(checklistId = 5L)
+        scheduleEngine.scheduleLiveSessionExpiringWarn(checklistId = 5L, warnAtMillis = 45_000L, endAtMillis = 75_000L, itemId = 99L)
+        scheduleEngine.cancelLiveSessionExpiringWarn(checklistId = 5L, itemId = 99L)
+
+        assertEquals(
+            listOf(
+                "cancelWarn:5",
+                "exactIdle:40000:LiveSessionExpiringWarn(checklistId=5, endAtMillis=70000, itemId=null)",
+                "cancelWarn:5",
+                "exactIdle:45000:LiveSessionExpiringWarn(checklistId=5, endAtMillis=75000, itemId=99)",
+                "cancelItemWarn:99",
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun cycleChecklistPreview_wrapsBothDirectionsHandlesSingleUncheckedAndFallsBackOnStaleCursor() = runBlocking {
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "Carry-On",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "Wallet", isChecked = false, sortOrder = 1),
+                    CheckItemEntity(id = 102L, checklistId = 10L, label = "Keys", isChecked = false, sortOrder = 1),
+                    CheckItemEntity(id = 103L, checklistId = 10L, label = "Umbrella", isChecked = false, sortOrder = 2),
+                ),
+            )
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        // Unchecked order by sortOrder ASC, id DESC: [102 (Keys), 101 (Wallet), 103 (Umbrella)]
+        assertEquals(LiveSessionStartStatus.STARTED, engine.startScheduledSession(10L, now + 60 * 60_000L))
+        val initial = renderPort.rendered.last().first
+        assertEquals(102L, initial.currentPreviewItemId)
+        assertEquals("Keys", initial.currentPreviewItemTitle)
+        assertEquals(0, initial.previewIndex)
+        assertEquals(3, initial.uncheckedCount)
+        assertFalse(initial.isSilentUpdate)
+
+        // Forward cycle: 0 -> 1 -> 2 -> wrap to 0
+        assertTrue(engine.cycleChecklistPreview(10L, +1))
+        assertEquals(101L, store.sessions.single().previewItemId)
+        renderPort.rendered.last().first.let { snap ->
+            assertEquals(101L, snap.currentPreviewItemId)
+            assertEquals("Wallet", snap.currentPreviewItemTitle)
+            assertEquals(1, snap.previewIndex)
+            assertTrue(snap.isSilentUpdate)
+        }
+
+        assertTrue(engine.cycleChecklistPreview(10L, +1))
+        assertEquals(103L, renderPort.rendered.last().first.currentPreviewItemId)
+        assertEquals(2, renderPort.rendered.last().first.previewIndex)
+
+        assertTrue(engine.cycleChecklistPreview(10L, +1))
+        assertEquals(102L, renderPort.rendered.last().first.currentPreviewItemId)
+        assertEquals(0, renderPort.rendered.last().first.previewIndex)
+
+        // Backward cycle: 0 -> wrap to 2
+        assertTrue(engine.cycleChecklistPreview(10L, -1))
+        assertEquals(103L, renderPort.rendered.last().first.currentPreviewItemId)
+        assertEquals(2, renderPort.rendered.last().first.previewIndex)
+        assertTrue(renderPort.rendered.last().first.isSilentUpdate)
+
+        // Stale previewItemId (externally checked) falls back to index 0 on sync
+        dataSource.setItemChecked(103L, true)
+        engine.syncAllActiveSessionsNow()
+        renderPort.rendered.last().first.let { snap ->
+            assertEquals(102L, snap.currentPreviewItemId)
+            assertEquals(0, snap.previewIndex)
+            assertEquals(2, snap.uncheckedCount)
+        }
+
+        // Only 1 unchecked item left -> cycle is a no-op
+        dataSource.setItemChecked(101L, true)
+        engine.syncAllActiveSessionsNow()
+        val rendersBefore = renderPort.rendered.size
+        assertFalse(engine.cycleChecklistPreview(10L, +1))
+        assertFalse(engine.cycleChecklistPreview(10L, -1))
+        assertEquals(rendersBefore, renderPort.rendered.size)
+    }
+
+    @Test
+    fun markChecklistItemDoneFromLiveSurface_checksPreviewedItemAdvancesAndWrapsCursorSilently() = runBlocking {
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "Carry-On",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "Keys", isChecked = false, sortOrder = 0),
+                    CheckItemEntity(id = 102L, checklistId = 10L, label = "Wallet", isChecked = false, sortOrder = 1),
+                    CheckItemEntity(id = 103L, checklistId = 10L, label = "Umbrella", isChecked = false, sortOrder = 2),
+                ),
+            )
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        engine.startScheduledSession(10L, now + 60 * 60_000L)
+        // Move preview cursor to middle item (102: Wallet)
+        assertTrue(engine.cycleChecklistPreview(10L, +1))
+        assertEquals(102L, renderPort.rendered.last().first.currentPreviewItemId)
+
+        // Check previewed item 102 -> advances cursor to item 103 (index 1 among remaining [101, 103])
+        assertTrue(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 102L))
+        assertTrue(dataSource.items[102L]!!.isChecked)
+        assertFalse(dataSource.items[101L]!!.isChecked)
+        renderPort.rendered.last().first.let { snap ->
+            assertEquals(103L, snap.currentPreviewItemId)
+            assertEquals("Umbrella", snap.currentPreviewItemTitle)
+            assertEquals(1, snap.previewIndex)
+            assertEquals(2, snap.uncheckedCount)
+            assertTrue(snap.isSilentUpdate)
+        }
+        assertEquals(103L, store.sessions.single().previewItemId)
+
+        // Check last-index item 103 -> wraps cursor back to index 0 (101: Keys)
+        assertTrue(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 103L))
+        renderPort.rendered.last().first.let { snap ->
+            assertEquals(101L, snap.currentPreviewItemId)
+            assertEquals("Keys", snap.currentPreviewItemTitle)
+            assertEquals(0, snap.previewIndex)
+            assertEquals(1, snap.uncheckedCount)
+            assertTrue(snap.isSilentUpdate)
+        }
+
+        // Check final item 101 -> closes session and cancels both end alarm and expiring-warn alarm
+        assertTrue(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 101L))
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(alarmPort.cancelled.contains(10L))
+        assertTrue(alarmPort.warnCancelled.contains(10L))
+        assertTrue(renderPort.cancelled.contains(10L))
+    }
+
+    @Test
+    fun extendSession30m_extendsChecklistAndItemReschedulesDualAlarmsAndClearsExpiringSoon() = runBlocking {
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "Carry-On",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "Keys", isChecked = false, sortOrder = 0),
+                    CheckItemEntity(id = 102L, checklistId = 10L, label = "Wallet", isChecked = false, sortOrder = 1),
+                ),
+            )
+            items[5L] = LiveItemState(5L, 10L, "Take Meds", "Carry-On", isChecked = false)
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val undoTimer = FakeUndoTimerPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+            undoTimerPort = undoTimer,
+        )
+
+        // Checklist session starting with 20m remaining -> immediately expiring soon
+        val checklistInitialEnd = now + 20 * 60_000L
+        engine.startScheduledSession(10L, checklistInitialEnd)
+        assertTrue(renderPort.rendered.last().first.isExpiringSoon)
+        assertTrue(engine.cycleChecklistPreview(10L, +1))
+        assertEquals(102L, store.sessions.first { !it.isItemSession }.previewItemId)
+
+        // Extend checklist by 30m -> 50m remaining, clears isExpiringSoon, keeps previewItemId, silent redraw
+        assertTrue(engine.extendSession30m(checklistId = 10L))
+        val expectedChecklistEnd = checklistInitialEnd + 1_800_000L
+        val checklistRecord = store.sessions.first { !it.isItemSession }
+        assertEquals(expectedChecklistEnd, checklistRecord.endAtMillis)
+        assertEquals(102L, checklistRecord.previewItemId)
+        assertEquals(10L to expectedChecklistEnd, alarmPort.scheduled.last())
+        assertEquals(
+            Triple(10L, expectedChecklistEnd - 1_800_000L, expectedChecklistEnd),
+            alarmPort.warnScheduled.last(),
+        )
+        renderPort.rendered.last().first.let { snap ->
+            assertEquals(expectedChecklistEnd, snap.endAtMillis)
+            assertEquals(50L, snap.remainingMinutes)
+            assertFalse(snap.isExpiringSoon)
+            assertTrue(snap.isSilentUpdate)
+            assertEquals(102L, snap.currentPreviewItemId)
+        }
+
+        // Single-item session starting with 15m remaining -> immediately expiring soon
+        val itemInitialEnd = now + 15 * 60_000L
+        engine.startScheduledSession(10L, itemInitialEnd, itemId = 5L)
+        assertTrue(renderPort.rendered.last().first.isExpiringSoon)
+
+        // Extend single item by 30m -> 45m remaining, clears isExpiringSoon, reschedules item dual alarms
+        assertTrue(engine.extendSession30m(checklistId = 10L, itemId = 5L))
+        val expectedItemEnd = itemInitialEnd + 1_800_000L
+        assertEquals(Triple(10L, 5L, expectedItemEnd), alarmPort.itemScheduled.last())
+        assertEquals(
+            listOf(10L, 5L, expectedItemEnd - 1_800_000L, expectedItemEnd),
+            alarmPort.itemWarnScheduled.last(),
+        )
+        renderPort.rendered.last().first.let { snap ->
+            assertEquals(5L, snap.itemId)
+            assertEquals(45L, snap.remainingMinutes)
+            assertFalse(snap.isExpiringSoon)
+            assertTrue(snap.isSilentUpdate)
+        }
+
+        // Single-item in 4s pending-close undo state ignores extend
+        assertTrue(engine.markItemDoneFromLiveSurface(5L))
+        assertFalse(engine.extendSession30m(checklistId = 10L, itemId = 5L))
+    }
+
+    @Test
+    fun expiringWarningAlarm_enforcesStrictFourConditionsAndSilentlyActivatesAmberState() = runBlocking {
+        var now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "Carry-On",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "Keys", isChecked = false, sortOrder = 0),
+                ),
+            )
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        val endAt = now + 60 * 60_000L
+        engine.startScheduledSession(10L, endAt)
+        assertFalse(renderPort.rendered.last().first.isExpiringSoon)
+        assertEquals(Triple(10L, endAt - 1_800_000L, endAt), alarmPort.warnScheduled.last())
+
+        // Advance to T - 30m
+        now = endAt - 1_800_000L
+
+        // Condition 4 failure: mismatched expectedEndAtMillis -> no-op
+        val rendersBefore = renderPort.rendered.size
+        assertFalse(engine.handleExpiringWarningAlarm(checklistId = 10L, expectedEndAtMillis = endAt - 60_000L))
+        assertEquals(rendersBefore, renderPort.rendered.size)
+
+        // All 4 conditions met -> silent redraw with isExpiringSoon = true
+        assertTrue(engine.handleExpiringWarningAlarm(checklistId = 10L, expectedEndAtMillis = endAt))
+        renderPort.rendered.last().first.let { snap ->
+            assertTrue(snap.isExpiringSoon)
+            assertTrue(snap.isSilentUpdate)
+            assertEquals(30L, snap.remainingMinutes)
+        }
+
+        // Condition 2 failure: dismissed session must NOT be revived
+        assertTrue(engine.markSessionDismissed(checklistId = 10L, expectedEndAtMillis = endAt))
+        assertTrue(alarmPort.warnCancelled.contains(10L))
+        val rendersAfterDismiss = renderPort.rendered.size
+        assertFalse(engine.handleExpiringWarningAlarm(checklistId = 10L, expectedEndAtMillis = endAt))
+        assertEquals(rendersAfterDismiss, renderPort.rendered.size)
+
+        // Condition 3 failure: completed checklist must NOT trigger warning redraw
+        engine.startScheduledSession(10L, endAt)
+        dataSource.setItemChecked(101L, true)
+        val rendersBeforeCompleted = renderPort.rendered.size
+        assertFalse(engine.handleExpiringWarningAlarm(checklistId = 10L, expectedEndAtMillis = endAt))
+        assertEquals(rendersBeforeCompleted, renderPort.rendered.size)
+
+        // Condition 1 failure: missing session -> no-op
+        assertFalse(engine.handleExpiringWarningAlarm(checklistId = 999L, expectedEndAtMillis = endAt))
+    }
+
+    @Test
+    fun checklistVisualFormatterAndHyperIslandPhase4Helpers_matchLayoutAndSilentGuardContract() = runBlocking {
+        // CONTINUOUS progress line (ZH & EN)
+        assertEquals(
+            "▓▓▓░░ 3/5 · 至 22:30",
+            LiveChecklistVisualFormatter.formatChecklistProgressLine(
+                style = LiveProgressBarStyle.CONTINUOUS,
+                checkedCount = 3,
+                totalCount = 5,
+                previewIndex = 0,
+                uncheckedCount = 2,
+                stepIndicatorText = null,
+                untilCompactText = "至 22:30",
+            ),
+        )
+        assertEquals(
+            "▓▓▓░░ 3/5 · Until 22:30",
+            LiveChecklistVisualFormatter.formatChecklistProgressLine(
+                style = LiveProgressBarStyle.CONTINUOUS,
+                checkedCount = 3,
+                totalCount = 5,
+                previewIndex = 0,
+                uncheckedCount = 2,
+                stepIndicatorText = null,
+                untilCompactText = "Until 22:30",
+            ),
+        )
+
+        // STEP_LOCATOR progress line (ZH & EN)
+        assertEquals(
+            "○●○○ 第 2/4 項 · 至 22:30",
+            LiveChecklistVisualFormatter.formatChecklistProgressLine(
+                style = LiveProgressBarStyle.STEP_LOCATOR,
+                checkedCount = 1,
+                totalCount = 5,
+                previewIndex = 1,
+                uncheckedCount = 4,
+                stepIndicatorText = "第 2/4 項",
+                untilCompactText = "至 22:30",
+            ),
+        )
+        assertEquals(
+            "○●○○ 2/4 · Until 22:30",
+            LiveChecklistVisualFormatter.formatChecklistProgressLine(
+                style = LiveProgressBarStyle.STEP_LOCATOR,
+                checkedCount = 1,
+                totalCount = 5,
+                previewIndex = 1,
+                uncheckedCount = 4,
+                stepIndicatorText = "2/4",
+                untilCompactText = "Until 22:30",
+            ),
+        )
+
+        // Sliding window dots when uncheckedCount > 6
+        assertEquals("●○○○○○›", LiveChecklistVisualFormatter.formatStepLocatorDots(previewIndex = 0, uncheckedCount = 8))
+        assertEquals("‹○○○●○○›", LiveChecklistVisualFormatter.formatStepLocatorDots(previewIndex = 4, uncheckedCount = 8))
+        assertEquals("‹○○○○○●", LiveChecklistVisualFormatter.formatStepLocatorDots(previewIndex = 7, uncheckedCount = 8))
+
+        // Silent redraw float config suppresses float/islandFirstFloat/reopen
+        val silentFloat = HyperIslandLiveRenderer.resolveFloatConfig(
+            isPendingCloseUndo = false,
+            isUpdateRedraw = false,
+            isSilentUpdate = true,
+        )
+        assertFalse(silentFloat.enableFloat)
+        assertFalse(silentFloat.islandFirstFloat)
+        assertFalse(silentFloat.reopen)
+
+        // Expiring amber accent overrides normal accent, except during undo grace state
+        assertEquals(
+            0xFFF59E0B.toInt(),
+            HyperIslandLiveRenderer.resolveEffectiveAccentArgb(
+                accentArgb = 0xFF38BDF8.toInt(),
+                isExpiringSoon = true,
+                isPendingCloseUndo = false,
+            ),
+        )
+        assertEquals(
+            0xFFD97706.toInt(),
+            HyperIslandLiveRenderer.resolveEffectiveButtonSeedArgb(
+                accentArgb = 0xFF38BDF8.toInt(),
+                isExpiringSoon = true,
+                isPendingCloseUndo = false,
+            ),
+        )
+        assertEquals(
+            0xFF38BDF8.toInt(),
+            HyperIslandLiveRenderer.resolveEffectiveAccentArgb(
+                accentArgb = 0xFF38BDF8.toInt(),
+                isExpiringSoon = true,
+                isPendingCloseUndo = true,
+            ),
+        )
+
+        // Per-checklist LiveProgressBarStyle flows from store into snapshot
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "Carry-On",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "Keys", isChecked = false, sortOrder = 0),
+                ),
+            )
+        }
+        val store = FakeSessionStore().apply {
+            progressStyles[10L] = LiveProgressBarStyle.STEP_LOCATOR
+        }
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = FakeAlarmPort(),
+            renderPort = renderPort,
+            clock = { now },
+        )
+        engine.startManualSession(10L)
+        assertEquals(LiveProgressBarStyle.STEP_LOCATOR, renderPort.rendered.last().first.progressBarStyle)
     }
 }

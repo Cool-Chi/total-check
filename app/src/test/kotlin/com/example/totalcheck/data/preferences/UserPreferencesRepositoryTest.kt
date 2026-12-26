@@ -220,4 +220,95 @@ class UserPreferencesRepositoryTest {
         assertEquals(AppLanguage.SYSTEM, snapshot.appLanguage)
         assertEquals(TagCatalog.DEFAULT_SEED_TAGS, snapshot.globalTags)
     }
+
+    @Test
+    fun checklistLiveProgressStyles_persistsPrunesDefaultsToleratesCorruptAndSurvivesBackupOverwrite() = runBlocking {
+        // Default is CONTINUOUS when unset
+        assertTrue(repository.checklistLiveProgressStyles.first().isEmpty())
+        assertEquals(LiveProgressBarStyle.CONTINUOUS, repository.readChecklistLiveProgressStyle(10L))
+
+        // Persist STEP_LOCATOR for checklist 10 and 99 (orphan checklist tolerated)
+        repository.setChecklistLiveProgressStyle(10L, LiveProgressBarStyle.STEP_LOCATOR)
+        repository.setChecklistLiveProgressStyle(99L, LiveProgressBarStyle.STEP_LOCATOR)
+        repository.setChecklistLiveProgressStyle(0L, LiveProgressBarStyle.STEP_LOCATOR)
+        assertEquals(
+            mapOf(10L to LiveProgressBarStyle.STEP_LOCATOR, 99L to LiveProgressBarStyle.STEP_LOCATOR),
+            repository.checklistLiveProgressStyles.first(),
+        )
+        assertEquals(LiveProgressBarStyle.STEP_LOCATOR, repository.readChecklistLiveProgressStyle(10L))
+
+        // Full backup overwrite must NOT clear local-only checklistLiveProgressStyles
+        repository.applyFullBackupPreferencesAtomically(
+            backupPrefs = AppBackupPreferences(
+                isDarkMode = true,
+                useDynamicColor = false,
+                appLanguage = AppLanguage.SYSTEM,
+            ),
+            globalTags = TagCatalog.DEFAULT_SEED_TAGS,
+            checklistTagPools = emptyMap(),
+            checklistDisplayConfigs = emptyMap(),
+        )
+        assertEquals(LiveProgressBarStyle.STEP_LOCATOR, repository.readChecklistLiveProgressStyle(10L))
+        assertEquals(LiveProgressBarStyle.STEP_LOCATOR, repository.readChecklistLiveProgressStyle(99L))
+
+        // Setting back to CONTINUOUS prunes entry cleanly
+        repository.setChecklistLiveProgressStyle(10L, LiveProgressBarStyle.CONTINUOUS)
+        assertFalse(repository.checklistLiveProgressStyles.first().containsKey(10L))
+        assertEquals(LiveProgressBarStyle.CONTINUOUS, repository.readChecklistLiveProgressStyle(10L))
+
+        // Corrupt JSON or unknown enum value falls back safely to CONTINUOUS
+        dataStore.edit { prefs ->
+            prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON] = "{\"10\":\"UNKNOWN_STYLE\",\"20\":\"STEP_LOCATOR\",\"bad\":\"STEP_LOCATOR\"}"
+        }
+        assertEquals(mapOf(20L to LiveProgressBarStyle.STEP_LOCATOR), repository.readChecklistLiveProgressStyles())
+        assertEquals(LiveProgressBarStyle.CONTINUOUS, repository.readChecklistLiveProgressStyle(10L))
+
+        dataStore.edit { prefs ->
+            prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON] = "not-json"
+        }
+        assertTrue(repository.readChecklistLiveProgressStyles().isEmpty())
+    }
+
+    @Test
+    fun activeLiveSessionRecord_preservesBackwardCompatibilityAndPreviewItemIdRoundTrip() {
+        // Legacy JSON without previewItemId deserializes cleanly with previewItemId = null
+        val legacyJson = """[{"checklistId":10,"startAtMillis":1000,"endAtMillis":61000,"source":"MANUAL","dismissed":false}]"""
+        val legacyDecoded = ActiveLiveSessionRecord.deserializeList(legacyJson)
+        assertEquals(1, legacyDecoded.size)
+        assertEquals(10L, legacyDecoded.single().checklistId)
+        assertEquals(LiveSessionSource.MANUAL, legacyDecoded.single().source)
+        assertNull(legacyDecoded.single().pendingCloseAtMillis)
+        assertNull(legacyDecoded.single().previewItemId)
+        assertEquals("checklist:10", legacyDecoded.single().sessionKey)
+
+        // Checklist session preserves previewItemId; item session drops previewItemId
+        val records = listOf(
+            ActiveLiveSessionRecord(
+                checklistId = 10L,
+                startAtMillis = 1_000L,
+                endAtMillis = 61_000L,
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+                previewItemId = 42L,
+            ),
+            ActiveLiveSessionRecord(
+                checklistId = 10L,
+                startAtMillis = 1_000L,
+                endAtMillis = 61_000L,
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+                itemId = 5L,
+                pendingCloseAtMillis = 5_000L,
+                previewItemId = 99L,
+            ),
+        )
+        val roundTripped = ActiveLiveSessionRecord.deserializeList(ActiveLiveSessionRecord.serializeList(records))
+        assertEquals(2, roundTripped.size)
+        assertEquals(42L, roundTripped[0].previewItemId)
+        assertEquals("checklist:10", roundTripped[0].sessionKey)
+        assertEquals(5L, roundTripped[1].itemId)
+        assertEquals(5_000L, roundTripped[1].pendingCloseAtMillis)
+        assertNull(roundTripped[1].previewItemId)
+        assertEquals("item:5", roundTripped[1].sessionKey)
+    }
 }

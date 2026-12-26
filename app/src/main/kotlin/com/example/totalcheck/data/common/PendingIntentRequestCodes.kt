@@ -19,14 +19,16 @@ object PendingIntentRequestCodes {
     const val WIDGET_OPEN_APP = 0x08
     const val WIDGET_OPEN_APP_ADD = 0x09
 
-    // ---- 提醒與延後鬧鐘子系統（0x10..0x14） ----
+    // ---- 提醒與延後鬧鐘子系統（0x10..0x16） ----
     const val REMINDER_FIRE = 0x10
     const val REMINDER_SHOW_ALARM = 0x11
     const val REMINDER_SNOOZE = 0x12
     const val KIND_LIVE_SESSION_END_ALARM = 0x13
     const val KIND_LIVE_ITEM_SESSION_END_ALARM = 0x14
+    const val KIND_LIVE_EXPIRING_WARN = 0x15
+    const val KIND_LIVE_ITEM_EXPIRING_WARN = 0x16
 
-    // ---- 通知欄動作子系統（0x20..0x2D，0x2F 保留給 PoC 測試） ----
+    // ---- 通知欄動作子系統（0x20..0x2E, 0x30..0x32，0x2F 保留給 PoC 測試） ----
     const val NOTIF_CONTENT = 0x20
     const val NOTIF_SNOOZE_ACTION = 0x21
     const val NOTIF_MARK_ALL_ACTION = 0x22
@@ -41,7 +43,11 @@ object PendingIntentRequestCodes {
     const val KIND_LIVE_ITEM_SESSION_DISMISS = 0x2B
     const val KIND_LIVE_ITEM_SESSION_OPEN = 0x2C
     const val KIND_LIVE_CHECKLIST_MARK_ITEM = 0x2D
+    const val KIND_LIVE_PREVIEW_PREV = 0x2E
     const val NOTIF_LIVE_UPDATE_POC = 0x2F
+    const val KIND_LIVE_PREVIEW_NEXT = 0x30
+    const val KIND_LIVE_EXTEND_30M = 0x31
+    const val KIND_LIVE_ITEM_EXTEND_30M = 0x32
 
     fun encode(kind: Int, id: Int): Int =
         ((kind and 0xFF) shl 24) or (id and 0x00FFFFFF)
@@ -56,6 +62,13 @@ object PendingIntentRequestCodes {
             encode(KIND_LIVE_SESSION_END_ALARM, checklistId)
         }
 
+    fun encodeLiveSessionExpiringWarn(checklistId: Long, itemId: Long? = null): Int =
+        if (itemId != null && itemId > 0L) {
+            encode(KIND_LIVE_ITEM_EXPIRING_WARN, itemId)
+        } else {
+            encode(KIND_LIVE_EXPIRING_WARN, checklistId)
+        }
+
     fun encodeLiveSessionDismiss(checklistId: Long, itemId: Long? = null): Int =
         if (itemId != null && itemId > 0L) {
             encode(KIND_LIVE_ITEM_SESSION_DISMISS, itemId)
@@ -68,5 +81,12 @@ object PendingIntentRequestCodes {
             encode(KIND_LIVE_ITEM_SESSION_OPEN, itemId)
         } else {
             encode(KIND_LIVE_SESSION_OPEN, checklistId)
+        }
+
+    fun encodeLiveSessionExtend30m(checklistId: Long, itemId: Long? = null): Int =
+        if (itemId != null && itemId > 0L) {
+            encode(KIND_LIVE_ITEM_EXTEND_30M, itemId)
+        } else {
+            encode(KIND_LIVE_EXTEND_30M, checklistId)
         }
 }

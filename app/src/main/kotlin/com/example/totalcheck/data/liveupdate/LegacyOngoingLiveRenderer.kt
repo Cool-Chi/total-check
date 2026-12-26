@@ -23,8 +23,26 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
             LiveUpdateNotificationChannels.ensureLiveSessionChannel(appContext)
             val localizedContext = AppLanguageManager.wrapContext(appContext)
             val formattedEndTime = LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
-            val body = LiveSessionSurfaceHelper.formatBodyText(localizedContext, snapshot, formattedEndTime)
             val untilShort = LiveSessionSurfaceHelper.formatUntilShort(localizedContext, formattedEndTime)
+            val effectiveAccentArgb = HyperIslandLiveRenderer.resolveEffectiveAccentArgb(
+                accentArgb = snapshot.accentArgb,
+                isExpiringSoon = snapshot.isExpiringSoon,
+                isPendingCloseUndo = snapshot.isPendingCloseUndo,
+            )
+            val displayTitle = if (snapshot.isItemSession) {
+                snapshot.title
+            } else {
+                snapshot.resolvedPreviewItemTitle ?: snapshot.title
+            }
+            val displayContent = if (snapshot.isItemSession) {
+                LiveSessionSurfaceHelper.formatBodyText(localizedContext, snapshot, formattedEndTime)
+            } else {
+                LiveSessionSurfaceHelper.formatChecklistProgressContent(
+                    localizedContext = localizedContext,
+                    snapshot = snapshot,
+                    formattedEndTime = formattedEndTime,
+                )
+            }
             val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(
                 context = appContext,
                 checklistId = snapshot.checklistId,
@@ -45,15 +63,27 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
             } else {
                 null
             }
-            val checklistNextPendingIntent = LiveSessionSurfaceHelper.buildChecklistNextItemDonePendingIntent(
+            val checklistMarkPendingIntent = LiveSessionSurfaceHelper.buildChecklistNextItemDonePendingIntent(
                 context = appContext,
                 snapshot = snapshot,
             )
-            val standardChecklistActionLabel = if (checklistNextPendingIntent != null) {
-                LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel(localizedContext, snapshot)
+            val checklistMarkActionLabel = if (checklistMarkPendingIntent != null) {
+                LiveSessionSurfaceHelper.formatChecklistNextActionLabel(localizedContext)
             } else {
                 null
             }
+            val nextPreviewPendingIntent = if (!snapshot.isItemSession && snapshot.safeUncheckedCount >= 2) {
+                LiveSessionSurfaceHelper.buildChecklistPreviewNextPendingIntent(appContext, snapshot.checklistId)
+            } else {
+                null
+            }
+            val extend30mPendingIntent = LiveSessionSurfaceHelper.buildExtend30mPendingIntent(
+                context = appContext,
+                checklistId = snapshot.checklistId,
+                itemId = snapshot.itemId,
+            )
+            val extend30mLabel = LiveSessionSurfaceHelper.formatExtend30mActionLabel(localizedContext)
+            val nextItemLabel = LiveSessionSurfaceHelper.formatNextItemActionLabel(localizedContext)
             val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
 
             val progressMax = if (snapshot.isItemSession) 100 else snapshot.safeTotalCount.coerceAtLeast(1)
@@ -65,10 +95,10 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
 
             val builder = NotificationCompat.Builder(appContext, LIVE_SESSION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_bell)
-                .setContentTitle(snapshot.title)
-                .setContentText(body)
-                .setSubText(untilShort)
-                .setColor(snapshot.accentArgb)
+                .setContentTitle(displayTitle)
+                .setContentText(displayContent)
+                .setSubText(if (snapshot.isItemSession) untilShort else snapshot.title)
+                .setColor(effectiveAccentArgb)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setOngoing(true)
@@ -81,13 +111,29 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
                 .setContentIntent(openIntent)
                 .setDeleteIntent(dismissIntent)
 
+            if (snapshot.isSilentUpdate) {
+                builder.setSilent(true)
+            }
             if (emojiBitmap != null) {
                 builder.setLargeIcon(emojiBitmap)
             }
-            if (itemActionPendingIntent != null && itemActionLabel != null) {
-                builder.addAction(0, itemActionLabel, itemActionPendingIntent)
-            } else if (checklistNextPendingIntent != null && standardChecklistActionLabel != null) {
-                builder.addAction(0, standardChecklistActionLabel, checklistNextPendingIntent)
+            if (snapshot.isItemSession) {
+                if (itemActionPendingIntent != null && itemActionLabel != null) {
+                    builder.addAction(0, itemActionLabel, itemActionPendingIntent)
+                }
+                if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
+                    builder.addAction(0, extend30mLabel, extend30mPendingIntent)
+                }
+            } else {
+                if (checklistMarkPendingIntent != null && checklistMarkActionLabel != null) {
+                    builder.addAction(0, checklistMarkActionLabel, checklistMarkPendingIntent)
+                }
+                if (extend30mPendingIntent != null) {
+                    builder.addAction(0, extend30mLabel, extend30mPendingIntent)
+                }
+                if (nextPreviewPendingIntent != null) {
+                    builder.addAction(0, nextItemLabel, nextPreviewPendingIntent)
+                }
             }
 
             val notification = builder.build()

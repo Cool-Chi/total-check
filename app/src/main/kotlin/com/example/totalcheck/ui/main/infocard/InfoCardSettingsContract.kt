@@ -1,6 +1,7 @@
 package com.example.totalcheck.ui.main.infocard
 
 import androidx.compose.runtime.Immutable
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import java.time.Instant
 import java.time.ZoneId
@@ -17,6 +18,8 @@ internal data class ChecklistLiveSessionActions(
     val onStartManualLiveSession: () -> Unit = {},
     val onStopLiveSession: () -> Unit = {},
     val onNotificationPermissionDenied: () -> Unit = {},
+    val progressBarStyle: LiveProgressBarStyle = LiveProgressBarStyle.CONTINUOUS,
+    val onSelectProgressBarStyle: (LiveProgressBarStyle) -> Unit = {},
 )
 
 internal fun formatLiveSessionEndTime(

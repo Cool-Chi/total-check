@@ -118,6 +118,11 @@ class UserPreferencesRepository internal constructor(
         ActiveLiveSessionRecord.deserializeList(prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON])
     }
 
+    /** 本機限定：各清單即時動態進度樣式映射（預設 CONTINUOUS，不納入跨機備份覆寫） */
+    val checklistLiveProgressStyles: Flow<Map<Long, LiveProgressBarStyle>> = dataStore.data.map { prefs ->
+        LiveProgressBarStyle.deserializeMap(prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON])
+    }
+
     suspend fun addOrUpdateTag(tag: TagDefinition) {
         val cleanName = TagCatalog.sanitizeTagName(tag.name)
         if (cleanName.isEmpty()) return
@@ -703,6 +708,39 @@ class UserPreferencesRepository internal constructor(
         val encoded = ActiveLiveSessionRecord.serializeList(records)
         dataStore.edit { prefs ->
             prefs[UserPreferencesKeys.KEY_ACTIVE_LIVE_SESSIONS_JSON] = encoded
+        }
+    }
+
+    suspend fun readChecklistLiveProgressStyles(): Map<Long, LiveProgressBarStyle> {
+        val prefs = dataStore.data.first()
+        return LiveProgressBarStyle.deserializeMap(prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON])
+    }
+
+    suspend fun readChecklistLiveProgressStyle(checklistId: Long): LiveProgressBarStyle {
+        if (checklistId <= 0L) return LiveProgressBarStyle.CONTINUOUS
+        return readChecklistLiveProgressStyles()[checklistId] ?: LiveProgressBarStyle.CONTINUOUS
+    }
+
+    suspend fun setChecklistLiveProgressStyle(
+        checklistId: Long,
+        style: LiveProgressBarStyle,
+    ) {
+        if (checklistId <= 0L) return
+        dataStore.edit { prefs ->
+            val current = LiveProgressBarStyle.deserializeMap(
+                prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON]
+            ).toMutableMap()
+            if (style == LiveProgressBarStyle.CONTINUOUS) {
+                current.remove(checklistId)
+            } else {
+                current[checklistId] = style
+            }
+            if (current.isEmpty()) {
+                prefs.remove(UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON)
+            } else {
+                prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON] =
+                    LiveProgressBarStyle.serializeMap(current)
+            }
         }
     }
 }

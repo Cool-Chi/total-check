@@ -19,6 +19,7 @@ import com.example.totalcheck.data.parser.ParsedItemDraft
 import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
+import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.SoundSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
@@ -394,6 +395,12 @@ class MainViewModel(
         mode: LiveUpdateChannelMode,
         onUpdated: () -> Unit = {},
     ) = liveUpdateCoordinator.setLiveUpdateChannelMode(mode, onUpdated)
+
+    fun setChecklistLiveProgressStyle(
+        checklistId: Long,
+        style: LiveProgressBarStyle,
+        onUpdated: () -> Unit = {},
+    ) = liveUpdateCoordinator.setChecklistLiveProgressStyle(checklistId, style, onUpdated)
 
     // ---- Tag & filter delegation ----
 

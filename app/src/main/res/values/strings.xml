@@ -545,7 +545,12 @@
     <string name="live_session_content_until">%1$d/%2$d ready · Until %3$s</string>
     <string name="live_session_content_empty_until">No items yet · Until %1$s</string>
     <string name="live_session_until_short">Until %1$s</string>
+    <string name="live_session_until_compact">Until %1$s</string>
     <string name="live_session_next_item_hint">Next: %1$s</string>
+    <string name="live_action_prev_item">Prev</string>
+    <string name="live_action_next_item">Next</string>
+    <string name="live_action_extend_30m">+30m</string>
+    <string name="live_checklist_step_indicator">%1$d/%2$d</string>
     <string name="quick_add_notif_title">Quick Add</string>
     <string name="quick_add_notif_subtitle">%1$s · %2$d/%3$d</string>
     <string name="quick_add_notif_subtitle_empty">%1$s · No items yet</string>
@@ -566,6 +571,9 @@
     <string name="cd_reminder_live_icon_clear">Clear custom icon</string>
     <string name="settings_live_update_title">Live Update</string>
     <string name="settings_live_update_active_status">Until %1$s · %2$dm left</string>
+    <string name="settings_live_progress_style_label">Live progress style</string>
+    <string name="settings_live_progress_style_continuous">Continuous</string>
+    <string name="settings_live_progress_style_step_locator">Step locator</string>
     <string name="action_start_live_session_60m">Start Live Update (60m)</string>
     <string name="action_stop_live_session">Stop Live Update</string>
     <string name="snackbar_live_session_started">Live Update started for 60 minutes</string>

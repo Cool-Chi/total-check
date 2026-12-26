@@ -40,7 +40,7 @@
 | UI-21 | 設定面板標籤管理區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/TagScopeSettingsCard.kt` | 清單空心標籤管理與原地再編輯, 儲存同步全清單項目與小工具 | ADR-010 |
 | UI-22 | 設定面板封存區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ArchivedItemsSettingsCard.kt` | 當前清單封存項目列表, 支援單項還原與永久刪除 | 無 |
 | UI-22b | 設定面板匯入匯出區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ImportExportSettingsCard.kt` | 單清單剪貼簿智慧匯入 (純文字/JSON) 與複製或儲存 JSON | 無 |
-| UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 手動啟動臨時即時動態, 語意文案範本與三區即時迷你示意表單 | ADR-016 |
+| UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 手動啟動臨時即時動態, 各清單即時動態進度樣式 (連續進度條/分段定位條), 語意文案範本與三區即時迷你示意表單 | ADR-016 |
 
 ## 4. 項目堆疊列表與項目卡片 (UI-23~UI-34)
 

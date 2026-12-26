@@ -29,7 +29,7 @@
 
 - 離線語音本機鍵 `voice_input_mode` 與 `voice_preferred_service` 排除跨機備份覆寫 (ADR-004)
 - 常駐快增本機鍵 `quick_add_notif_enabled` 與 `quick_add_checklist_id` 排除跨機備份覆寫; 目標失效回退首張, 零清單自動關閉 (ADR-017)
-- 即時動態本機鍵 `live_update_channel_mode` 與 `active_live_sessions_json` 排除跨機備份覆寫 (ADR-017)
+- 即時動態本機鍵 `live_update_channel_mode`, `active_live_sessions_json` (含清單可選 `previewItemId` 預覽游標, 向下相容舊紀錄) 與 `checklist_live_progress_styles_json` (各清單進度條風格 `CONTINUOUS` / `STEP_LOCATOR`, 預設 `CONTINUOUS`, 容錯忽略孤兒鍵) 排除跨機備份覆寫 (ADR-017)
 - `totalcheck_language_sync` 同步快取 `app_language` 供冷啟動與小工具零延遲讀取, 變更語系須以 `.commit()` 寫入 (ADR-015)
 
 ## 3. 備份與還原
@@ -55,13 +55,13 @@
 | `app/src/main/kotlin/com/example/totalcheck/data/common/PendingIntentRequestCodes.kt#encode` | 高 8 位 kind / 低 24 位 id 編碼 | `ADR-017` |
 | `app/src/main/kotlin/com/example/totalcheck/data/widget/TotalCheckWidgetReceiver.kt#ACTION_WIDGET_COMMAND` | 小工具 0x01~0x09 命令熱路徑 | `ADR-002` |
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/ReminderBroadcastReceiver.kt#onReceive` | 提醒延後 0x10~0x12/0x20~0x24 | `ADR-012, ADR-013` |
-| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveNotificationActionReceiver.kt#onReceive` | 雙軌 0x13~0x14/0x25~0x2D 接收器 | `ADR-017` |
+| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveNotificationActionReceiver.kt#onReceive` | 雙軌 0x13~0x16/0x25~0x2E/0x30~0x32 接收器 | `ADR-017` |
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/ReminderBootReceiver.kt#ReminderBootReceiver` | 系統廣播重掛排程與雙軌恢復 | `ADR-012, ADR-017` |
 
 - `AndroidManifest.xml` 僅允許 8 項純離線權限與 4 項離線語音 queries, 嚴禁宣告 `INTERNET` (Guard 1, ADR-004)
 - 4 組通知頻道與通知 ID 採高位命名空間隔離 (一般 / 軌道 A 清單 `0x20000000` / 軌道 A 單項目 `0x22000000` / 軌道 B `0x30000001` / PoC `0x200000F1..F2` 與 `0x21000003..05` 互不重疊), 杜絕跨子系統覆蓋 (ADR-016, ADR-017)
 - `PendingIntentRequestCodes` 以高 8 位 `kind` 與低 24 位 `id` 位元位移編碼, 杜絕跨子系統請求碼碰撞 (ADR-017)
 - 提醒通知 `0x20~0x24` 全採 `FLAG_IMMUTABLE`; 調時間強制 `PendingIntent.getActivity` 遵守 Trampoline 禁令, 排程成功才清原通知 (ADR-013)
-- `0x25` 為通知唯一允許 `FLAG_MUTABLE` (須顯式 `exported="false"` Receiver + Action + URI); `0x26~0x2D` 與 `0x2F` 一律 `FLAG_IMMUTABLE` (ADR-017)
+- `0x25` 為通知唯一允許 `FLAG_MUTABLE` (須顯式 `exported="false"` Receiver + Action + URI); `0x26~0x32` 一律 `FLAG_IMMUTABLE` (ADR-017)
 - 小工具 `0x01~0x09` 除 `0x01` 列表樣板依系統規定採 `FLAG_MUTABLE` 外一律 `FLAG_IMMUTABLE` (ADR-002)
 - `ReminderBootReceiver` 以 `goAsync()` + 10 秒 `PARTIAL_WAKE_LOCK` 重掛排程 (保留略過一次並補發 12h 內過期單次) 與雙軌通知 (ADR-012, ADR-017)

@@ -20,7 +20,7 @@ import kotlinx.coroutines.SupervisorJob
  * 雙軌通知背景動作接收器（exported="false"）：
  * 全程包覆 withBroadcastWakeLock（ADR-012）與 runSuspendCatching（禁吞 CancellationException），
  * 處理到點收島、手動滑掉標記 DISMISSED、單項目即時動態「已備／復原」按鈕、
- * 清單級即時動態逐項勾選與常駐快速新增 RemoteInput 置頂寫入。
+ * 清單級即時動態預覽切換／逐項勾選、延長 30 分鐘、臨期 30 分鐘預警鬧鐘與常駐快速新增 RemoteInput 置頂寫入。
  */
 class LiveNotificationActionReceiver : BroadcastReceiver() {
 
@@ -113,6 +113,55 @@ class LiveNotificationActionReceiver : BroadcastReceiver() {
                         }.getOrDefault(false)
                         if (changed) {
                             syncExternalSurfacesAfterItemToggle(appContext)
+                        }
+                    }
+                }
+
+                ACTION_LIVE_PREVIEW_PREV -> {
+                    if (checklistId > 0L) {
+                        runSuspendCatching {
+                            LiveSessionCoordinator.cycleChecklistPreview(
+                                context = appContext,
+                                checklistId = checklistId,
+                                delta = -1,
+                            )
+                        }
+                    }
+                }
+
+                ACTION_LIVE_PREVIEW_NEXT -> {
+                    if (checklistId > 0L) {
+                        runSuspendCatching {
+                            LiveSessionCoordinator.cycleChecklistPreview(
+                                context = appContext,
+                                checklistId = checklistId,
+                                delta = 1,
+                            )
+                        }
+                    }
+                }
+
+                ACTION_LIVE_EXTEND_30M -> {
+                    if (checklistId > 0L || itemId != null) {
+                        runSuspendCatching {
+                            LiveSessionCoordinator.extendSession30m(
+                                context = appContext,
+                                checklistId = checklistId,
+                                itemId = itemId,
+                            )
+                        }
+                    }
+                }
+
+                ACTION_LIVE_EXPIRING_WARN -> {
+                    if ((checklistId > 0L || itemId != null) && expectedEndAtMillis != null) {
+                        runSuspendCatching {
+                            LiveSessionCoordinator.handleExpiringWarningAlarm(
+                                context = appContext,
+                                checklistId = checklistId,
+                                expectedEndAtMillis = expectedEndAtMillis,
+                                itemId = itemId,
+                            )
                         }
                     }
                 }
@@ -212,6 +261,10 @@ class LiveNotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_LIVE_MARK_ITEM_DONE = "com.example.totalcheck.liveupdate.ACTION_LIVE_MARK_ITEM_DONE"
         const val ACTION_LIVE_UNDO_ITEM_DONE = "com.example.totalcheck.liveupdate.ACTION_LIVE_UNDO_ITEM_DONE"
         const val ACTION_LIVE_CHECKLIST_MARK_ITEM = "com.example.totalcheck.liveupdate.ACTION_LIVE_CHECKLIST_MARK_ITEM"
+        const val ACTION_LIVE_PREVIEW_PREV = "com.example.totalcheck.liveupdate.ACTION_LIVE_PREVIEW_PREV"
+        const val ACTION_LIVE_PREVIEW_NEXT = "com.example.totalcheck.liveupdate.ACTION_LIVE_PREVIEW_NEXT"
+        const val ACTION_LIVE_EXTEND_30M = "com.example.totalcheck.liveupdate.ACTION_LIVE_EXTEND_30M"
+        const val ACTION_LIVE_EXPIRING_WARN = "com.example.totalcheck.liveupdate.ACTION_LIVE_EXPIRING_WARN"
         const val ACTION_QUICK_ADD_REPLY = "com.example.totalcheck.liveupdate.ACTION_QUICK_ADD_REPLY"
 
         const val EXTRA_CHECKLIST_ID = "extra_live_checklist_id"
@@ -225,6 +278,10 @@ class LiveNotificationActionReceiver : BroadcastReceiver() {
             ACTION_LIVE_MARK_ITEM_DONE,
             ACTION_LIVE_UNDO_ITEM_DONE,
             ACTION_LIVE_CHECKLIST_MARK_ITEM,
+            ACTION_LIVE_PREVIEW_PREV,
+            ACTION_LIVE_PREVIEW_NEXT,
+            ACTION_LIVE_EXTEND_30M,
+            ACTION_LIVE_EXPIRING_WARN,
             ACTION_QUICK_ADD_REPLY,
         )
         private val receiverExceptionHandler = CoroutineExceptionHandler { _, _ -> }

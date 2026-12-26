@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import com.example.totalcheck.data.parser.ChecklistTransferCodec
 
 /**
@@ -17,9 +18,12 @@ object EmojiIconRenderer {
 
     const val DEFAULT_SIZE_PX = 96
     const val FORWARD_DOT_SIZE_PX = 48
+    const val DEFAULT_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
     private const val MIN_SIZE_PX = 24
     private const val MAX_SIZE_PX = 256
     private const val GLYPH_TEXT_SIZE_RATIO = 0.76f
+    private const val EXTEND_30M_TEXT_SIZE_RATIO = 0.42f
+    private const val EXTEND_30M_TEXT_SCALE_X = 0.92f
     private const val CHECK_STROKE_WIDTH_RATIO = 0.11f
     private const val UNDO_STROKE_WIDTH_RATIO = 0.105f
     private const val FORWARD_DOT_OUTER_GLOW_ALPHA = 0x4D
@@ -167,6 +171,36 @@ object EmojiIconRenderer {
             canvas.drawCircle(center, center, s * 0.34f, midGlowPaint)
             canvas.drawCircle(center, center, s * 0.24f, corePaint)
             canvas.drawCircle(center, center, s * 0.24f, ringPaint)
+            bitmap
+        }.getOrNull()
+    }
+
+    /**
+     * 以原生 Canvas + Paint 離線繪製 96x96 透明底偏白 (#F2F4F7) 精簡 "+30" 圖示 Bitmap，
+     * 供單項目即時動態臨期 30 分鐘時之第二顆右側圓鈕使用。
+     */
+    fun createExtend30mIconBitmap(
+        strokeColorArgb: Int = DEFAULT_ICON_STROKE_ARGB,
+        sizePx: Int = DEFAULT_SIZE_PX,
+    ): Bitmap? {
+        val safeSize = sizePx.coerceIn(MIN_SIZE_PX, MAX_SIZE_PX)
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.TRANSPARENT)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(
+                Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+            ).apply {
+                color = strokeColorArgb
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                textSize = safeSize * EXTEND_30M_TEXT_SIZE_RATIO
+                textScaleX = EXTEND_30M_TEXT_SCALE_X
+            }
+            val metrics = paint.fontMetrics
+            val centerX = safeSize / 2f
+            val baselineY = (safeSize / 2f) - ((metrics.ascent + metrics.descent) / 2f)
+            canvas.drawText("+30", centerX, baselineY, paint)
             bitmap
         }.getOrNull()
     }

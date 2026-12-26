@@ -545,7 +545,12 @@
     <string name="live_session_content_until">已備 %1$d/%2$d · 進行至 %3$s</string>
     <string name="live_session_content_empty_until">尚無項目 · 進行至 %1$s</string>
     <string name="live_session_until_short">進行至 %1$s</string>
+    <string name="live_session_until_compact">至 %1$s</string>
     <string name="live_session_next_item_hint">下一項：%1$s</string>
+    <string name="live_action_prev_item">上一項</string>
+    <string name="live_action_next_item">下一項</string>
+    <string name="live_action_extend_30m">+30 分</string>
+    <string name="live_checklist_step_indicator">第 %1$d/%2$d 項</string>
     <string name="quick_add_notif_title">快速新增項目</string>
     <string name="quick_add_notif_subtitle">%1$s · %2$d/%3$d</string>
     <string name="quick_add_notif_subtitle_empty">%1$s · 尚無項目</string>
@@ -566,6 +571,9 @@
     <string name="cd_reminder_live_icon_clear">清除自訂圖示</string>
     <string name="settings_live_update_title">即時動態</string>
     <string name="settings_live_update_active_status">進行至 %1$s · 剩餘 %2$d 分</string>
+    <string name="settings_live_progress_style_label">即時動態進度樣式</string>
+    <string name="settings_live_progress_style_continuous">連續進度條</string>
+    <string name="settings_live_progress_style_step_locator">分段定位條</string>
     <string name="action_start_live_session_60m">啟動即時動態（60 分鐘）</string>
     <string name="action_stop_live_session">結束即時動態</string>
     <string name="snackbar_live_session_started">已啟動即時動態（60 分鐘）</string>

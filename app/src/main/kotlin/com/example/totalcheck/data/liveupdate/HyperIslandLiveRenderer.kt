@@ -31,11 +31,13 @@ internal data class HyperIslandFloatConfig(
 )
 
 /**
- * 第一優先層（小米 / HyperOS）：複用驗證通過之 hyperisland_kit 焦點通知與進度環簽章，
- * 單項目模式採純圖示瘦身膠囊（未備小島純圖示、反悔態 100% 進度環）搭配頂層右側圓形圖示鈕 (addAction)；
- * 清單級模式於展開態掛載 addHiddenAction + setHintInfo 逐項清點提示條（採透明高對比 Bitmap 圖示消除實心方塊）；
- * 深色毛玻璃按鈕底色與偏白筆畫 (#F2F4F7) 經色盤正規化，重繪或反悔態套用靜默更新旗標，
- * 全程包覆 runCatching，任何建構或系統異常回傳 false 交由路由器自動降級。
+ * 第一優先層（小米 / HyperOS）：複用經實機驗證之 hyperisland_kit:0.4.5 焦點通知與進度環簽章：
+ * - 清單級模式採三段式互動版面：setBaseInfo(預覽項標題 + 清單名膠囊 + 風格進度列與截止時間) +
+ *   頂層右側勾選圓鈕 addAction(✓) + 底部 addHiddenAction + setTextButtons（3 顆或 1 顆膠囊按鈕），
+ *   移除 setHintInfo 且不呼叫 setProgressBar / setStepProgress。
+ * - 單項目模式採純圖示瘦身膠囊搭配右側圓鈕（✓ / ↶），臨期 <= 30 分鐘且非反悔態時追加第二顆中性深灰 +30 圓鈕。
+ * - 臨期 <= 30 分鐘且非反悔態時，進度環與主動作圓鈕套用柔和琥珀橘微視覺提示；
+ *   所有靜默更新、反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false)。
  */
 class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
@@ -49,13 +51,39 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             LiveUpdateNotificationChannels.ensureLiveSessionChannel(appContext)
             val localizedContext = AppLanguageManager.wrapContext(appContext)
             val formattedEndTime = LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
-            val body = LiveSessionSurfaceHelper.formatBodyText(localizedContext, snapshot, formattedEndTime)
             val untilShort = LiveSessionSurfaceHelper.formatUntilShort(localizedContext, formattedEndTime)
+            val effectiveAccentArgb = resolveEffectiveAccentArgb(
+                accentArgb = snapshot.accentArgb,
+                isExpiringSoon = snapshot.isExpiringSoon,
+                isPendingCloseUndo = snapshot.isPendingCloseUndo,
+            )
+            val effectiveButtonSeedArgb = resolveEffectiveButtonSeedArgb(
+                accentArgb = snapshot.accentArgb,
+                isExpiringSoon = snapshot.isExpiringSoon,
+                isPendingCloseUndo = snapshot.isPendingCloseUndo,
+            )
+            val effectiveAccentHex = ThemeColorMath.formatHex(effectiveAccentArgb)
+
+            val displayTitle = if (snapshot.isItemSession) {
+                snapshot.title
+            } else {
+                snapshot.resolvedPreviewItemTitle ?: snapshot.title
+            }
+            val displayContent = if (snapshot.isItemSession) {
+                LiveSessionSurfaceHelper.formatBodyText(localizedContext, snapshot, formattedEndTime)
+            } else {
+                LiveSessionSurfaceHelper.formatChecklistProgressContent(
+                    localizedContext = localizedContext,
+                    snapshot = snapshot,
+                    formattedEndTime = formattedEndTime,
+                )
+            }
             val bigIslandTitle = if (snapshot.isItemSession) {
                 ""
             } else {
                 LiveSessionSurfaceHelper.formatPrimaryBadgeText(localizedContext, snapshot)
             }
+
             val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(
                 context = appContext,
                 checklistId = snapshot.checklistId,
@@ -76,27 +104,34 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             } else {
                 null
             }
-            val checklistNextPendingIntent = LiveSessionSurfaceHelper.buildChecklistNextItemDonePendingIntent(
+            val checklistMarkPendingIntent = LiveSessionSurfaceHelper.buildChecklistNextItemDonePendingIntent(
                 context = appContext,
                 snapshot = snapshot,
             )
-            val checklistNextHintText = if (checklistNextPendingIntent != null) {
-                LiveSessionSurfaceHelper.formatChecklistNextItemHintText(localizedContext, snapshot)
-            } else {
-                null
-            }
-            val checklistNextActionLabel = if (checklistNextPendingIntent != null) {
+            val checklistMarkActionLabel = if (checklistMarkPendingIntent != null) {
                 LiveSessionSurfaceHelper.formatChecklistNextActionLabel(localizedContext)
             } else {
                 null
             }
-            val standardChecklistActionLabel = if (checklistNextPendingIntent != null) {
-                LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel(localizedContext, snapshot)
+            val prevPendingIntent = if (!snapshot.isItemSession && snapshot.safeUncheckedCount >= 2) {
+                LiveSessionSurfaceHelper.buildChecklistPreviewPrevPendingIntent(appContext, snapshot.checklistId)
             } else {
                 null
             }
+            val nextPendingIntent = if (!snapshot.isItemSession && snapshot.safeUncheckedCount >= 2) {
+                LiveSessionSurfaceHelper.buildChecklistPreviewNextPendingIntent(appContext, snapshot.checklistId)
+            } else {
+                null
+            }
+            val extend30mPendingIntent = LiveSessionSurfaceHelper.buildExtend30mPendingIntent(
+                context = appContext,
+                checklistId = snapshot.checklistId,
+                itemId = snapshot.itemId,
+            )
+            val prevLabel = LiveSessionSurfaceHelper.formatPrevItemActionLabel(localizedContext)
+            val nextLabel = LiveSessionSurfaceHelper.formatNextItemActionLabel(localizedContext)
+            val extend30mLabel = LiveSessionSurfaceHelper.formatExtend30mActionLabel(localizedContext)
 
-            val accentHex = snapshot.accentHex
             val progressPercent = snapshot.progressPercent
             val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
             val appPicture = if (emojiBitmap != null) {
@@ -113,98 +148,166 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             val floatConfig = resolveFloatConfig(
                 isPendingCloseUndo = snapshot.isPendingCloseUndo,
                 isUpdateRedraw = isUpdateRedraw,
+                isSilentUpdate = snapshot.isSilentUpdate,
             )
 
             val hyperIslandBuilder = HyperIslandNotification.Builder(
                 appContext,
                 LIVE_SESSION_CHANNEL_ID,
-                snapshot.title,
+                displayTitle,
             )
                 .setEnableFloat(floatConfig.enableFloat)
                 .setIslandFirstFloat(floatConfig.islandFirstFloat)
                 .setReopen(floatConfig.reopen)
 
-            if (!snapshot.isItemSession &&
-                checklistNextPendingIntent != null &&
-                checklistNextHintText != null &&
-                checklistNextActionLabel != null
-            ) {
-                val nextActionStyle = resolveItemCircleActionStyle(
-                    accentArgb = snapshot.accentArgb,
-                    isPendingCloseUndo = false,
+            if (!snapshot.isItemSession) {
+                val neutralPillColors = resolveItemActionColors(
+                    accentArgb = effectiveButtonSeedArgb,
+                    isPendingCloseUndo = true,
                 )
-                val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(nextActionStyle.iconStrokeArgb)
-                val nextAction = if (checkBitmap != null) {
-                    HyperAction(
-                        key = HYPER_ISLAND_CHECKLIST_NEXT_ACTION_KEY,
-                        title = checklistNextActionLabel,
-                        bitmap = checkBitmap,
-                        pendingIntent = checklistNextPendingIntent,
-                        actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
-                        actionBgColor = nextActionStyle.actionBgColorHex,
-                    )
-                } else {
-                    val nextActionColors = resolveItemActionColors(
-                        accentArgb = snapshot.accentArgb,
+                val extendPillColors = if (snapshot.isExpiringSoon) {
+                    resolveItemActionColors(
+                        accentArgb = EXPIRING_AMBER_BUTTON_SEED_ARGB,
                         isPendingCloseUndo = false,
                     )
-                    HyperAction(
-                        key = HYPER_ISLAND_CHECKLIST_NEXT_ACTION_KEY,
-                        title = checklistNextActionLabel,
-                        pendingIntent = checklistNextPendingIntent,
-                        actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
-                        bgColor = nextActionColors.bgColor,
-                        bgColorDark = nextActionColors.bgColorDark,
-                        titleColor = nextActionColors.titleColor,
-                        titleColorDark = nextActionColors.titleColorDark,
-                    )
-                }
-                hyperIslandBuilder.addHiddenAction(nextAction)
-            }
-
-            hyperIslandBuilder.setBaseInfo(
-                title = snapshot.title,
-                content = body,
-                pictureKey = HYPER_ISLAND_PIC_KEY,
-            )
-
-            if (snapshot.isItemSession && itemActionPendingIntent != null && itemActionLabel != null) {
-                val circleStyle = resolveItemCircleActionStyle(
-                    accentArgb = snapshot.accentArgb,
-                    isPendingCloseUndo = snapshot.isPendingCloseUndo,
-                )
-                val actionBitmap = if (snapshot.isPendingCloseUndo) {
-                    EmojiIconRenderer.renderUndoIconBitmap(circleStyle.iconStrokeArgb)
                 } else {
-                    EmojiIconRenderer.renderCheckIconBitmap(circleStyle.iconStrokeArgb)
+                    neutralPillColors
                 }
-                if (actionBitmap != null) {
-                    val itemAction = HyperAction(
-                        key = HYPER_ISLAND_ITEM_ACTION_KEY,
-                        title = itemActionLabel,
-                        bitmap = actionBitmap,
-                        pendingIntent = itemActionPendingIntent,
+                val textButtons = ArrayList<HyperAction>(3)
+                if (prevPendingIntent != null && nextPendingIntent != null && extend30mPendingIntent != null) {
+                    val prevAction = HyperAction(
+                        key = HYPER_ISLAND_CHECKLIST_PREV_KEY,
+                        title = prevLabel,
+                        pendingIntent = prevPendingIntent,
                         actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
-                        actionBgColor = circleStyle.actionBgColorHex,
+                        bgColor = neutralPillColors.bgColor,
+                        bgColorDark = neutralPillColors.bgColorDark,
+                        titleColor = neutralPillColors.titleColor,
+                        titleColorDark = neutralPillColors.titleColorDark,
                     )
-                    hyperIslandBuilder.addAction(itemAction)
+                    val extendAction = HyperAction(
+                        key = HYPER_ISLAND_CHECKLIST_EXTEND_KEY,
+                        title = extend30mLabel,
+                        pendingIntent = extend30mPendingIntent,
+                        actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                        bgColor = extendPillColors.bgColor,
+                        bgColorDark = extendPillColors.bgColorDark,
+                        titleColor = extendPillColors.titleColor,
+                        titleColorDark = extendPillColors.titleColorDark,
+                    )
+                    val nextAction = HyperAction(
+                        key = HYPER_ISLAND_CHECKLIST_NEXT_KEY,
+                        title = nextLabel,
+                        pendingIntent = nextPendingIntent,
+                        actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                        bgColor = neutralPillColors.bgColor,
+                        bgColorDark = neutralPillColors.bgColorDark,
+                        titleColor = neutralPillColors.titleColor,
+                        titleColorDark = neutralPillColors.titleColorDark,
+                    )
+                    textButtons.add(prevAction)
+                    textButtons.add(extendAction)
+                    textButtons.add(nextAction)
+                } else if (extend30mPendingIntent != null) {
+                    val extendAction = HyperAction(
+                        key = HYPER_ISLAND_CHECKLIST_EXTEND_KEY,
+                        title = extend30mLabel,
+                        pendingIntent = extend30mPendingIntent,
+                        actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                        bgColor = extendPillColors.bgColor,
+                        bgColorDark = extendPillColors.bgColorDark,
+                        titleColor = extendPillColors.titleColor,
+                        titleColorDark = extendPillColors.titleColorDark,
+                    )
+                    textButtons.add(extendAction)
                 }
-            } else if (!snapshot.isItemSession &&
-                checklistNextPendingIntent != null &&
-                checklistNextHintText != null &&
-                checklistNextActionLabel != null
-            ) {
-                hyperIslandBuilder.setHintInfo(
-                    title = checklistNextHintText,
-                    actionKey = HYPER_ISLAND_CHECKLIST_NEXT_ACTION_KEY,
+
+                for (button in textButtons) {
+                    hyperIslandBuilder.addHiddenAction(button)
+                }
+
+                hyperIslandBuilder.setBaseInfo(
+                    title = displayTitle,
+                    specialTitle = snapshot.title,
+                    content = displayContent,
+                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                    colorSpecialBg = SPECIAL_TITLE_BG_HEX,
+                    colorSpecialTitle = GLASS_ICON_STROKE_HEX,
                 )
+
+                if (textButtons.isNotEmpty()) {
+                    hyperIslandBuilder.setTextButtons(*textButtons.toTypedArray())
+                }
+
+                if (checklistMarkPendingIntent != null && checklistMarkActionLabel != null) {
+                    val circleStyle = resolveItemCircleActionStyle(
+                        accentArgb = effectiveButtonSeedArgb,
+                        isPendingCloseUndo = false,
+                    )
+                    val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(circleStyle.iconStrokeArgb)
+                    if (checkBitmap != null) {
+                        val doneCircleAction = HyperAction(
+                            key = HYPER_ISLAND_CHECKLIST_DONE_ACTION_KEY,
+                            title = checklistMarkActionLabel,
+                            bitmap = checkBitmap,
+                            pendingIntent = checklistMarkPendingIntent,
+                            actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                            actionBgColor = circleStyle.actionBgColorHex,
+                        )
+                        hyperIslandBuilder.addAction(doneCircleAction)
+                    }
+                }
+            } else {
+                hyperIslandBuilder.setBaseInfo(
+                    title = displayTitle,
+                    content = displayContent,
+                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                )
+
+                if (itemActionPendingIntent != null && itemActionLabel != null) {
+                    val circleStyle = resolveItemCircleActionStyle(
+                        accentArgb = effectiveButtonSeedArgb,
+                        isPendingCloseUndo = snapshot.isPendingCloseUndo,
+                    )
+                    val actionBitmap = if (snapshot.isPendingCloseUndo) {
+                        EmojiIconRenderer.renderUndoIconBitmap(circleStyle.iconStrokeArgb)
+                    } else {
+                        EmojiIconRenderer.renderCheckIconBitmap(circleStyle.iconStrokeArgb)
+                    }
+                    if (actionBitmap != null) {
+                        val itemAction = HyperAction(
+                            key = HYPER_ISLAND_ITEM_ACTION_KEY,
+                            title = itemActionLabel,
+                            bitmap = actionBitmap,
+                            pendingIntent = itemActionPendingIntent,
+                            actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                            actionBgColor = circleStyle.actionBgColorHex,
+                        )
+                        hyperIslandBuilder.addAction(itemAction)
+                    }
+                }
+
+                if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
+                    val extendBitmap = EmojiIconRenderer.createExtend30mIconBitmap(GLASS_ICON_STROKE_ARGB)
+                    if (extendBitmap != null) {
+                        val extendCircleAction = HyperAction(
+                            key = HYPER_ISLAND_ITEM_EXTEND_KEY,
+                            title = extend30mLabel,
+                            bitmap = extendBitmap,
+                            pendingIntent = extend30mPendingIntent,
+                            actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                            actionBgColor = UNDO_GLASS_BG_HEX,
+                        )
+                        hyperIslandBuilder.addAction(extendCircleAction)
+                    }
+                }
             }
 
             hyperIslandBuilder.setBigIslandProgressCircle(
                 pictureKey = HYPER_ISLAND_PIC_KEY,
                 title = bigIslandTitle,
                 progress = progressPercent,
-                color = accentHex,
+                color = effectiveAccentHex,
             )
 
             if (snapshot.isItemSession && !snapshot.isPendingCloseUndo) {
@@ -214,7 +317,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 hyperIslandBuilder.setSmallIslandCircularProgress(
                     pictureKey = HYPER_ISLAND_PIC_KEY,
                     progress = smallIslandProgress,
-                    color = accentHex,
+                    color = effectiveAccentHex,
                     isCCW = false,
                 )
             }
@@ -231,10 +334,10 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
             val notifBuilder = NotificationCompat.Builder(appContext, LIVE_SESSION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_bell)
-                .setContentTitle(snapshot.title)
-                .setContentText(body)
-                .setSubText(untilShort)
-                .setColor(snapshot.accentArgb)
+                .setContentTitle(displayTitle)
+                .setContentText(displayContent)
+                .setSubText(if (snapshot.isItemSession) untilShort else snapshot.title)
+                .setColor(effectiveAccentArgb)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setOngoing(true)
@@ -253,13 +356,29 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                         builder
                     },
                 )
+            if (snapshot.isSilentUpdate) {
+                notifBuilder.setSilent(true)
+            }
             if (emojiBitmap != null) {
                 notifBuilder.setLargeIcon(emojiBitmap)
             }
-            if (itemActionPendingIntent != null && itemActionLabel != null) {
-                notifBuilder.addAction(0, itemActionLabel, itemActionPendingIntent)
-            } else if (checklistNextPendingIntent != null && standardChecklistActionLabel != null) {
-                notifBuilder.addAction(0, standardChecklistActionLabel, checklistNextPendingIntent)
+            if (snapshot.isItemSession) {
+                if (itemActionPendingIntent != null && itemActionLabel != null) {
+                    notifBuilder.addAction(0, itemActionLabel, itemActionPendingIntent)
+                }
+                if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
+                    notifBuilder.addAction(0, extend30mLabel, extend30mPendingIntent)
+                }
+            } else {
+                if (checklistMarkPendingIntent != null && checklistMarkActionLabel != null) {
+                    notifBuilder.addAction(0, checklistMarkActionLabel, checklistMarkPendingIntent)
+                }
+                if (extend30mPendingIntent != null) {
+                    notifBuilder.addAction(0, extend30mLabel, extend30mPendingIntent)
+                }
+                if (nextPendingIntent != null) {
+                    notifBuilder.addAction(0, nextLabel, nextPendingIntent)
+                }
             }
 
             val notification = notifBuilder.build()
@@ -287,7 +406,11 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
     companion object {
         private const val HYPER_ISLAND_PIC_KEY = "pic.totalcheck.live_session"
         private const val HYPER_ISLAND_ITEM_ACTION_KEY = "act.totalcheck.live_item_toggle"
-        private const val HYPER_ISLAND_CHECKLIST_NEXT_ACTION_KEY = "act.totalcheck.live_checklist_next_done"
+        private const val HYPER_ISLAND_ITEM_EXTEND_KEY = "act.totalcheck.live_item_extend30m"
+        private const val HYPER_ISLAND_CHECKLIST_DONE_ACTION_KEY = "act.totalcheck.live_checklist_done"
+        private const val HYPER_ISLAND_CHECKLIST_PREV_KEY = "act.totalcheck.live_checklist_prev"
+        private const val HYPER_ISLAND_CHECKLIST_EXTEND_KEY = "act.totalcheck.live_checklist_extend30m"
+        private const val HYPER_ISLAND_CHECKLIST_NEXT_KEY = "act.totalcheck.live_checklist_next"
         private const val ACTION_INTENT_TYPE_BROADCAST = 2
 
         private const val CONTRAST_LIGHT_TEXT_ARGB: Int = 0xFFFFFFFF.toInt()
@@ -297,8 +420,11 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
         internal const val GLASS_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
         internal const val GLASS_ICON_STROKE_HEX = "#F2F4F7"
+        internal const val SPECIAL_TITLE_BG_HEX = "#33FFFFFF"
         internal const val UNDO_GLASS_BG_ARGB: Int = 0xFF4B5563.toInt()
         internal const val UNDO_GLASS_BG_HEX = "#4B5563"
+        internal const val EXPIRING_AMBER_ACCENT_ARGB: Int = 0xFFF59E0B.toInt()
+        internal const val EXPIRING_AMBER_BUTTON_SEED_ARGB: Int = 0xFFD97706.toInt()
 
         private const val MIN_GLASS_STROKE_CONTRAST = 4.5
         private const val MIN_GLASS_BG_LUMINANCE = 0.055
@@ -310,6 +436,30 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         private const val GLASS_LIGHTNESS_CEILING = 0.56f
         private const val GLASS_LIGHTNESS_STEP = 0.02f
         private const val GLASS_MAX_ADJUST_STEPS = 20
+
+        internal fun resolveEffectiveAccentArgb(
+            accentArgb: Int,
+            isExpiringSoon: Boolean,
+            isPendingCloseUndo: Boolean,
+        ): Int {
+            return if (isExpiringSoon && !isPendingCloseUndo) {
+                EXPIRING_AMBER_ACCENT_ARGB
+            } else {
+                accentArgb
+            }
+        }
+
+        internal fun resolveEffectiveButtonSeedArgb(
+            accentArgb: Int,
+            isExpiringSoon: Boolean,
+            isPendingCloseUndo: Boolean,
+        ): Int {
+            return if (isExpiringSoon && !isPendingCloseUndo) {
+                EXPIRING_AMBER_BUTTON_SEED_ARGB
+            } else {
+                accentArgb
+            }
+        }
 
         internal fun resolveContrastTextArgb(backgroundArgb: Int): Int {
             val opaqueBg = ThemeColorMath.normalizeOpaqueArgb(backgroundArgb)
@@ -331,7 +481,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         }
 
         /**
-         * 純 Kotlin 深色毛玻璃色盤正規化（供 HyperIslandLiveRenderer、POC 與後續 Phase 4 共用）：
+         * 純 Kotlin 深色毛玻璃色盤正規化（供 HyperIslandLiveRenderer 與 POC 共用）：
          * 將任意主題強調色正規化為適合深色半透明毛玻璃背景之中明度／中飽和度按鈕底色，
          * 同時確保與偏白符號 (#F2F4F7) 具備 WCAG >= 4.5 對比度，且相對亮度 >= 0.055 不融入黑色底板。
          */
@@ -388,8 +538,9 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         internal fun resolveFloatConfig(
             isPendingCloseUndo: Boolean,
             isUpdateRedraw: Boolean,
+            isSilentUpdate: Boolean = false,
         ): HyperIslandFloatConfig {
-            val suppressFloat = isPendingCloseUndo || isUpdateRedraw
+            val suppressFloat = isPendingCloseUndo || isUpdateRedraw || isSilentUpdate
             return HyperIslandFloatConfig(
                 enableFloat = !suppressFloat,
                 islandFirstFloat = !suppressFloat,
@@ -400,6 +551,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         internal fun resolveItemCircleActionStyle(
             accentArgb: Int,
             isPendingCloseUndo: Boolean,
+            isExpiringSoon: Boolean = false,
         ): HyperIslandCircleActionStyle {
             if (isPendingCloseUndo) {
                 return HyperIslandCircleActionStyle(
@@ -407,7 +559,12 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                     iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
                 )
             }
-            val normalizedBg = normalizeDarkGlassButtonBgArgb(accentArgb)
+            val seedArgb = resolveEffectiveButtonSeedArgb(
+                accentArgb = accentArgb,
+                isExpiringSoon = isExpiringSoon,
+                isPendingCloseUndo = false,
+            )
+            val normalizedBg = normalizeDarkGlassButtonBgArgb(seedArgb)
             return HyperIslandCircleActionStyle(
                 actionBgColorHex = ThemeColorMath.formatHex(normalizedBg),
                 iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
