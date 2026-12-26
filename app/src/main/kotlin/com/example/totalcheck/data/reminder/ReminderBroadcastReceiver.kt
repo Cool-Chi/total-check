@@ -83,6 +83,8 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                                             context = appContext,
                                             checklistId = reminder.checklistId,
                                             endAtMillis = endAtMillis,
+                                            itemId = reminder.itemId,
+                                            iconEmoji = reminder.liveIconEmoji,
                                         )
                                     }
                                 }

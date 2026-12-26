@@ -9,7 +9,7 @@ import com.example.totalcheck.data.reminder.NotificationHelper
 
 /**
  * 第三優先層（API 26 至 35 預設與全版本兜底層）：標準 NotificationCompat 進行中進度條通知，
- * 搭配結束時間與原生倒數計時器確保全版本穩定呈現。
+ * 搭配結束時間、原生倒數計時器與單項目操作按鈕確保全版本穩定呈現。
  */
 class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
 
@@ -25,17 +25,36 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
             val formattedEndTime = LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
             val body = LiveSessionSurfaceHelper.formatBodyText(localizedContext, snapshot, formattedEndTime)
             val untilShort = LiveSessionSurfaceHelper.formatUntilShort(localizedContext, formattedEndTime)
-            val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(appContext, snapshot.checklistId)
+            val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(
+                context = appContext,
+                checklistId = snapshot.checklistId,
+                itemId = snapshot.itemId,
+            )
             val dismissIntent = LiveSessionSurfaceHelper.buildDismissPendingIntent(
                 context = appContext,
                 checklistId = snapshot.checklistId,
                 endAtMillis = snapshot.endAtMillis,
+                itemId = snapshot.itemId,
             )
+            val itemActionPendingIntent = LiveSessionSurfaceHelper.buildItemActionPendingIntent(
+                context = appContext,
+                snapshot = snapshot,
+            )
+            val itemActionLabel = if (itemActionPendingIntent != null) {
+                LiveSessionSurfaceHelper.formatItemActionLabel(localizedContext, snapshot)
+            } else {
+                null
+            }
+            val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
 
-            val progressMax = snapshot.safeTotalCount.coerceAtLeast(1)
-            val progressCurrent = snapshot.safeCheckedCount.coerceIn(0, progressMax)
+            val progressMax = if (snapshot.isItemSession) 100 else snapshot.safeTotalCount.coerceAtLeast(1)
+            val progressCurrent = if (snapshot.isItemSession) {
+                snapshot.progressPercent
+            } else {
+                snapshot.safeCheckedCount.coerceIn(0, progressMax)
+            }
 
-            val notification = NotificationCompat.Builder(appContext, LIVE_SESSION_CHANNEL_ID)
+            val builder = NotificationCompat.Builder(appContext, LIVE_SESSION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_bell)
                 .setContentTitle(snapshot.title)
                 .setContentText(body)
@@ -52,11 +71,19 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
                 .setProgress(progressMax, progressCurrent, false)
                 .setContentIntent(openIntent)
                 .setDeleteIntent(dismissIntent)
-                .build()
+
+            if (emojiBitmap != null) {
+                builder.setLargeIcon(emojiBitmap)
+            }
+            if (itemActionPendingIntent != null && itemActionLabel != null) {
+                builder.addAction(0, itemActionLabel, itemActionPendingIntent)
+            }
+
+            val notification = builder.build()
 
             try {
                 NotificationManagerCompat.from(appContext)
-                    .notify(liveSessionNotificationId(snapshot.checklistId), notification)
+                    .notify(snapshot.notificationId, notification)
                 true
             } catch (_: SecurityException) {
                 false

@@ -556,13 +556,28 @@ class ParserAndCodecTest {
             repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
             onlyIfUnchecked = true,
             isEnabled = true,
-            scheduleKind = ReminderEntity.KIND_REMINDER,
+            scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
-            windowEndMinuteOfDay = 9 * 60 + 30,
+            windowEndMinuteOfDay = 570,
+            liveIconEmoji = "🎒",
         )
-        // Item-level and AUTO_RESTORE reminders must be sanitized to liveUpdateEnabled=false, windowEnd=null
-        val itemAutoRestore = ReminderEntity(
+        val itemWindowReminder = ReminderEntity(
             id = 101L,
+            checklistId = 1L,
+            itemId = 10L,
+            hour = 8,
+            minute = 15,
+            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+            onlyIfUnchecked = true,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 540,
+            liveIconEmoji = "🔑",
+        )
+        // AUTO_RESTORE reminders must be sanitized to liveUpdateEnabled=false, windowEnd=null, liveIconEmoji=null
+        val itemAutoRestore = ReminderEntity(
+            id = 102L,
             checklistId = 1L,
             itemId = 10L,
             hour = 22,
@@ -570,9 +585,10 @@ class ParserAndCodecTest {
             repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
             onlyIfUnchecked = false,
             isEnabled = true,
-            scheduleKind = ReminderEntity.KIND_AUTO_RESTORE,
+            scheduleKind = "AUTO_RESTORE",
             liveUpdateEnabled = true,
-            windowEndMinuteOfDay = 23 * 60,
+            windowEndMinuteOfDay = 1380,
+            liveIconEmoji = "🔄",
         )
 
         // 1. Full app backup round-trip + exclusion of local-only v1.2.0 preference keys
@@ -585,7 +601,7 @@ class ParserAndCodecTest {
             globalTags = emptyList(),
             checklists = listOf(checklist),
             allItems = listOf(item),
-            allReminders = listOf(checklistWindowReminder, itemAutoRestore),
+            allReminders = listOf(checklistWindowReminder, itemWindowReminder, itemAutoRestore),
             checklistTagPools = emptyMap(),
             checklistDisplayConfigs = emptyMap(),
             exportedAtMillis = 1_765_000_000_000L,
@@ -598,11 +614,16 @@ class ParserAndCodecTest {
         val parsedBackup = AppBackupCodec.parseAppBackupJson(backupJson)
         assertTrue(parsedBackup is AppBackupParseResult.Success)
         val backupReminders = (parsedBackup as AppBackupParseResult.Success).payload.checklists.single().reminders
-        assertEquals(2, backupReminders.size)
+        assertEquals(3, backupReminders.size)
         assertTrue(backupReminders[0].liveUpdateEnabled)
-        assertEquals(9 * 60 + 30, backupReminders[0].windowEndMinuteOfDay)
-        assertFalse(backupReminders[1].liveUpdateEnabled)
-        assertNull(backupReminders[1].windowEndMinuteOfDay)
+        assertEquals(570, backupReminders[0].windowEndMinuteOfDay)
+        assertEquals("🎒", backupReminders[0].liveIconEmoji)
+        assertTrue(backupReminders[1].liveUpdateEnabled)
+        assertEquals(540, backupReminders[1].windowEndMinuteOfDay)
+        assertEquals("🔑", backupReminders[1].liveIconEmoji)
+        assertFalse(backupReminders[2].liveUpdateEnabled)
+        assertNull(backupReminders[2].windowEndMinuteOfDay)
+        assertNull(backupReminders[2].liveIconEmoji)
 
         // 2. Single-checklist transfer JSON round-trip
         val transferJson = ChecklistTransferCodec.buildFullChecklistJson(
@@ -610,19 +631,24 @@ class ParserAndCodecTest {
             allItems = listOf(item),
             checklistTags = emptyList(),
             globalTagPool = emptyList(),
-            reminders = listOf(checklistWindowReminder, itemAutoRestore),
+            reminders = listOf(checklistWindowReminder, itemWindowReminder, itemAutoRestore),
             exportedAtMillis = 1_765_000_000_000L,
         )
         val parsedTransfer = ChecklistTransferCodec.parseClipboardPayload(transferJson)
         assertTrue(parsedTransfer is ClipboardImportPayload.FullChecklistJson)
         val transferReminders = (parsedTransfer as ClipboardImportPayload.FullChecklistJson).payload.reminders
-        assertEquals(2, transferReminders.size)
+        assertEquals(3, transferReminders.size)
         assertTrue(transferReminders[0].liveUpdateEnabled)
-        assertEquals(9 * 60 + 30, transferReminders[0].windowEndMinuteOfDay)
-        assertFalse(transferReminders[1].liveUpdateEnabled)
-        assertNull(transferReminders[1].windowEndMinuteOfDay)
+        assertEquals(570, transferReminders[0].windowEndMinuteOfDay)
+        assertEquals("🎒", transferReminders[0].liveIconEmoji)
+        assertTrue(transferReminders[1].liveUpdateEnabled)
+        assertEquals(540, transferReminders[1].windowEndMinuteOfDay)
+        assertEquals("🔑", transferReminders[1].liveIconEmoji)
+        assertFalse(transferReminders[2].liveUpdateEnabled)
+        assertNull(transferReminders[2].windowEndMinuteOfDay)
+        assertNull(transferReminders[2].liveIconEmoji)
 
-        // 3. Legacy v1.1.0 backup missing liveUpdateEnabled & windowEndMinuteOfDay + invalid range sanitization
+        // 3. Legacy v1.1.0 / v1.2.0 backup missing liveUpdateEnabled, windowEndMinuteOfDay, liveIconEmoji + invalid range
         val legacyV110Json = """
             {
               "format": "totalcheck.app_backup.v1",
@@ -668,8 +694,10 @@ class ParserAndCodecTest {
         assertEquals(2, legacyReminders.size)
         assertFalse(legacyReminders[0].liveUpdateEnabled)
         assertNull(legacyReminders[0].windowEndMinuteOfDay)
+        assertNull(legacyReminders[0].liveIconEmoji)
         assertTrue(legacyReminders[1].liveUpdateEnabled)
         assertNull(legacyReminders[1].windowEndMinuteOfDay)
+        assertNull(legacyReminders[1].liveIconEmoji)
     }
 
     @Test
@@ -749,5 +777,77 @@ class ParserAndCodecTest {
             ),
             decodedMixed,
         )
+    }
+
+    @Test
+    fun liveIconEmojiAndItemSessions_roundTripWithV120BackwardCompatibility() {
+        assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji(null))
+        assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji("   "))
+        assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji("a\nb"))
+        assertEquals("🔑", ChecklistTransferCodec.sanitizeLiveIconEmoji("  🔑  "))
+        assertEquals("👨‍👩‍👧‍👦", ChecklistTransferCodec.sanitizeLiveIconEmoji("👨‍👩‍👧‍👦"))
+        assertEquals("🇹🇼", ChecklistTransferCodec.sanitizeLiveIconEmoji("🇹🇼"))
+
+        // Checklist session and multiple item sessions under the same checklistId coexist via sessionKey
+        val checklistRecord = ActiveLiveSessionRecord(
+            checklistId = 1L,
+            startAtMillis = 1_770_000_000_000L,
+            endAtMillis = 1_770_003_600_000L,
+            source = LiveSessionSource.SCHEDULED,
+            dismissed = false,
+            itemId = null,
+            iconEmoji = "🎒",
+            pendingCloseAtMillis = null,
+        )
+        val itemOne = ActiveLiveSessionRecord(
+            checklistId = 1L,
+            startAtMillis = 1_770_000_100_000L,
+            endAtMillis = 1_770_003_700_000L,
+            source = LiveSessionSource.SCHEDULED,
+            dismissed = false,
+            itemId = 1L,
+            iconEmoji = "💊",
+            pendingCloseAtMillis = 1_770_000_104_000L,
+        )
+        val itemTwo = ActiveLiveSessionRecord(
+            checklistId = 1L,
+            startAtMillis = 1_770_000_200_000L,
+            endAtMillis = 1_770_003_800_000L,
+            source = LiveSessionSource.MANUAL,
+            dismissed = false,
+            itemId = 2L,
+            iconEmoji = "👨‍👩‍👧‍👦",
+            pendingCloseAtMillis = null,
+        )
+        assertEquals("checklist:1", checklistRecord.sessionKey)
+        assertEquals("item:1", itemOne.sessionKey)
+        assertEquals("item:2", itemTwo.sessionKey)
+        assertFalse(checklistRecord.isItemSession)
+        assertTrue(itemOne.isItemSession)
+
+        val encoded = ActiveLiveSessionRecord.serializeList(listOf(checklistRecord, itemOne, itemTwo))
+        val decoded = ActiveLiveSessionRecord.deserializeList(encoded)
+        assertEquals(listOf(checklistRecord, itemOne, itemTwo), decoded)
+
+        // Legacy v1.2.0 5-field JSON without itemId / iconEmoji / pendingCloseAtMillis
+        val v120Json = """
+            [
+              {
+                "checklistId": 9,
+                "startAtMillis": 1000,
+                "endAtMillis": 5000,
+                "source": "SCHEDULED",
+                "dismissed": false
+              }
+            ]
+        """.trimIndent()
+        val decodedLegacy = ActiveLiveSessionRecord.deserializeList(v120Json)
+        assertEquals(1, decodedLegacy.size)
+        val legacyItem = decodedLegacy.single()
+        assertEquals("checklist:9", legacyItem.sessionKey)
+        assertFalse(legacyItem.isItemSession)
+        assertNull(legacyItem.itemId)
+        assertNull(legacyItem.iconEmoji)
+        assertNull(legacyItem.pendingCloseAtMillis)
     }
 }

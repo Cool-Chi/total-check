@@ -99,22 +99,50 @@ data class ActiveLiveSessionRecord(
     val endAtMillis: Long,
     val source: LiveSessionSource = LiveSessionSource.SCHEDULED,
     val dismissed: Boolean = false,
+    val itemId: Long? = null,
+    val iconEmoji: String? = null,
+    val pendingCloseAtMillis: Long? = null,
 ) {
+    val isItemSession: Boolean
+        get() = itemId != null && itemId > 0L
+
+    val sessionKey: String
+        get() = sessionKeyFor(checklistId = checklistId, itemId = itemId)
+
     companion object {
         const val EMPTY_JSON = "[]"
         private const val MAX_PARSE_DEPTH = 16
 
+        fun sessionKeyFor(checklistId: Long, itemId: Long? = null): String =
+            if (itemId != null && itemId > 0L) {
+                "item:$itemId"
+            } else {
+                "checklist:$checklistId"
+            }
+
         fun serializeList(records: List<ActiveLiveSessionRecord>): String {
             if (records.isEmpty()) return EMPTY_JSON
-            val deduped = LinkedHashMap<Long, ActiveLiveSessionRecord>(records.size)
+            val deduped = LinkedHashMap<String, ActiveLiveSessionRecord>(records.size)
             for (record in records) {
                 if (record.checklistId <= 0L || record.startAtMillis < 0L || record.endAtMillis <= record.startAtMillis) {
                     continue
                 }
-                deduped[record.checklistId] = record
+                val validItemId = record.itemId
+                if (validItemId != null && validItemId <= 0L) {
+                    continue
+                }
+                val normalized = record.copy(
+                    iconEmoji = record.iconEmoji?.trim()?.takeIf { it.isNotEmpty() },
+                    pendingCloseAtMillis = if (validItemId != null) {
+                        record.pendingCloseAtMillis?.takeIf { it > 0L }
+                    } else {
+                        null
+                    },
+                )
+                deduped[normalized.sessionKey] = normalized
             }
             if (deduped.isEmpty()) return EMPTY_JSON
-            val sb = StringBuilder(deduped.size * 96)
+            val sb = StringBuilder(deduped.size * 128)
             sb.append('[')
             var first = true
             for (record in deduped.values) {
@@ -130,6 +158,18 @@ data class ActiveLiveSessionRecord(
                 sb.append(record.source.storageCode)
                 sb.append("\",\"dismissed\":")
                 sb.append(record.dismissed)
+                if (record.itemId != null) {
+                    sb.append(",\"itemId\":")
+                    sb.append(record.itemId)
+                }
+                if (record.iconEmoji != null) {
+                    sb.append(",\"iconEmoji\":")
+                    appendJsonString(sb, record.iconEmoji)
+                }
+                if (record.pendingCloseAtMillis != null) {
+                    sb.append(",\"pendingCloseAtMillis\":")
+                    sb.append(record.pendingCloseAtMillis)
+                }
                 sb.append('}')
             }
             sb.append(']')
@@ -143,7 +183,7 @@ data class ActiveLiveSessionRecord(
                 PureJsonReader(trimmed).parseRootArray()
             }.getOrNull() ?: return emptyList()
 
-            val deduped = LinkedHashMap<Long, ActiveLiveSessionRecord>(parsedArray.size)
+            val deduped = LinkedHashMap<String, ActiveLiveSessionRecord>(parsedArray.size)
             for (entry in parsedArray) {
                 val map = entry as? Map<*, *> ?: continue
                 val checklistId = (map["checklistId"] as? Long)?.takeIf { it > 0L } ?: continue
@@ -155,15 +195,59 @@ data class ActiveLiveSessionRecord(
                     null -> false
                     else -> continue
                 }
-                deduped[checklistId] = ActiveLiveSessionRecord(
+                val itemId = when (val rawItemId = map["itemId"]) {
+                    null -> null
+                    is Long -> rawItemId.takeIf { it > 0L } ?: continue
+                    else -> continue
+                }
+                val iconEmoji = when (val rawEmoji = map["iconEmoji"]) {
+                    null -> null
+                    is String -> rawEmoji.trim().takeIf { it.isNotEmpty() }
+                    else -> continue
+                }
+                val pendingCloseAtMillis = when (val rawPendingClose = map["pendingCloseAtMillis"]) {
+                    null -> null
+                    is Long -> if (itemId != null) rawPendingClose.takeIf { it > 0L } else null
+                    else -> continue
+                }
+                val record = ActiveLiveSessionRecord(
                     checklistId = checklistId,
                     startAtMillis = startAtMillis,
                     endAtMillis = endAtMillis,
                     source = source,
                     dismissed = dismissed,
+                    itemId = itemId,
+                    iconEmoji = iconEmoji,
+                    pendingCloseAtMillis = pendingCloseAtMillis,
                 )
+                deduped[record.sessionKey] = record
             }
             return deduped.values.toList()
+        }
+
+        private fun appendJsonString(sb: StringBuilder, value: String) {
+            sb.append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\b' -> sb.append("\\b")
+                    '\u000C' -> sb.append("\\f")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> {
+                        if (ch.code < 0x20) {
+                            sb.append("\\u")
+                            val hex = ch.code.toString(16).padStart(4, '0')
+                            sb.append(hex)
+                        } else {
+                            sb.append(ch)
+                        }
+                    }
+                }
+            }
+            sb.append('"')
         }
 
         private class PureJsonReader(private val input: String) {

@@ -3,12 +3,17 @@ package com.example.totalcheck.data.liveupdate
 import android.content.Context
 import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.AppDatabase
+import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.reminder.ReminderScheduler
+import com.example.totalcheck.data.repository.ChecklistRepository
+import com.example.totalcheck.data.repository.NoOpLiveUpdateSyncPort
 import com.example.totalcheck.data.theme.CorePaletteArgb
+import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +38,18 @@ data class LiveChecklistProgress(
         get() = totalCount > 0 && checkedCount >= totalCount
 }
 
+/**
+ * 單項目之即時動態狀態摘要（純 Kotlin 資料模型，0 Compose 依賴）。
+ */
+data class LiveItemState(
+    val itemId: Long,
+    val checklistId: Long,
+    val itemLabel: String,
+    val checklistTitle: String,
+    val isChecked: Boolean,
+    val isArchived: Boolean = false,
+)
+
 enum class LiveSessionStartStatus {
     STARTED,
     ALREADY_COMPLETED,
@@ -42,6 +59,8 @@ enum class LiveSessionStartStatus {
 
 interface LiveSessionDataSource {
     suspend fun getChecklistProgress(checklistId: Long): LiveChecklistProgress?
+    suspend fun getItemState(itemId: Long): LiveItemState? = null
+    suspend fun setItemChecked(itemId: Long, isChecked: Boolean): Boolean = false
 }
 
 interface LiveSessionStateStore {
@@ -54,16 +73,35 @@ interface LiveSessionStateStore {
 interface LiveSessionAlarmPort {
     fun scheduleEndAlarm(checklistId: Long, endAtMillis: Long)
     fun cancelEndAlarm(checklistId: Long)
+    fun scheduleItemEndAlarm(checklistId: Long, itemId: Long, endAtMillis: Long) = Unit
+    fun cancelItemEndAlarm(itemId: Long) = Unit
 }
 
 interface LiveSessionRenderPort {
     fun render(snapshot: LiveSessionRenderSnapshot, mode: LiveUpdateChannelMode): LiveSurfaceBackend?
     fun cancel(checklistId: Long)
+    fun cancelItem(itemId: Long) = Unit
 }
 
 /**
+ * 單項目即時動態「已備 -> 4 秒可復原 -> 自動收島」延遲收尾計時埠（純 Kotlin 可測）。
+ */
+interface LiveSessionUndoTimerPort {
+    fun scheduleUndoFinalize(
+        itemId: Long,
+        delayMillis: Long,
+        onTimeout: suspend () -> Unit,
+    ) = Unit
+
+    fun cancelUndoFinalize(itemId: Long) = Unit
+}
+
+object NoOpLiveSessionUndoTimerPort : LiveSessionUndoTimerPort
+
+/**
  * 純 Kotlin 可測之軌道 A（Live Session）生命週期協調核心引擎：
- * 以單一 Mutex 序列化所有狀態轉換與通知推送，確保過期、全勾完自動收島與 DISMISSED 不重彈規則一致。
+ * 以單一 Mutex 序列化所有狀態轉換與通知推送，支援清單級與單項目即時動態並存、
+ * 4 秒按鈕反悔收島狀態機、過期自動收島與 DISMISSED 不重彈規則。
  */
 class LiveSessionCoordinatorEngine(
     private val dataSource: LiveSessionDataSource,
@@ -72,20 +110,27 @@ class LiveSessionCoordinatorEngine(
     private val renderPort: LiveSessionRenderPort,
     private val clock: () -> Long = System::currentTimeMillis,
     private val mutex: Mutex = Mutex(),
+    private val undoTimerPort: LiveSessionUndoTimerPort = NoOpLiveSessionUndoTimerPort,
 ) {
 
     suspend fun startScheduledSession(
         checklistId: Long,
         endAtMillis: Long,
+        itemId: Long? = null,
+        iconEmoji: String? = null,
     ): LiveSessionStartStatus = startSessionInternal(
         checklistId = checklistId,
         endAtMillis = endAtMillis,
         source = LiveSessionSource.SCHEDULED,
+        itemId = itemId,
+        iconEmoji = iconEmoji,
     )
 
     suspend fun startManualSession(
         checklistId: Long,
         durationMinutes: Long = LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES,
+        itemId: Long? = null,
+        iconEmoji: String? = null,
     ): LiveSessionStartStatus {
         if (durationMinutes <= 0L) return LiveSessionStartStatus.INVALID_WINDOW
         val endAtMillis = clock() + durationMinutes * MILLIS_PER_MINUTE
@@ -93,19 +138,262 @@ class LiveSessionCoordinatorEngine(
             checklistId = checklistId,
             endAtMillis = endAtMillis,
             source = LiveSessionSource.MANUAL,
+            itemId = itemId,
+            iconEmoji = iconEmoji,
         )
+    }
+
+    /**
+     * 儲存或更新排程後立即檢查當前時刻是否落於有效時段視窗內；
+     * 若命中則直接啟動（或重啟並清除先前 DISMISSED 標記）對應之清單或單項目即時動態。
+     */
+    suspend fun evaluateAndStartIfInWindow(
+        reminder: ReminderEntity,
+        nowMillis: Long = clock(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): LiveSessionStartStatus {
+        val bounds = LiveSessionWindowMath.resolveActiveWindowForNow(
+            reminder = reminder,
+            nowMillis = nowMillis,
+            zone = zone,
+        ) ?: return LiveSessionStartStatus.INVALID_WINDOW
+
+        return startSessionInternal(
+            checklistId = reminder.checklistId,
+            endAtMillis = bounds.endAtMillis,
+            source = LiveSessionSource.SCHEDULED,
+            itemId = reminder.itemId,
+            iconEmoji = reminder.liveIconEmoji,
+            startAtOverrideMillis = bounds.startAtMillis,
+        )
+    }
+
+    /**
+     * 使用者於超級島 / 通知按鈕點擊「已備」：
+     * 立即寫入 DB isChecked = true，切入 4 秒可復原寬限狀態並排程 4 秒協程計時與 5 秒保底鬧鐘。
+     */
+    suspend fun markItemDoneFromLiveSurface(itemId: Long): Boolean {
+        if (itemId <= 0L) return false
+        return mutex.withLock {
+            val now = clock()
+            val current = stateStore.readSessions()
+            val sessionKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = 0L, itemId = itemId)
+            val existing = current.firstOrNull { it.sessionKey == sessionKey } ?: return@withLock false
+            val itemState = dataSource.getItemState(itemId)
+            if (itemState == null || itemState.isArchived) {
+                cleanupSessionLocked(checklistId = existing.checklistId, itemId = itemId)
+                return@withLock false
+            }
+
+            if (!itemState.isChecked) {
+                val updated = dataSource.setItemChecked(itemId = itemId, isChecked = true)
+                if (!updated) return@withLock false
+            }
+
+            val pendingCloseAtMillis = now + UNDO_CLOSE_DELAY_MS
+            val updatedRecord = existing.copy(
+                dismissed = false,
+                pendingCloseAtMillis = pendingCloseAtMillis,
+            )
+            val nextSessions = current.map { record ->
+                if (record.sessionKey == sessionKey) updatedRecord else record
+            }
+            stateStore.writeSessions(nextSessions)
+
+            val mode = stateStore.readChannelMode()
+            val accentArgb = stateStore.readAccentArgb()
+            renderPort.render(
+                snapshot = buildItemSnapshot(
+                    record = updatedRecord,
+                    itemState = itemState.copy(isChecked = true),
+                    nowMillis = now,
+                    accentArgb = accentArgb,
+                    isPendingCloseUndo = true,
+                ),
+                mode = mode,
+            )
+
+            undoTimerPort.cancelUndoFinalize(itemId)
+            undoTimerPort.scheduleUndoFinalize(
+                itemId = itemId,
+                delayMillis = UNDO_CLOSE_DELAY_MS,
+            ) {
+                finalizePendingItemClose(
+                    itemId = itemId,
+                    expectedPendingCloseAtMillis = pendingCloseAtMillis,
+                )
+            }
+
+            val fallbackAlarmAt = minOf(updatedRecord.endAtMillis, now + UNDO_FALLBACK_ALARM_DELAY_MS)
+            if (fallbackAlarmAt > now) {
+                alarmPort.scheduleItemEndAlarm(
+                    checklistId = updatedRecord.checklistId,
+                    itemId = itemId,
+                    endAtMillis = fallbackAlarmAt,
+                )
+            }
+
+            reconcileSiblingChecklistSessionLocked(
+                checklistId = updatedRecord.checklistId,
+                now = now,
+                mode = mode,
+                accentArgb = accentArgb,
+            )
+            true
+        }
+    }
+
+    /**
+     * 使用者於 4 秒反悔寬限期內點擊「復原」：
+     * 取消收尾計時、將 DB 改回 isChecked = false、清除 pendingCloseAtMillis 並恢復原結束鬧鐘與「待備」呈現。
+     */
+    suspend fun undoItemDoneFromLiveSurface(itemId: Long): Boolean {
+        if (itemId <= 0L) return false
+        undoTimerPort.cancelUndoFinalize(itemId)
+        return mutex.withLock {
+            val now = clock()
+            val current = stateStore.readSessions()
+            val sessionKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = 0L, itemId = itemId)
+            val existing = current.firstOrNull { it.sessionKey == sessionKey } ?: return@withLock false
+            val itemState = dataSource.getItemState(itemId)
+            if (itemState == null || itemState.isArchived) {
+                cleanupSessionLocked(checklistId = existing.checklistId, itemId = itemId)
+                return@withLock false
+            }
+
+            val updated = dataSource.setItemChecked(itemId = itemId, isChecked = false)
+            if (!updated) return@withLock false
+
+            val mode = stateStore.readChannelMode()
+            val accentArgb = stateStore.readAccentArgb()
+
+            if (now >= existing.endAtMillis) {
+                stateStore.writeSessions(current.filterNot { it.sessionKey == sessionKey })
+                alarmPort.cancelItemEndAlarm(itemId)
+                renderPort.cancelItem(itemId)
+                reconcileSiblingChecklistSessionLocked(
+                    checklistId = existing.checklistId,
+                    now = now,
+                    mode = mode,
+                    accentArgb = accentArgb,
+                )
+                return@withLock true
+            }
+
+            val restoredRecord = existing.copy(
+                dismissed = false,
+                pendingCloseAtMillis = null,
+            )
+            val nextSessions = current.map { record ->
+                if (record.sessionKey == sessionKey) restoredRecord else record
+            }
+            stateStore.writeSessions(nextSessions)
+
+            alarmPort.scheduleItemEndAlarm(
+                checklistId = restoredRecord.checklistId,
+                itemId = itemId,
+                endAtMillis = restoredRecord.endAtMillis,
+            )
+            renderPort.render(
+                snapshot = buildItemSnapshot(
+                    record = restoredRecord,
+                    itemState = itemState.copy(isChecked = false),
+                    nowMillis = now,
+                    accentArgb = accentArgb,
+                    isPendingCloseUndo = false,
+                ),
+                mode = mode,
+            )
+
+            reconcileSiblingChecklistSessionLocked(
+                checklistId = restoredRecord.checklistId,
+                now = now,
+                mode = mode,
+                accentArgb = accentArgb,
+            )
+            true
+        }
+    }
+
+    /**
+     * 4 秒反悔寬限期到期後執行正式收島；若期間已被復原或已於外部改回未勾，則自動略過。
+     */
+    suspend fun finalizePendingItemClose(
+        itemId: Long,
+        expectedPendingCloseAtMillis: Long? = null,
+    ): Boolean {
+        if (itemId <= 0L) return false
+        return mutex.withLock {
+            val now = clock()
+            val current = stateStore.readSessions()
+            val sessionKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = 0L, itemId = itemId)
+            val existing = current.firstOrNull { it.sessionKey == sessionKey } ?: return@withLock false
+            val pendingAt = existing.pendingCloseAtMillis ?: return@withLock false
+            if (expectedPendingCloseAtMillis != null && pendingAt != expectedPendingCloseAtMillis) {
+                return@withLock false
+            }
+
+            val itemState = dataSource.getItemState(itemId)
+            if (itemState != null && !itemState.isArchived && !itemState.isChecked) {
+                val restored = existing.copy(pendingCloseAtMillis = null)
+                stateStore.writeSessions(
+                    current.map { record ->
+                        if (record.sessionKey == sessionKey) restored else record
+                    },
+                )
+                if (now < restored.endAtMillis) {
+                    alarmPort.scheduleItemEndAlarm(restored.checklistId, itemId, restored.endAtMillis)
+                    if (!restored.dismissed) {
+                        renderPort.render(
+                            snapshot = buildItemSnapshot(
+                                record = restored,
+                                itemState = itemState,
+                                nowMillis = now,
+                                accentArgb = stateStore.readAccentArgb(),
+                                isPendingCloseUndo = false,
+                            ),
+                            mode = stateStore.readChannelMode(),
+                        )
+                    }
+                }
+                return@withLock false
+            }
+
+            stateStore.writeSessions(current.filterNot { it.sessionKey == sessionKey })
+            undoTimerPort.cancelUndoFinalize(itemId)
+            alarmPort.cancelItemEndAlarm(itemId)
+            renderPort.cancelItem(itemId)
+            true
+        }
     }
 
     suspend fun stopSession(
         checklistId: Long,
         expectedEndAtMillis: Long? = null,
+        itemId: Long? = null,
     ): Boolean {
-        if (checklistId <= 0L) return false
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId == null && checklistId <= 0L) return false
+        val targetKey = ActiveLiveSessionRecord.sessionKeyFor(
+            checklistId = checklistId,
+            itemId = validItemId,
+        )
         return mutex.withLock {
             val now = clock()
             val current = stateStore.readSessions()
-            val existing = current.firstOrNull { it.checklistId == checklistId }
-            if (expectedEndAtMillis != null &&
+            val existing = current.firstOrNull { it.sessionKey == targetKey }
+
+            val isPendingUndoFallbackDue = validItemId != null &&
+                existing != null &&
+                existing.pendingCloseAtMillis != null &&
+                now >= existing.pendingCloseAtMillis
+
+            if (isPendingUndoFallbackDue) {
+                val itemState = dataSource.getItemState(validItemId)
+                if (itemState != null && !itemState.isArchived && !itemState.isChecked) {
+                    return@withLock false
+                }
+            } else if (expectedEndAtMillis != null &&
                 existing != null &&
                 existing.endAtMillis > expectedEndAtMillis &&
                 now < existing.endAtMillis
@@ -114,10 +402,16 @@ class LiveSessionCoordinatorEngine(
             }
 
             if (existing != null) {
-                stateStore.writeSessions(current.filterNot { it.checklistId == checklistId })
+                stateStore.writeSessions(current.filterNot { it.sessionKey == targetKey })
             }
-            alarmPort.cancelEndAlarm(checklistId)
-            renderPort.cancel(checklistId)
+            if (validItemId != null) {
+                undoTimerPort.cancelUndoFinalize(validItemId)
+                alarmPort.cancelItemEndAlarm(validItemId)
+                renderPort.cancelItem(validItemId)
+            } else {
+                alarmPort.cancelEndAlarm(checklistId)
+                renderPort.cancel(checklistId)
+            }
             true
         }
     }
@@ -125,32 +419,51 @@ class LiveSessionCoordinatorEngine(
     suspend fun markSessionDismissed(
         checklistId: Long,
         expectedEndAtMillis: Long? = null,
+        itemId: Long? = null,
     ): Boolean {
-        if (checklistId <= 0L) return false
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId == null && checklistId <= 0L) return false
+        val targetKey = ActiveLiveSessionRecord.sessionKeyFor(
+            checklistId = checklistId,
+            itemId = validItemId,
+        )
         return mutex.withLock {
             val now = clock()
             val current = stateStore.readSessions()
-            val existing = current.firstOrNull { it.checklistId == checklistId } ?: return@withLock false
+            val existing = current.firstOrNull { it.sessionKey == targetKey } ?: return@withLock false
             if (expectedEndAtMillis != null && existing.endAtMillis != expectedEndAtMillis) {
                 return@withLock false
             }
 
-            if (now >= existing.endAtMillis) {
-                stateStore.writeSessions(current.filterNot { it.checklistId == checklistId })
-                alarmPort.cancelEndAlarm(checklistId)
-                renderPort.cancel(checklistId)
+            if (validItemId != null) {
+                undoTimerPort.cancelUndoFinalize(validItemId)
+            }
+
+            if (now >= existing.endAtMillis || (validItemId != null && existing.pendingCloseAtMillis != null)) {
+                stateStore.writeSessions(current.filterNot { it.sessionKey == targetKey })
+                if (validItemId != null) {
+                    alarmPort.cancelItemEndAlarm(validItemId)
+                    renderPort.cancelItem(validItemId)
+                } else {
+                    alarmPort.cancelEndAlarm(checklistId)
+                    renderPort.cancel(checklistId)
+                }
                 return@withLock true
             }
 
             val updated = current.map { record ->
-                if (record.checklistId == checklistId) {
+                if (record.sessionKey == targetKey) {
                     record.copy(dismissed = true)
                 } else {
                     record
                 }
             }
             stateStore.writeSessions(updated)
-            renderPort.cancel(checklistId)
+            if (validItemId != null) {
+                renderPort.cancelItem(validItemId)
+            } else {
+                renderPort.cancel(checklistId)
+            }
             true
         }
     }
@@ -171,33 +484,86 @@ class LiveSessionCoordinatorEngine(
         checklistId: Long,
         endAtMillis: Long,
         source: LiveSessionSource,
+        itemId: Long? = null,
+        iconEmoji: String? = null,
+        startAtOverrideMillis: Long? = null,
     ): LiveSessionStartStatus {
-        if (checklistId <= 0L) return LiveSessionStartStatus.INVALID_WINDOW
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId == null && checklistId <= 0L) return LiveSessionStartStatus.INVALID_WINDOW
         return mutex.withLock {
             val now = clock()
             if (endAtMillis <= now) {
                 return@withLock LiveSessionStartStatus.INVALID_WINDOW
             }
 
+            val sanitizedEmoji = EmojiIconRenderer.sanitizeSingleEmoji(iconEmoji)
+
+            if (validItemId != null) {
+                val itemState = dataSource.getItemState(validItemId)
+                if (itemState == null || itemState.isArchived) {
+                    cleanupSessionLocked(checklistId = checklistId, itemId = validItemId)
+                    return@withLock LiveSessionStartStatus.CHECKLIST_NOT_FOUND
+                }
+                if (itemState.isChecked) {
+                    cleanupSessionLocked(checklistId = itemState.checklistId, itemId = validItemId)
+                    return@withLock LiveSessionStartStatus.ALREADY_COMPLETED
+                }
+
+                undoTimerPort.cancelUndoFinalize(validItemId)
+                val resolvedChecklistId = itemState.checklistId.takeIf { it > 0L } ?: checklistId
+                val newRecord = ActiveLiveSessionRecord(
+                    checklistId = resolvedChecklistId,
+                    startAtMillis = startAtOverrideMillis ?: now,
+                    endAtMillis = endAtMillis,
+                    source = source,
+                    dismissed = false,
+                    itemId = validItemId,
+                    iconEmoji = sanitizedEmoji,
+                    pendingCloseAtMillis = null,
+                )
+                val current = stateStore.readSessions()
+                val next = current.filterNot { it.sessionKey == newRecord.sessionKey } + newRecord
+                stateStore.writeSessions(next)
+
+                alarmPort.scheduleItemEndAlarm(resolvedChecklistId, validItemId, endAtMillis)
+
+                val mode = stateStore.readChannelMode()
+                val accentArgb = stateStore.readAccentArgb()
+                renderPort.render(
+                    snapshot = buildItemSnapshot(
+                        record = newRecord,
+                        itemState = itemState,
+                        nowMillis = now,
+                        accentArgb = accentArgb,
+                        isPendingCloseUndo = false,
+                    ),
+                    mode = mode,
+                )
+                return@withLock LiveSessionStartStatus.STARTED
+            }
+
             val progress = dataSource.getChecklistProgress(checklistId)
             if (progress == null) {
-                cleanupSingleLocked(checklistId)
+                cleanupSessionLocked(checklistId = checklistId, itemId = null)
                 return@withLock LiveSessionStartStatus.CHECKLIST_NOT_FOUND
             }
             if (progress.isAllChecked) {
-                cleanupSingleLocked(checklistId)
+                cleanupSessionLocked(checklistId = checklistId, itemId = null)
                 return@withLock LiveSessionStartStatus.ALREADY_COMPLETED
             }
 
             val newRecord = ActiveLiveSessionRecord(
                 checklistId = checklistId,
-                startAtMillis = now,
+                startAtMillis = startAtOverrideMillis ?: now,
                 endAtMillis = endAtMillis,
                 source = source,
                 dismissed = false,
+                itemId = null,
+                iconEmoji = sanitizedEmoji,
+                pendingCloseAtMillis = null,
             )
             val current = stateStore.readSessions()
-            val next = current.filterNot { it.checklistId == checklistId } + newRecord
+            val next = current.filterNot { it.sessionKey == newRecord.sessionKey } + newRecord
             stateStore.writeSessions(next)
 
             alarmPort.scheduleEndAlarm(checklistId, endAtMillis)
@@ -205,7 +571,7 @@ class LiveSessionCoordinatorEngine(
             val mode = stateStore.readChannelMode()
             val accentArgb = stateStore.readAccentArgb()
             renderPort.render(
-                snapshot = buildSnapshot(
+                snapshot = buildChecklistSnapshot(
                     record = newRecord,
                     progress = progress,
                     nowMillis = now,
@@ -217,13 +583,53 @@ class LiveSessionCoordinatorEngine(
         }
     }
 
-    private suspend fun cleanupSingleLocked(checklistId: Long) {
+    private suspend fun cleanupSessionLocked(checklistId: Long, itemId: Long?) {
+        val validItemId = itemId?.takeIf { it > 0L }
+        val targetKey = ActiveLiveSessionRecord.sessionKeyFor(
+            checklistId = checklistId,
+            itemId = validItemId,
+        )
         val current = stateStore.readSessions()
-        if (current.any { it.checklistId == checklistId }) {
-            stateStore.writeSessions(current.filterNot { it.checklistId == checklistId })
+        if (current.any { it.sessionKey == targetKey }) {
+            stateStore.writeSessions(current.filterNot { it.sessionKey == targetKey })
         }
-        alarmPort.cancelEndAlarm(checklistId)
-        renderPort.cancel(checklistId)
+        if (validItemId != null) {
+            undoTimerPort.cancelUndoFinalize(validItemId)
+            alarmPort.cancelItemEndAlarm(validItemId)
+            renderPort.cancelItem(validItemId)
+        } else if (checklistId > 0L) {
+            alarmPort.cancelEndAlarm(checklistId)
+            renderPort.cancel(checklistId)
+        }
+    }
+
+    private suspend fun reconcileSiblingChecklistSessionLocked(
+        checklistId: Long,
+        now: Long,
+        mode: LiveUpdateChannelMode,
+        accentArgb: Int,
+    ) {
+        if (checklistId <= 0L) return
+        val current = stateStore.readSessions()
+        val checklistKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = checklistId, itemId = null)
+        val record = current.firstOrNull { it.sessionKey == checklistKey } ?: return
+        val progress = dataSource.getChecklistProgress(checklistId)
+        val shouldClose = now >= record.endAtMillis || progress == null || progress.isAllChecked
+        if (shouldClose) {
+            stateStore.writeSessions(current.filterNot { it.sessionKey == checklistKey })
+            alarmPort.cancelEndAlarm(checklistId)
+            renderPort.cancel(checklistId)
+        } else if (!record.dismissed) {
+            renderPort.render(
+                snapshot = buildChecklistSnapshot(
+                    record = record,
+                    progress = progress,
+                    nowMillis = now,
+                    accentArgb = accentArgb,
+                ),
+                mode = mode,
+            )
+        }
     }
 
     private suspend fun reconcileLocked(rescheduleAlarms: Boolean) {
@@ -237,6 +643,92 @@ class LiveSessionCoordinatorEngine(
         var stateChanged = false
 
         for (record in current) {
+            if (record.isItemSession) {
+                val itemId = record.itemId!!
+                val itemState = dataSource.getItemState(itemId)
+                if (now >= record.endAtMillis || itemState == null || itemState.isArchived) {
+                    stateChanged = true
+                    undoTimerPort.cancelUndoFinalize(itemId)
+                    alarmPort.cancelItemEndAlarm(itemId)
+                    renderPort.cancelItem(itemId)
+                    continue
+                }
+
+                if (itemState.isChecked) {
+                    val pendingAt = record.pendingCloseAtMillis
+                    if (pendingAt == null || now >= pendingAt) {
+                        stateChanged = true
+                        undoTimerPort.cancelUndoFinalize(itemId)
+                        alarmPort.cancelItemEndAlarm(itemId)
+                        renderPort.cancelItem(itemId)
+                        continue
+                    }
+
+                    retained.add(record)
+                    if (rescheduleAlarms) {
+                        val fallbackAt = minOf(
+                            record.endAtMillis,
+                            pendingAt + (UNDO_FALLBACK_ALARM_DELAY_MS - UNDO_CLOSE_DELAY_MS),
+                        )
+                        if (fallbackAt > now) {
+                            alarmPort.scheduleItemEndAlarm(record.checklistId, itemId, fallbackAt)
+                        }
+                    }
+                    if (!record.dismissed) {
+                        renderPort.render(
+                            snapshot = buildItemSnapshot(
+                                record = record,
+                                itemState = itemState,
+                                nowMillis = now,
+                                accentArgb = accentArgb,
+                                isPendingCloseUndo = true,
+                            ),
+                            mode = mode,
+                        )
+                    }
+                    continue
+                }
+
+                // Item is unchecked.
+                if (record.pendingCloseAtMillis != null) {
+                    undoTimerPort.cancelUndoFinalize(itemId)
+                    val restored = record.copy(pendingCloseAtMillis = null)
+                    retained.add(restored)
+                    stateChanged = true
+                    alarmPort.scheduleItemEndAlarm(restored.checklistId, itemId, restored.endAtMillis)
+                    if (!restored.dismissed) {
+                        renderPort.render(
+                            snapshot = buildItemSnapshot(
+                                record = restored,
+                                itemState = itemState,
+                                nowMillis = now,
+                                accentArgb = accentArgb,
+                                isPendingCloseUndo = false,
+                            ),
+                            mode = mode,
+                        )
+                    }
+                } else {
+                    retained.add(record)
+                    if (rescheduleAlarms) {
+                        alarmPort.scheduleItemEndAlarm(record.checklistId, itemId, record.endAtMillis)
+                    }
+                    if (!record.dismissed) {
+                        renderPort.render(
+                            snapshot = buildItemSnapshot(
+                                record = record,
+                                itemState = itemState,
+                                nowMillis = now,
+                                accentArgb = accentArgb,
+                                isPendingCloseUndo = false,
+                            ),
+                            mode = mode,
+                        )
+                    }
+                }
+                continue
+            }
+
             val progress = dataSource.getChecklistProgress(record.checklistId)
             val shouldClose = now >= record.endAtMillis ||
                 progress == null ||
@@ -255,7 +747,7 @@ class LiveSessionCoordinatorEngine(
             }
             if (!record.dismissed) {
                 renderPort.render(
-                    snapshot = buildSnapshot(
+                    snapshot = buildChecklistSnapshot(
                         record = record,
                         progress = progress,
                         nowMillis = now,
@@ -271,7 +763,7 @@ class LiveSessionCoordinatorEngine(
         }
     }
 
-    private fun buildSnapshot(
+    private fun buildChecklistSnapshot(
         record: ActiveLiveSessionRecord,
         progress: LiveChecklistProgress,
         nowMillis: Long,
@@ -289,11 +781,43 @@ class LiveSessionCoordinatorEngine(
             endAtMillis = record.endAtMillis,
             remainingMinutes = remainingMinutes,
             accentArgb = accentArgb,
+            itemId = null,
+            iconEmoji = record.iconEmoji,
+            isPendingCloseUndo = false,
+            subtitle = null,
+        )
+    }
+
+    private fun buildItemSnapshot(
+        record: ActiveLiveSessionRecord,
+        itemState: LiveItemState,
+        nowMillis: Long,
+        accentArgb: Int,
+        isPendingCloseUndo: Boolean,
+    ): LiveSessionRenderSnapshot {
+        val remainingMillis = (record.endAtMillis - nowMillis).coerceAtLeast(0L)
+        val remainingMinutes = ((remainingMillis + MILLIS_PER_MINUTE - 1L) / MILLIS_PER_MINUTE)
+            .coerceAtLeast(1L)
+        return LiveSessionRenderSnapshot(
+            checklistId = itemState.checklistId,
+            title = itemState.itemLabel,
+            checkedCount = if (isPendingCloseUndo) 1 else 0,
+            totalCount = 1,
+            startAtMillis = record.startAtMillis,
+            endAtMillis = record.endAtMillis,
+            remainingMinutes = remainingMinutes,
+            accentArgb = accentArgb,
+            itemId = itemState.itemId,
+            iconEmoji = record.iconEmoji,
+            isPendingCloseUndo = isPendingCloseUndo,
+            subtitle = itemState.checklistTitle.takeIf { it.isNotBlank() },
         )
     }
 
     companion object {
         private const val MILLIS_PER_MINUTE = 60_000L
+        const val UNDO_CLOSE_DELAY_MS = 4_000L
+        const val UNDO_FALLBACK_ALARM_DELAY_MS = 5_000L
     }
 }
 
@@ -305,6 +829,8 @@ object LiveSessionCoordinator {
 
     const val DEFAULT_MANUAL_DURATION_MINUTES = 60L
     const val SYNC_DEBOUNCE_MS = 45L
+    const val UNDO_CLOSE_DELAY_MS = LiveSessionCoordinatorEngine.UNDO_CLOSE_DELAY_MS
+    const val UNDO_FALLBACK_ALARM_DELAY_MS = LiveSessionCoordinatorEngine.UNDO_FALLBACK_ALARM_DELAY_MS
 
     private val coordinatorMutex = Mutex()
     private val debounceLock = Any()
@@ -312,15 +838,20 @@ object LiveSessionCoordinator {
     private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private val router = LiveSurfaceRendererRouter()
+    private val undoTimerPort = AndroidLiveSessionUndoTimerPort(scope)
 
     suspend fun startScheduledSession(
         context: Context,
         checklistId: Long,
         endAtMillis: Long,
+        itemId: Long? = null,
+        iconEmoji: String? = null,
     ): LiveSessionStartStatus {
         return createEngine(context).startScheduledSession(
             checklistId = checklistId,
             endAtMillis = endAtMillis,
+            itemId = itemId,
+            iconEmoji = iconEmoji,
         )
     }
 
@@ -328,21 +859,48 @@ object LiveSessionCoordinator {
         context: Context,
         checklistId: Long,
         durationMinutes: Long = DEFAULT_MANUAL_DURATION_MINUTES,
+        itemId: Long? = null,
+        iconEmoji: String? = null,
     ): LiveSessionStartStatus {
         return createEngine(context).startManualSession(
             checklistId = checklistId,
             durationMinutes = durationMinutes,
+            itemId = itemId,
+            iconEmoji = iconEmoji,
         )
+    }
+
+    suspend fun evaluateAndStartIfInWindow(
+        context: Context,
+        reminder: ReminderEntity,
+    ): LiveSessionStartStatus {
+        return createEngine(context).evaluateAndStartIfInWindow(reminder = reminder)
+    }
+
+    suspend fun markItemDoneFromLiveSurface(
+        context: Context,
+        itemId: Long,
+    ): Boolean {
+        return createEngine(context).markItemDoneFromLiveSurface(itemId = itemId)
+    }
+
+    suspend fun undoItemDoneFromLiveSurface(
+        context: Context,
+        itemId: Long,
+    ): Boolean {
+        return createEngine(context).undoItemDoneFromLiveSurface(itemId = itemId)
     }
 
     suspend fun stopSession(
         context: Context,
         checklistId: Long,
         expectedEndAtMillis: Long? = null,
+        itemId: Long? = null,
     ): Boolean {
         return createEngine(context).stopSession(
             checklistId = checklistId,
             expectedEndAtMillis = expectedEndAtMillis,
+            itemId = itemId,
         )
     }
 
@@ -350,10 +908,12 @@ object LiveSessionCoordinator {
         context: Context,
         checklistId: Long,
         expectedEndAtMillis: Long? = null,
+        itemId: Long? = null,
     ): Boolean {
         return createEngine(context).markSessionDismissed(
             checklistId = checklistId,
             expectedEndAtMillis = expectedEndAtMillis,
+            itemId = itemId,
         )
     }
 
@@ -395,7 +955,37 @@ object LiveSessionCoordinator {
             alarmPort = AndroidLiveSessionAlarmPort(appContext),
             renderPort = AndroidLiveSessionRenderPort(appContext, router),
             mutex = coordinatorMutex,
+            undoTimerPort = undoTimerPort,
         )
+    }
+}
+
+private class AndroidLiveSessionUndoTimerPort(
+    private val scope: CoroutineScope,
+) : LiveSessionUndoTimerPort {
+    private val jobs = ConcurrentHashMap<Long, Job>()
+
+    override fun scheduleUndoFinalize(
+        itemId: Long,
+        delayMillis: Long,
+        onTimeout: suspend () -> Unit,
+    ) {
+        if (itemId <= 0L) return
+        jobs.remove(itemId)?.cancel()
+        val job = scope.launch {
+            delay(delayMillis.coerceAtLeast(0L))
+            runSuspendCatching {
+                onTimeout()
+            }
+        }
+        jobs[itemId] = job
+        job.invokeOnCompletion {
+            jobs.remove(itemId, job)
+        }
+    }
+
+    override fun cancelUndoFinalize(itemId: Long) {
+        jobs.remove(itemId)?.cancel()
     }
 }
 
@@ -413,6 +1003,37 @@ private class AndroidLiveSessionDataSource(
             checkedCount = checkedCount,
             totalCount = activeItems.size,
         )
+    }
+
+    override suspend fun getItemState(itemId: Long): LiveItemState? {
+        val dao = AppDatabase.getInstance(appContext).checklistDao()
+        val item = dao.getItemById(itemId) ?: return null
+        val checklist = dao.getChecklistById(item.checklistId) ?: return null
+        return LiveItemState(
+            itemId = item.id,
+            checklistId = checklist.id,
+            itemLabel = item.label,
+            checklistTitle = checklist.name,
+            isChecked = item.isChecked,
+            isArchived = item.isArchived,
+        )
+    }
+
+    override suspend fun setItemChecked(itemId: Long, isChecked: Boolean): Boolean {
+        val db = AppDatabase.getInstance(appContext)
+        val dao = db.checklistDao()
+        val existing = dao.getItemById(itemId) ?: return false
+        if (existing.isArchived) return false
+        val repository = ChecklistRepository(
+            context = appContext,
+            dao = dao,
+            reminderDao = db.reminderDao(),
+            itemStatusLogDao = db.itemStatusLogDao(),
+            database = db,
+            liveUpdateSyncPort = NoOpLiveUpdateSyncPort,
+        )
+        repository.setItemChecked(itemId = itemId, isChecked = isChecked)
+        return true
     }
 }
 
@@ -458,6 +1079,23 @@ private class AndroidLiveSessionAlarmPort(
             checklistId = checklistId,
         )
     }
+
+    override fun scheduleItemEndAlarm(checklistId: Long, itemId: Long, endAtMillis: Long) {
+        ReminderScheduler.scheduleLiveSessionEnd(
+            context = appContext,
+            checklistId = checklistId,
+            endAtMillis = endAtMillis,
+            itemId = itemId,
+        )
+    }
+
+    override fun cancelItemEndAlarm(itemId: Long) {
+        ReminderScheduler.cancelLiveSessionEnd(
+            context = appContext,
+            checklistId = 0L,
+            itemId = itemId,
+        )
+    }
 }
 
 private class AndroidLiveSessionRenderPort(
@@ -477,5 +1115,9 @@ private class AndroidLiveSessionRenderPort(
 
     override fun cancel(checklistId: Long) {
         router.cancel(appContext, checklistId)
+    }
+
+    override fun cancelItem(itemId: Long) {
+        router.cancel(appContext, checklistId = 0L, itemId = itemId)
     }
 }

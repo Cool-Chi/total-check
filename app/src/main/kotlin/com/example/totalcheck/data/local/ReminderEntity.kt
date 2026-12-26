@@ -40,7 +40,8 @@ data class ReminderEntity(
     val scheduleKind: String = KIND_REMINDER,
     val targetDateEpochDay: Long? = null,
     val liveUpdateEnabled: Boolean = false,
-    val windowEndMinuteOfDay: Int? = null
+    val windowEndMinuteOfDay: Int? = null,
+    val liveIconEmoji: String? = null
 ) {
     companion object {
         const val KIND_REMINDER = "REMINDER"

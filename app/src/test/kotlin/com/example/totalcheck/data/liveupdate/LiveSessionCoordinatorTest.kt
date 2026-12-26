@@ -1,6 +1,8 @@
 package com.example.totalcheck.data.liveupdate
 
 import android.content.Context
+import com.example.totalcheck.data.common.PendingIntentRequestCodes
+import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
@@ -9,10 +11,11 @@ import com.example.totalcheck.data.reminder.AlarmGateway
 import com.example.totalcheck.data.reminder.AlarmTarget
 import com.example.totalcheck.data.reminder.ReminderScheduleEngine
 import com.example.totalcheck.data.theme.CorePaletteArgb
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,9 +28,29 @@ class LiveSessionCoordinatorTest {
 
     private class FakeDataSource : LiveSessionDataSource, QuickAddDataSource {
         val checklists = LinkedHashMap<Long, LiveChecklistProgress>()
+        val items = LinkedHashMap<Long, LiveItemState>()
 
         override suspend fun getChecklistProgress(checklistId: Long): LiveChecklistProgress? =
             checklists[checklistId]
+
+        override suspend fun getItemState(itemId: Long): LiveItemState? =
+            items[itemId]
+
+        override suspend fun setItemChecked(itemId: Long, isChecked: Boolean): Boolean {
+            val existing = items[itemId] ?: return false
+            if (existing.isArchived) return false
+            if (existing.isChecked != isChecked) {
+                items[itemId] = existing.copy(isChecked = isChecked)
+                val parent = checklists[existing.checklistId]
+                if (parent != null) {
+                    val delta = if (isChecked) 1 else -1
+                    checklists[existing.checklistId] = parent.copy(
+                        checkedCount = (parent.checkedCount + delta).coerceIn(0, parent.totalCount),
+                    )
+                }
+            }
+            return true
+        }
 
         override suspend fun getAllChecklistsWithProgress(): List<LiveChecklistProgress> =
             checklists.values.toList()
@@ -53,6 +76,8 @@ class LiveSessionCoordinatorTest {
     private class FakeAlarmPort : LiveSessionAlarmPort {
         val scheduled = ArrayList<Pair<Long, Long>>()
         val cancelled = ArrayList<Long>()
+        val itemScheduled = ArrayList<Triple<Long, Long, Long>>()
+        val itemCancelled = ArrayList<Long>()
 
         override fun scheduleEndAlarm(checklistId: Long, endAtMillis: Long) {
             scheduled.add(checklistId to endAtMillis)
@@ -61,11 +86,20 @@ class LiveSessionCoordinatorTest {
         override fun cancelEndAlarm(checklistId: Long) {
             cancelled.add(checklistId)
         }
+
+        override fun scheduleItemEndAlarm(checklistId: Long, itemId: Long, endAtMillis: Long) {
+            itemScheduled.add(Triple(checklistId, itemId, endAtMillis))
+        }
+
+        override fun cancelItemEndAlarm(itemId: Long) {
+            itemCancelled.add(itemId)
+        }
     }
 
     private class FakeRenderPort : LiveSessionRenderPort {
         val rendered = ArrayList<Pair<LiveSessionRenderSnapshot, LiveUpdateChannelMode>>()
         val cancelled = ArrayList<Long>()
+        val itemCancelled = ArrayList<Long>()
 
         override fun render(
             snapshot: LiveSessionRenderSnapshot,
@@ -77,6 +111,43 @@ class LiveSessionCoordinatorTest {
 
         override fun cancel(checklistId: Long) {
             cancelled.add(checklistId)
+        }
+
+        override fun cancelItem(itemId: Long) {
+            itemCancelled.add(itemId)
+        }
+    }
+
+    private class FakeUndoTimerPort : LiveSessionUndoTimerPort {
+        data class ScheduledTimer(
+            val itemId: Long,
+            val delayMillis: Long,
+            val onTimeout: suspend () -> Unit,
+        )
+
+        val scheduled = ArrayList<ScheduledTimer>()
+        val activeTimers = LinkedHashMap<Long, ScheduledTimer>()
+        val cancelled = ArrayList<Long>()
+
+        override fun scheduleUndoFinalize(
+            itemId: Long,
+            delayMillis: Long,
+            onTimeout: suspend () -> Unit,
+        ) {
+            val entry = ScheduledTimer(itemId, delayMillis, onTimeout)
+            scheduled.add(entry)
+            activeTimers[itemId] = entry
+        }
+
+        override fun cancelUndoFinalize(itemId: Long) {
+            cancelled.add(itemId)
+            activeTimers.remove(itemId)
+        }
+
+        suspend fun fireTimeout(itemId: Long): Boolean {
+            val entry = activeTimers.remove(itemId) ?: return false
+            entry.onTimeout()
+            return true
         }
     }
 
@@ -446,7 +517,33 @@ class LiveSessionCoordinatorTest {
     fun notificationIdNamespaceAndScheduleEndAlarm_followContract() {
         assertEquals(0x20000001, liveSessionNotificationId(1L))
         assertEquals(0x2000002A, liveSessionNotificationId(42L))
+        assertEquals(0x22000001, liveItemSessionNotificationId(1L))
+        assertEquals(0x22000002, liveSessionNotificationId(checklistId = 1L, itemId = 2L))
+        assertEquals(0x20000001, liveSessionNotificationId(checklistId = 1L, itemId = null))
         assertEquals(0x30000001, QuickAddNotificationManager.NOTIFICATION_ID)
+        assertEquals(4000L, LiveSessionCoordinator.UNDO_CLOSE_DELAY_MS)
+        assertEquals(5000L, LiveSessionCoordinator.UNDO_FALLBACK_ALARM_DELAY_MS)
+
+        // Request code literal contract and collision-free encoding for item-level actions
+        assertEquals(0x13, PendingIntentRequestCodes.KIND_LIVE_SESSION_END_ALARM)
+        assertEquals(0x14, PendingIntentRequestCodes.KIND_LIVE_ITEM_SESSION_END_ALARM)
+        assertEquals(0x27, PendingIntentRequestCodes.KIND_LIVE_SESSION_DISMISS)
+        assertEquals(0x28, PendingIntentRequestCodes.KIND_LIVE_SESSION_OPEN)
+        assertEquals(0x29, PendingIntentRequestCodes.KIND_LIVE_MARK_ITEM_DONE)
+        assertEquals(0x2A, PendingIntentRequestCodes.KIND_LIVE_UNDO_ITEM_DONE)
+        assertEquals(0x2B, PendingIntentRequestCodes.KIND_LIVE_ITEM_SESSION_DISMISS)
+        assertEquals(0x2C, PendingIntentRequestCodes.KIND_LIVE_ITEM_SESSION_OPEN)
+        val encodedCodes = setOf(
+            PendingIntentRequestCodes.encodeLiveSessionEnd(checklistId = 1L, itemId = null),
+            PendingIntentRequestCodes.encodeLiveSessionEnd(checklistId = 1L, itemId = 1L),
+            PendingIntentRequestCodes.encodeLiveSessionDismiss(checklistId = 1L, itemId = null),
+            PendingIntentRequestCodes.encodeLiveSessionDismiss(checklistId = 1L, itemId = 1L),
+            PendingIntentRequestCodes.encodeLiveSessionOpen(checklistId = 1L, itemId = null),
+            PendingIntentRequestCodes.encodeLiveSessionOpen(checklistId = 1L, itemId = 1L),
+            PendingIntentRequestCodes.encode(0x29, 1L),
+            PendingIntentRequestCodes.encode(0x2A, 1L),
+        )
+        assertEquals(8, encodedCodes.size)
 
         // Default accent color is curated dark primary (#38BDF8)
         assertEquals(
@@ -466,7 +563,7 @@ class LiveSessionCoordinatorTest {
             ).accentHex,
         )
 
-        // ReminderScheduleEngine schedules LiveSessionEnd via exactIdle (not alarmClock)
+        // ReminderScheduleEngine schedules both checklist and item LiveSessionEnd via exactIdle
         val events = ArrayList<String>()
         val gateway = object : AlarmGateway {
             override fun canScheduleExactAlarms(): Boolean = true
@@ -487,15 +584,23 @@ class LiveSessionCoordinatorTest {
             override fun cancelLiveSessionEndAlarm(checklistId: Long) {
                 events.add("cancelLiveEnd:$checklistId")
             }
+
+            override fun cancelItemLiveSessionEndAlarm(itemId: Long) {
+                events.add("cancelItemLiveEnd:$itemId")
+            }
         }
         val scheduleEngine = ReminderScheduleEngine(alarmGateway = gateway, clock = { 10_000L })
         scheduleEngine.scheduleLiveSessionEnd(checklistId = 5L, endAtMillis = 70_000L)
         scheduleEngine.cancelLiveSessionEnd(checklistId = 5L)
+        scheduleEngine.scheduleLiveSessionEnd(checklistId = 5L, endAtMillis = 75_000L, itemId = 99L)
+        scheduleEngine.cancelLiveSessionEnd(checklistId = 5L, itemId = 99L)
 
         assertEquals(
             listOf(
-                "exactIdle:70000:LiveSessionEnd(checklistId=5, endAtMillis=70000)",
+                "exactIdle:70000:LiveSessionEnd(checklistId=5, endAtMillis=70000, itemId=null)",
                 "cancelLiveEnd:5",
+                "exactIdle:75000:LiveSessionEnd(checklistId=5, endAtMillis=75000, itemId=99)",
+                "cancelItemLiveEnd:99",
             ),
             events,
         )
@@ -513,9 +618,254 @@ class LiveSessionCoordinatorTest {
         assertEquals("totalcheck_live_poc_channel", LiveUpdatePocTester.CHANNEL_ID)
         assertEquals(0x200000F1, LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16)
         assertEquals(0x200000F2, LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND)
-        assertNotEquals(
+        assertEquals(0x21000003, LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP)
+        assertEquals(0x21000004, LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP)
+        val pocAndProdIds = setOf(
             LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16,
             LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND,
+            LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP,
+            LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP,
+            liveSessionNotificationId(1L),
+            liveItemSessionNotificationId(1L),
         )
+        assertEquals(6, pocAndProdIds.size)
+    }
+
+    @Test
+    fun singleItemSessions_coexistWithChecklistAndOtherItemsWithIsolatedIdsAndProgress() = runBlocking {
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "Daily", checkedCount = 0, totalCount = 2)
+            items[1L] = LiveItemState(1L, 10L, "Take Meds", "Daily", isChecked = false)
+            items[2L] = LiveItemState(2L, 10L, "Bring Keys", "Daily", isChecked = false)
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        val endAt = now + 30 * 60_000L
+        assertEquals(LiveSessionStartStatus.STARTED, engine.startScheduledSession(10L, endAt))
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startScheduledSession(10L, endAt, itemId = 1L, iconEmoji = "💊"),
+        )
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startScheduledSession(10L, endAt, itemId = 2L, iconEmoji = "🔑"),
+        )
+
+        assertEquals(3, store.sessions.size)
+        assertEquals(setOf("checklist:10", "item:1", "item:2"), store.sessions.map { it.sessionKey }.toSet())
+
+        val itemOneSnapshot = renderPort.rendered.first { it.first.itemId == 1L }.first
+        assertTrue(itemOneSnapshot.isItemSession)
+        assertEquals(0x22000001, itemOneSnapshot.notificationId)
+        assertEquals("Take Meds", itemOneSnapshot.title)
+        assertEquals("Daily", itemOneSnapshot.subtitle)
+        assertEquals("💊", itemOneSnapshot.iconEmoji)
+        assertEquals(0, itemOneSnapshot.progressPercent)
+        assertFalse(itemOneSnapshot.isPendingCloseUndo)
+
+        val itemTwoSnapshot = renderPort.rendered.first { it.first.itemId == 2L }.first
+        assertEquals(0x22000002, itemTwoSnapshot.notificationId)
+        assertEquals("🔑", itemTwoSnapshot.iconEmoji)
+    }
+
+    @Test
+    fun markItemDoneAndUndo_follows4SecondGraceWindowAndRestoresOriginalAlarm() = runBlocking {
+        var now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "Daily", checkedCount = 0, totalCount = 2)
+            items[1L] = LiveItemState(1L, 10L, "Take Meds", "Daily", isChecked = false)
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val undoTimer = FakeUndoTimerPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+            undoTimerPort = undoTimer,
+        )
+
+        val originalEndAt = now + 60 * 60_000L
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startScheduledSession(10L, originalEndAt, itemId = 1L, iconEmoji = "💊"),
+        )
+
+        // Tap Done from live surface -> DB checked=true, 4s undo timer + 5s fallback alarm, 100% undo state
+        now += 10_000L
+        assertTrue(engine.markItemDoneFromLiveSurface(itemId = 1L))
+        assertTrue(dataSource.items[1L]!!.isChecked)
+        val pendingRecord = store.sessions.single()
+        assertEquals(now + 4000L, pendingRecord.pendingCloseAtMillis)
+        assertEquals(4000L, undoTimer.scheduled.last().delayMillis)
+        assertEquals(Triple(10L, 1L, now + 5000L), alarmPort.itemScheduled.last())
+        val undoSnapshot = renderPort.rendered.last().first
+        assertTrue(undoSnapshot.isPendingCloseUndo)
+        assertEquals(100, undoSnapshot.progressPercent)
+
+        // Tap Undo within 4s -> cancels timer, DB checked=false, restores original end alarm & 0% state
+        val fallbackAlarmTime = now + 5000L
+        now += 1500L
+        assertTrue(engine.undoItemDoneFromLiveSurface(itemId = 1L))
+        assertFalse(dataSource.items[1L]!!.isChecked)
+        assertTrue(undoTimer.cancelled.contains(1L))
+        assertNull(store.sessions.single().pendingCloseAtMillis)
+        assertEquals(Triple(10L, 1L, originalEndAt), alarmPort.itemScheduled.last())
+        val restoredSnapshot = renderPort.rendered.last().first
+        assertFalse(restoredSnapshot.isPendingCloseUndo)
+        assertEquals(0, restoredSnapshot.progressPercent)
+
+        // Stale 5s fallback alarm firing after undo must NOT close the restored session
+        now = fallbackAlarmTime
+        assertFalse(engine.stopSession(checklistId = 10L, expectedEndAtMillis = fallbackAlarmTime, itemId = 1L))
+        assertEquals(1, store.sessions.size)
+    }
+
+    @Test
+    fun markItemDone_autoClosesOn4SecondTimeoutOr5SecondFallbackOrExternalDirectCheck() = runBlocking {
+        var now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "Daily", checkedCount = 0, totalCount = 3)
+            items[1L] = LiveItemState(1L, 10L, "Meds", "Daily", isChecked = false)
+            items[2L] = LiveItemState(2L, 10L, "Keys", "Daily", isChecked = false)
+            items[3L] = LiveItemState(3L, 10L, "Card", "Daily", isChecked = false)
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val undoTimer = FakeUndoTimerPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+            undoTimerPort = undoTimer,
+        )
+
+        val endAt = now + 30 * 60_000L
+        engine.startScheduledSession(10L, endAt, itemId = 1L)
+        engine.startScheduledSession(10L, endAt, itemId = 2L)
+        engine.startScheduledSession(10L, endAt, itemId = 3L)
+
+        // Item 1: 4s coroutine timer fires -> auto-closes
+        assertTrue(engine.markItemDoneFromLiveSurface(1L))
+        now += 4000L
+        assertTrue(undoTimer.fireTimeout(1L))
+        assertFalse(store.sessions.any { it.itemId == 1L })
+        assertTrue(alarmPort.itemCancelled.contains(1L))
+        assertTrue(renderPort.itemCancelled.contains(1L))
+
+        // Item 2: coroutine timer did not fire (process killed), 5s fallback end alarm closes it
+        assertTrue(engine.markItemDoneFromLiveSurface(2L))
+        val fallbackTime = now + 5000L
+        now = fallbackTime
+        assertTrue(engine.stopSession(checklistId = 10L, expectedEndAtMillis = fallbackTime, itemId = 2L))
+        assertFalse(store.sessions.any { it.itemId == 2L })
+        assertTrue(alarmPort.itemCancelled.contains(2L))
+        assertTrue(renderPort.itemCancelled.contains(2L))
+
+        // Item 3: checked directly in App/Widget (pendingCloseAtMillis == null) -> closes immediately on sync
+        dataSource.setItemChecked(3L, true)
+        engine.syncAllActiveSessionsNow()
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(alarmPort.itemCancelled.contains(3L))
+        assertTrue(renderPort.itemCancelled.contains(3L))
+    }
+
+    @Test
+    fun evaluateAndStartIfInWindow_startsActiveWindowClearsDismissedAndRejectsOutOfWindow() = runBlocking {
+        val taipei = ZoneId.of("Asia/Taipei")
+        val now = LocalDateTime.of(2026, 11, 20, 8, 30).atZone(taipei).toInstant().toEpochMilli()
+        val expectedEnd = LocalDateTime.of(2026, 11, 20, 10, 0).atZone(taipei).toInstant().toEpochMilli()
+
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "Daily", checkedCount = 0, totalCount = 1)
+            items[5L] = LiveItemState(5L, 10L, "Passport", "Daily", isChecked = false)
+        }
+        val store = FakeSessionStore().apply {
+            // Simulate a previously dismissed session for item 5
+            sessions = listOf(
+                ActiveLiveSessionRecord(
+                    checklistId = 10L,
+                    startAtMillis = now - 60_000L,
+                    endAtMillis = expectedEnd,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = true,
+                    itemId = 5L,
+                )
+            )
+        }
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        val activeReminder = ReminderEntity(
+            id = 50L,
+            checklistId = 10L,
+            itemId = 5L,
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = 0x1F,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 600,
+            liveIconEmoji = "🛂",
+        )
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.evaluateAndStartIfInWindow(activeReminder, nowMillis = now, zone = taipei),
+        )
+        val restarted = store.sessions.single()
+        assertFalse(restarted.dismissed)
+        assertEquals(expectedEnd, restarted.endAtMillis)
+        assertEquals("🛂", restarted.iconEmoji)
+
+        // Outside window returns INVALID_WINDOW
+        val outOfWindow = activeReminder.copy(hour = 14, minute = 0, windowEndMinuteOfDay = 960)
+        assertEquals(
+            LiveSessionStartStatus.INVALID_WINDOW,
+            engine.evaluateAndStartIfInWindow(outOfWindow, nowMillis = now, zone = taipei),
+        )
+
+        // Already checked item returns ALREADY_COMPLETED
+        dataSource.setItemChecked(5L, true)
+        assertEquals(
+            LiveSessionStartStatus.ALREADY_COMPLETED,
+            engine.evaluateAndStartIfInWindow(activeReminder, nowMillis = now, zone = taipei),
+        )
+    }
+
+    @Test
+    fun emojiIconRenderer_sanitizesEmojiSequencesAndRejectsInvalidInput() {
+        assertNull(EmojiIconRenderer.sanitizeSingleEmoji(null))
+        assertNull(EmojiIconRenderer.sanitizeSingleEmoji(""))
+        assertNull(EmojiIconRenderer.sanitizeSingleEmoji("   "))
+        assertNull(EmojiIconRenderer.sanitizeSingleEmoji("\u0007"))
+        assertEquals("💊", EmojiIconRenderer.sanitizeSingleEmoji(" 💊 "))
+        assertEquals("☀️", EmojiIconRenderer.sanitizeSingleEmoji("☀️"))
+        assertEquals("🇹🇼", EmojiIconRenderer.sanitizeSingleEmoji("🇹🇼"))
+        assertEquals("👨‍👩‍👧‍👦", EmojiIconRenderer.sanitizeSingleEmoji("👨‍👩‍👧‍👦"))
+        assertEquals(96, EmojiIconRenderer.DEFAULT_SIZE_PX)
     }
 }

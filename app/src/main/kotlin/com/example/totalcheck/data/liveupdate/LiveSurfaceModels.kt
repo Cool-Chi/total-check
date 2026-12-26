@@ -24,18 +24,34 @@ import java.util.Locale
 const val LIVE_SESSION_CHANNEL_ID = "totalcheck_live_session_channel"
 const val QUICK_ADD_CHANNEL_ID = "totalcheck_quick_add_channel"
 const val LIVE_SESSION_NOTIFICATION_ID_NAMESPACE = 0x20000000
+const val LIVE_ITEM_SESSION_NOTIFICATION_ID_NAMESPACE = 0x22000000
 const val QUICK_ADD_NOTIFICATION_ID = 0x30000001
 const val API_LEVEL_ANDROID_16 = 36
 
 /**
- * 獨立於既有提醒編號空間之 Live Session 通知 ID 計算（高 8 位固定為 0x20）。
+ * 獨立於既有提醒編號空間之清單級 Live Session 通知 ID 計算 (高 8 位固定為 0x20).
  */
 fun liveSessionNotificationId(checklistId: Long): Int {
     return LIVE_SESSION_NOTIFICATION_ID_NAMESPACE or (checklistId.toInt() and 0x00FFFFFF)
 }
 
 /**
- * 渲染 Live Session 通知與超級島所需之不可變快照（純 Kotlin 資料模型，無 Compose 依賴）。
+ * 獨立於清單級 (0x20) 與 PoC (0x21) 之單項目 Live Session 通知 ID 計算 (高 8 位固定為 0x22).
+ */
+fun liveItemSessionNotificationId(itemId: Long): Int {
+    return LIVE_ITEM_SESSION_NOTIFICATION_ID_NAMESPACE or (itemId.toInt() and 0x00FFFFFF)
+}
+
+fun liveSessionNotificationId(checklistId: Long, itemId: Long?): Int {
+    return if (itemId != null && itemId > 0L) {
+        liveItemSessionNotificationId(itemId)
+    } else {
+        liveSessionNotificationId(checklistId)
+    }
+}
+
+/**
+ * 渲染 Live Session 通知與超級島所需之不可變快照 (純 Kotlin 資料模型, 無 Compose 依賴).
  */
 data class LiveSessionRenderSnapshot(
     val checklistId: Long,
@@ -46,7 +62,17 @@ data class LiveSessionRenderSnapshot(
     val endAtMillis: Long,
     val remainingMinutes: Long,
     val accentArgb: Int = CorePaletteArgb.DARK_PRIMARY,
+    val itemId: Long? = null,
+    val iconEmoji: String? = null,
+    val isPendingCloseUndo: Boolean = false,
+    val subtitle: String? = null,
 ) {
+    val isItemSession: Boolean
+        get() = itemId != null && itemId > 0L
+
+    val notificationId: Int
+        get() = liveSessionNotificationId(checklistId = checklistId, itemId = itemId)
+
     val safeTotalCount: Int
         get() = totalCount.coerceAtLeast(0)
 
@@ -57,7 +83,9 @@ data class LiveSessionRenderSnapshot(
         get() = "$safeCheckedCount/$safeTotalCount"
 
     val progressPercent: Int
-        get() = if (safeTotalCount <= 0) {
+        get() = if (isItemSession) {
+            if (isPendingCloseUndo) 100 else 0
+        } else if (safeTotalCount <= 0) {
             0
         } else {
             ((safeCheckedCount * 100) / safeTotalCount).coerceIn(0, 100)
@@ -159,18 +187,24 @@ internal object LiveSessionSurfaceHelper {
     fun buildOpenChecklistPendingIntent(
         context: Context,
         checklistId: Long,
+        itemId: Long? = null,
     ): PendingIntent {
         val appContext = context.applicationContext
+        val uriString = if (itemId != null && itemId > 0L) {
+            "totalcheck://live_session/item/open/$checklistId/$itemId"
+        } else {
+            "totalcheck://live_session/open/$checklistId"
+        }
         val intent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_WIDGET_CHECKLIST_ID, checklistId)
-            data = Uri.parse("totalcheck://live_session/open/$checklistId")
+            data = Uri.parse(uriString)
         }
         return PendingIntent.getActivity(
             appContext,
-            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.KIND_LIVE_SESSION_OPEN, checklistId),
+            PendingIntentRequestCodes.encodeLiveSessionOpen(checklistId = checklistId, itemId = itemId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -180,20 +214,82 @@ internal object LiveSessionSurfaceHelper {
         context: Context,
         checklistId: Long,
         endAtMillis: Long,
+        itemId: Long? = null,
     ): PendingIntent {
         val appContext = context.applicationContext
+        val validItemId = itemId?.takeIf { it > 0L }
+        val uriString = if (validItemId != null) {
+            "totalcheck://live_session/item/dismiss/$validItemId"
+        } else {
+            "totalcheck://live_session/dismiss/$checklistId"
+        }
         val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
             action = LiveNotificationActionReceiver.ACTION_LIVE_SESSION_DISMISS
             putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, checklistId)
             putExtra(LiveNotificationActionReceiver.EXTRA_END_AT_MILLIS, endAtMillis)
-            data = Uri.parse("totalcheck://live_session/dismiss/$checklistId")
+            if (validItemId != null) {
+                putExtra(LiveNotificationActionReceiver.EXTRA_ITEM_ID, validItemId)
+            }
+            data = Uri.parse(uriString)
         }
         return PendingIntent.getBroadcast(
             appContext,
-            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.KIND_LIVE_SESSION_DISMISS, checklistId),
+            PendingIntentRequestCodes.encodeLiveSessionDismiss(checklistId = checklistId, itemId = validItemId),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    fun buildMarkItemDonePendingIntent(
+        context: Context,
+        checklistId: Long,
+        itemId: Long,
+    ): PendingIntent {
+        val appContext = context.applicationContext
+        val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
+            action = LiveNotificationActionReceiver.ACTION_LIVE_MARK_ITEM_DONE
+            putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, checklistId)
+            putExtra(LiveNotificationActionReceiver.EXTRA_ITEM_ID, itemId)
+            data = Uri.parse("totalcheck://live_session/item/done/$itemId")
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.KIND_LIVE_MARK_ITEM_DONE, itemId),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun buildUndoItemDonePendingIntent(
+        context: Context,
+        checklistId: Long,
+        itemId: Long,
+    ): PendingIntent {
+        val appContext = context.applicationContext
+        val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
+            action = LiveNotificationActionReceiver.ACTION_LIVE_UNDO_ITEM_DONE
+            putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, checklistId)
+            putExtra(LiveNotificationActionReceiver.EXTRA_ITEM_ID, itemId)
+            data = Uri.parse("totalcheck://live_session/item/undo/$itemId")
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encode(PendingIntentRequestCodes.KIND_LIVE_UNDO_ITEM_DONE, itemId),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun buildItemActionPendingIntent(
+        context: Context,
+        snapshot: LiveSessionRenderSnapshot,
+    ): PendingIntent? {
+        val itemId = snapshot.itemId?.takeIf { it > 0L } ?: return null
+        return if (snapshot.isPendingCloseUndo) {
+            buildUndoItemDonePendingIntent(context, snapshot.checklistId, itemId)
+        } else {
+            buildMarkItemDonePendingIntent(context, snapshot.checklistId, itemId)
+        }
     }
 
     fun formatEndTime(
@@ -210,11 +306,54 @@ internal object LiveSessionSurfaceHelper {
         return DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(localTime)
     }
 
+    fun formatItemStatusLabel(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+    ): String {
+        return if (snapshot.isPendingCloseUndo) {
+            localizedContext.getString(R.string.status_checked)
+        } else {
+            localizedContext.getString(R.string.status_unchecked)
+        }
+    }
+
+    fun formatItemActionLabel(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+    ): String {
+        return if (snapshot.isPendingCloseUndo) {
+            localizedContext.getString(R.string.action_undo)
+        } else {
+            localizedContext.getString(R.string.status_checked)
+        }
+    }
+
+    fun formatPrimaryBadgeText(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+    ): String {
+        return if (snapshot.isItemSession) {
+            formatItemStatusLabel(localizedContext, snapshot)
+        } else {
+            snapshot.progressRatioText
+        }
+    }
+
     fun formatBodyText(
         localizedContext: Context,
         snapshot: LiveSessionRenderSnapshot,
         formattedEndTime: String,
     ): String {
+        if (snapshot.isItemSession) {
+            val statusLabel = formatItemStatusLabel(localizedContext, snapshot)
+            val untilShort = formatUntilShort(localizedContext, formattedEndTime)
+            val cleanSubtitle = snapshot.subtitle?.trim()?.takeIf { it.isNotEmpty() }
+            return if (!snapshot.isPendingCloseUndo && cleanSubtitle != null) {
+                "$cleanSubtitle · $untilShort"
+            } else {
+                "$statusLabel · $untilShort"
+            }
+        }
         return if (snapshot.safeTotalCount > 0) {
             localizedContext.getString(
                 R.string.live_session_content_until,

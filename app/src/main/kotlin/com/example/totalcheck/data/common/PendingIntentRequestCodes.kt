@@ -19,13 +19,14 @@ object PendingIntentRequestCodes {
     const val WIDGET_OPEN_APP = 0x08
     const val WIDGET_OPEN_APP_ADD = 0x09
 
-    // ---- 提醒與延後鬧鐘子系統（0x10..0x13） ----
+    // ---- 提醒與延後鬧鐘子系統（0x10..0x14） ----
     const val REMINDER_FIRE = 0x10
     const val REMINDER_SHOW_ALARM = 0x11
     const val REMINDER_SNOOZE = 0x12
     const val KIND_LIVE_SESSION_END_ALARM = 0x13
+    const val KIND_LIVE_ITEM_SESSION_END_ALARM = 0x14
 
-    // ---- 通知欄動作子系統（0x20..0x28，0x2F 保留給 PoC 測試） ----
+    // ---- 通知欄動作子系統（0x20..0x2C，0x2F 保留給 PoC 測試） ----
     const val NOTIF_CONTENT = 0x20
     const val NOTIF_SNOOZE_ACTION = 0x21
     const val NOTIF_MARK_ALL_ACTION = 0x22
@@ -35,6 +36,10 @@ object PendingIntentRequestCodes {
     const val KIND_QUICK_ADD_OPEN = 0x26
     const val KIND_LIVE_SESSION_DISMISS = 0x27
     const val KIND_LIVE_SESSION_OPEN = 0x28
+    const val KIND_LIVE_MARK_ITEM_DONE = 0x29
+    const val KIND_LIVE_UNDO_ITEM_DONE = 0x2A
+    const val KIND_LIVE_ITEM_SESSION_DISMISS = 0x2B
+    const val KIND_LIVE_ITEM_SESSION_OPEN = 0x2C
     const val NOTIF_LIVE_UPDATE_POC = 0x2F
 
     fun encode(kind: Int, id: Int): Int =
@@ -42,4 +47,25 @@ object PendingIntentRequestCodes {
 
     fun encode(kind: Int, id: Long): Int =
         encode(kind = kind, id = id.toInt())
+
+    fun encodeLiveSessionEnd(checklistId: Long, itemId: Long? = null): Int =
+        if (itemId != null && itemId > 0L) {
+            encode(KIND_LIVE_ITEM_SESSION_END_ALARM, itemId)
+        } else {
+            encode(KIND_LIVE_SESSION_END_ALARM, checklistId)
+        }
+
+    fun encodeLiveSessionDismiss(checklistId: Long, itemId: Long? = null): Int =
+        if (itemId != null && itemId > 0L) {
+            encode(KIND_LIVE_ITEM_SESSION_DISMISS, itemId)
+        } else {
+            encode(KIND_LIVE_SESSION_DISMISS, checklistId)
+        }
+
+    fun encodeLiveSessionOpen(checklistId: Long, itemId: Long? = null): Int =
+        if (itemId != null && itemId > 0L) {
+            encode(KIND_LIVE_ITEM_SESSION_OPEN, itemId)
+        } else {
+            encode(KIND_LIVE_SESSION_OPEN, checklistId)
+        }
 }

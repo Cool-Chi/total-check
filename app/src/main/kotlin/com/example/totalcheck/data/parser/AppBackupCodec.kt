@@ -172,13 +172,18 @@ object AppBackupCodec {
                     itemIdToLocalId[rem.itemId] ?: continue
                 }
                 val normalizedKind = ChecklistTransferCodec.normalizeScheduleKind(rem.scheduleKind)
-                val isChecklistReminder = mappedLocalId == null && normalizedKind == ReminderEntity.KIND_REMINDER
-                val sanitizedWindowEnd = if (isChecklistReminder) {
+                val isLiveEligibleKind = normalizedKind == ReminderEntity.KIND_REMINDER
+                val sanitizedWindowEnd = if (isLiveEligibleKind) {
                     rem.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
                 } else {
                     null
                 }
-                val sanitizedLiveEnabled = isChecklistReminder && rem.liveUpdateEnabled
+                val sanitizedLiveEnabled = isLiveEligibleKind && rem.liveUpdateEnabled
+                val sanitizedLiveEmoji = if (isLiveEligibleKind) {
+                    ChecklistTransferCodec.sanitizeLiveIconEmoji(rem.liveIconEmoji)
+                } else {
+                    null
+                }
                 remindersArray.put(
                     JSONObject().apply {
                         put("scope", if (mappedLocalId == null) SCOPE_CHECKLIST else SCOPE_ITEM)
@@ -197,6 +202,7 @@ object AppBackupCodec {
                         put("isEnabled", rem.isEnabled)
                         put("liveUpdateEnabled", sanitizedLiveEnabled)
                         put("windowEndMinuteOfDay", sanitizedWindowEnd ?: JSONObject.NULL)
+                        put("liveIconEmoji", sanitizedLiveEmoji ?: JSONObject.NULL)
                     }
                 )
             }

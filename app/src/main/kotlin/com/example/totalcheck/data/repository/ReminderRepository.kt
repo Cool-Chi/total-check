@@ -6,6 +6,7 @@ import com.example.totalcheck.data.local.ItemStatusLogDao
 import com.example.totalcheck.data.local.ItemStatusLogEntity
 import com.example.totalcheck.data.local.ReminderDao
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.parser.ChecklistTransferCodec
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import java.time.Instant
@@ -103,20 +104,26 @@ class ReminderRepository(
         targetDateEpochDay: Long? = null,
         liveUpdateEnabled: Boolean = false,
         windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
     ): UpsertReminderResult {
         val resolvedKind = if (itemId == null) ReminderEntity.KIND_REMINDER else scheduleKind
         val clampedHour = hour.coerceIn(0, 23)
         val clampedMinute = minute.coerceIn(0, 59)
         val maskedDays = repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-        val isChecklistReminder = itemId == null && resolvedKind == ReminderEntity.KIND_REMINDER
-        val sanitizedWindowEnd = if (isChecklistReminder) {
+        val isLiveEligibleKind = resolvedKind == ReminderEntity.KIND_REMINDER
+        val sanitizedWindowEnd = if (isLiveEligibleKind) {
             windowEndMinuteOfDay?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
         } else {
             null
         }
-        val sanitizedLiveUpdateEnabled = isChecklistReminder &&
+        val sanitizedLiveUpdateEnabled = isLiveEligibleKind &&
             liveUpdateEnabled &&
             LiveSessionWindowMath.isValidWindow(clampedHour, clampedMinute, sanitizedWindowEnd)
+        val sanitizedLiveIconEmoji = if (isLiveEligibleKind) {
+            ChecklistTransferCodec.sanitizeLiveIconEmoji(liveIconEmoji)
+        } else {
+            null
+        }
         val now = clock()
         val zone = zoneProvider()
         val initialResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
@@ -159,6 +166,7 @@ class ReminderRepository(
                     targetDateEpochDay = resolved.targetDateEpochDay,
                     liveUpdateEnabled = sanitizedLiveUpdateEnabled,
                     windowEndMinuteOfDay = sanitizedWindowEnd,
+                    liveIconEmoji = sanitizedLiveIconEmoji,
                 )
                 reminderDao.updateReminder(updated)
                 updated
@@ -176,6 +184,7 @@ class ReminderRepository(
                     targetDateEpochDay = resolved.targetDateEpochDay,
                     liveUpdateEnabled = sanitizedLiveUpdateEnabled,
                     windowEndMinuteOfDay = sanitizedWindowEnd,
+                    liveIconEmoji = sanitizedLiveIconEmoji,
                 )
                 val newId = reminderDao.insertReminder(created)
                 created.copy(id = newId)

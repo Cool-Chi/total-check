@@ -27,15 +27,31 @@ class Android16LiveUpdateRenderer : LiveSurfaceRenderer {
             val formattedEndTime = LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
             val body = LiveSessionSurfaceHelper.formatBodyText(localizedContext, snapshot, formattedEndTime)
             val untilShort = LiveSessionSurfaceHelper.formatUntilShort(localizedContext, formattedEndTime)
-            val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(appContext, snapshot.checklistId)
+            val badgeText = LiveSessionSurfaceHelper.formatPrimaryBadgeText(localizedContext, snapshot)
+            val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(
+                context = appContext,
+                checklistId = snapshot.checklistId,
+                itemId = snapshot.itemId,
+            )
             val dismissIntent = LiveSessionSurfaceHelper.buildDismissPendingIntent(
                 context = appContext,
                 checklistId = snapshot.checklistId,
                 endAtMillis = snapshot.endAtMillis,
+                itemId = snapshot.itemId,
             )
+            val itemActionPendingIntent = LiveSessionSurfaceHelper.buildItemActionPendingIntent(
+                context = appContext,
+                snapshot = snapshot,
+            )
+            val itemActionLabel = if (itemActionPendingIntent != null) {
+                LiveSessionSurfaceHelper.formatItemActionLabel(localizedContext, snapshot)
+            } else {
+                null
+            }
+            val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
 
             val progressStyle = buildProgressStyle(snapshot)
-            val notification = NotificationCompat.Builder(appContext, LIVE_SESSION_CHANNEL_ID)
+            val builder = NotificationCompat.Builder(appContext, LIVE_SESSION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_bell)
                 .setContentTitle(snapshot.title)
                 .setContentText(body)
@@ -50,15 +66,23 @@ class Android16LiveUpdateRenderer : LiveSurfaceRenderer {
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
                 .setRequestPromotedOngoing(true)
-                .setShortCriticalText(snapshot.progressRatioText)
+                .setShortCriticalText(badgeText)
                 .setStyle(progressStyle)
                 .setContentIntent(openIntent)
                 .setDeleteIntent(dismissIntent)
-                .build()
+
+            if (emojiBitmap != null) {
+                builder.setLargeIcon(emojiBitmap)
+            }
+            if (itemActionPendingIntent != null && itemActionLabel != null) {
+                builder.addAction(0, itemActionLabel, itemActionPendingIntent)
+            }
+
+            val notification = builder.build()
 
             try {
                 NotificationManagerCompat.from(appContext)
-                    .notify(liveSessionNotificationId(snapshot.checklistId), notification)
+                    .notify(snapshot.notificationId, notification)
                 true
             } catch (_: SecurityException) {
                 false
@@ -67,6 +91,15 @@ class Android16LiveUpdateRenderer : LiveSurfaceRenderer {
     }
 
     private fun buildProgressStyle(snapshot: LiveSessionRenderSnapshot): NotificationCompat.ProgressStyle {
+        if (snapshot.isItemSession) {
+            val singleSegment = listOf(NotificationCompat.ProgressStyle.Segment(SEGMENT_UNITS))
+            val progressValue = if (snapshot.isPendingCloseUndo) SEGMENT_UNITS else 0
+            return NotificationCompat.ProgressStyle()
+                .setStyledByProgress(true)
+                .setProgressSegments(singleSegment)
+                .setProgress(progressValue)
+        }
+
         val total = snapshot.safeTotalCount
         val checked = snapshot.safeCheckedCount
         val segments: List<NotificationCompat.ProgressStyle.Segment>
