@@ -3,6 +3,7 @@ package com.example.totalcheck.data.liveupdate
 import android.content.Context
 import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.AppDatabase
+import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveSessionSource
@@ -33,9 +34,37 @@ data class LiveChecklistProgress(
     val title: String,
     val checkedCount: Int,
     val totalCount: Int,
+    val nextUncheckedItemId: Long? = null,
+    val nextUncheckedItemTitle: String? = null,
 ) {
     val isAllChecked: Boolean
         get() = totalCount > 0 && checkedCount >= totalCount
+}
+
+/**
+ * 依主清單原位排序契約 (ORDER BY sortOrder ASC, id DESC) 自項目列計算清單進度與下一項未備項目，
+ * 自動排除封存項目，全數勾選或空清單時下一項回傳 null。
+ */
+internal fun buildChecklistProgressFromItems(
+    checklistId: Long,
+    title: String,
+    items: List<CheckItemEntity>,
+): LiveChecklistProgress {
+    val activeOrdered = items
+        .asSequence()
+        .filterNot { it.isArchived }
+        .sortedWith(compareBy<CheckItemEntity> { it.sortOrder }.thenByDescending { it.id })
+        .toList()
+    val checkedCount = activeOrdered.count { it.isChecked }
+    val nextUnchecked = activeOrdered.firstOrNull { !it.isChecked }
+    return LiveChecklistProgress(
+        checklistId = checklistId,
+        title = title,
+        checkedCount = checkedCount,
+        totalCount = activeOrdered.size,
+        nextUncheckedItemId = nextUnchecked?.id,
+        nextUncheckedItemTitle = nextUnchecked?.label,
+    )
 }
 
 /**
@@ -244,6 +273,33 @@ class LiveSessionCoordinatorEngine(
     }
 
     /**
+     * 使用者於清單級即時動態 HintInfo／標準通知按鈕點擊逐項勾選「已備」：
+     * 僅當目標項目存在、未封存、歸屬該清單且尚未勾選時寫入 isChecked = true（具重複點擊冪等性），
+     * 不進入 4 秒反悔緩衝態，立即重繪推進至下一項未備項目；若為最後一項則自動收島。
+     */
+    suspend fun markChecklistItemDoneFromLiveSurface(
+        checklistId: Long,
+        itemId: Long,
+    ): Boolean {
+        if (checklistId <= 0L || itemId <= 0L) return false
+        return mutex.withLock {
+            val itemState = dataSource.getItemState(itemId) ?: return@withLock false
+            if (itemState.isArchived || itemState.checklistId != checklistId) {
+                return@withLock false
+            }
+            if (itemState.isChecked) {
+                return@withLock false
+            }
+
+            val updated = dataSource.setItemChecked(itemId = itemId, isChecked = true)
+            if (!updated) return@withLock false
+
+            reconcileLocked(rescheduleAlarms = false)
+            true
+        }
+    }
+
+    /**
      * 使用者於 4 秒反悔寬限期內點擊「復原」：
      * 取消收尾計時、將 DB 改回 isChecked = false、清除 pendingCloseAtMillis 並恢復原結束鬧鐘與「待備」呈現。
      */
@@ -388,7 +444,7 @@ class LiveSessionCoordinatorEngine(
                 existing.pendingCloseAtMillis != null &&
                 now >= existing.pendingCloseAtMillis
 
-            if (isPendingUndoFallbackDue) {
+            if (isPendingUndoFallbackDue && validItemId != null) {
                 val itemState = dataSource.getItemState(validItemId)
                 if (itemState != null && !itemState.isArchived && !itemState.isChecked) {
                     return@withLock false
@@ -643,8 +699,8 @@ class LiveSessionCoordinatorEngine(
         var stateChanged = false
 
         for (record in current) {
-            if (record.isItemSession) {
-                val itemId = record.itemId!!
+            val itemId = record.itemId?.takeIf { it > 0L }
+            if (itemId != null) {
                 val itemState = dataSource.getItemState(itemId)
                 if (now >= record.endAtMillis || itemState == null || itemState.isArchived) {
                     stateChanged = true
@@ -785,6 +841,8 @@ class LiveSessionCoordinatorEngine(
             iconEmoji = record.iconEmoji,
             isPendingCloseUndo = false,
             subtitle = null,
+            nextUncheckedItemId = progress.nextUncheckedItemId,
+            nextUncheckedItemTitle = progress.nextUncheckedItemTitle,
         )
     }
 
@@ -882,6 +940,17 @@ object LiveSessionCoordinator {
         itemId: Long,
     ): Boolean {
         return createEngine(context).markItemDoneFromLiveSurface(itemId = itemId)
+    }
+
+    suspend fun markChecklistItemDoneFromLiveSurface(
+        context: Context,
+        checklistId: Long,
+        itemId: Long,
+    ): Boolean {
+        return createEngine(context).markChecklistItemDoneFromLiveSurface(
+            checklistId = checklistId,
+            itemId = itemId,
+        )
     }
 
     suspend fun undoItemDoneFromLiveSurface(
@@ -995,13 +1064,11 @@ private class AndroidLiveSessionDataSource(
     override suspend fun getChecklistProgress(checklistId: Long): LiveChecklistProgress? {
         val dao = AppDatabase.getInstance(appContext).checklistDao()
         val checklist = dao.getChecklistById(checklistId) ?: return null
-        val activeItems = dao.getItemsByChecklist(checklistId).filterNot { it.isArchived }
-        val checkedCount = activeItems.count { it.isChecked }
-        return LiveChecklistProgress(
+        val items = dao.getItemsByChecklist(checklistId)
+        return buildChecklistProgressFromItems(
             checklistId = checklist.id,
             title = checklist.name,
-            checkedCount = checkedCount,
-            totalCount = activeItems.size,
+            items = items,
         )
     }
 

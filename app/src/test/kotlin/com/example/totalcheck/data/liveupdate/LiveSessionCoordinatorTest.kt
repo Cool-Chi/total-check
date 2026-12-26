@@ -2,6 +2,7 @@ package com.example.totalcheck.data.liveupdate
 
 import android.content.Context
 import com.example.totalcheck.data.common.PendingIntentRequestCodes
+import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveSessionSource
@@ -30,9 +31,36 @@ class LiveSessionCoordinatorTest {
     private class FakeDataSource : LiveSessionDataSource, QuickAddDataSource {
         val checklists = LinkedHashMap<Long, LiveChecklistProgress>()
         val items = LinkedHashMap<Long, LiveItemState>()
+        val orderedChecklistItems = LinkedHashMap<Long, MutableList<CheckItemEntity>>()
 
-        override suspend fun getChecklistProgress(checklistId: Long): LiveChecklistProgress? =
-            checklists[checklistId]
+        fun registerChecklistItems(
+            checklistId: Long,
+            title: String,
+            entities: List<CheckItemEntity>,
+        ) {
+            orderedChecklistItems[checklistId] = entities.toMutableList()
+            checklists[checklistId] = buildChecklistProgressFromItems(checklistId, title, entities)
+            for (entity in entities) {
+                items[entity.id] = LiveItemState(
+                    itemId = entity.id,
+                    checklistId = entity.checklistId,
+                    itemLabel = entity.label,
+                    checklistTitle = title,
+                    isChecked = entity.isChecked,
+                    isArchived = entity.isArchived,
+                )
+            }
+        }
+
+        override suspend fun getChecklistProgress(checklistId: Long): LiveChecklistProgress? {
+            val base = checklists[checklistId] ?: return null
+            val listItems = orderedChecklistItems[checklistId]
+            return if (listItems != null) {
+                buildChecklistProgressFromItems(checklistId, base.title, listItems)
+            } else {
+                base
+            }
+        }
 
         override suspend fun getItemState(itemId: Long): LiveItemState? =
             items[itemId]
@@ -42,12 +70,26 @@ class LiveSessionCoordinatorTest {
             if (existing.isArchived) return false
             if (existing.isChecked != isChecked) {
                 items[itemId] = existing.copy(isChecked = isChecked)
-                val parent = checklists[existing.checklistId]
-                if (parent != null) {
-                    val delta = if (isChecked) 1 else -1
-                    checklists[existing.checklistId] = parent.copy(
-                        checkedCount = (parent.checkedCount + delta).coerceIn(0, parent.totalCount),
+                val listItems = orderedChecklistItems[existing.checklistId]
+                if (listItems != null) {
+                    val idx = listItems.indexOfFirst { it.id == itemId }
+                    if (idx >= 0) {
+                        listItems[idx] = listItems[idx].copy(isChecked = isChecked)
+                    }
+                    val parentTitle = checklists[existing.checklistId]?.title ?: existing.checklistTitle
+                    checklists[existing.checklistId] = buildChecklistProgressFromItems(
+                        checklistId = existing.checklistId,
+                        title = parentTitle,
+                        items = listItems,
                     )
+                } else {
+                    val parent = checklists[existing.checklistId]
+                    if (parent != null) {
+                        val delta = if (isChecked) 1 else -1
+                        checklists[existing.checklistId] = parent.copy(
+                            checkedCount = (parent.checkedCount + delta).coerceIn(0, parent.totalCount),
+                        )
+                    }
                 }
             }
             return true
@@ -534,6 +576,7 @@ class LiveSessionCoordinatorTest {
         assertEquals(0x2A, PendingIntentRequestCodes.KIND_LIVE_UNDO_ITEM_DONE)
         assertEquals(0x2B, PendingIntentRequestCodes.KIND_LIVE_ITEM_SESSION_DISMISS)
         assertEquals(0x2C, PendingIntentRequestCodes.KIND_LIVE_ITEM_SESSION_OPEN)
+        assertEquals(0x2D, PendingIntentRequestCodes.KIND_LIVE_CHECKLIST_MARK_ITEM)
         val encodedCodes = setOf(
             PendingIntentRequestCodes.encodeLiveSessionEnd(checklistId = 1L, itemId = null),
             PendingIntentRequestCodes.encodeLiveSessionEnd(checklistId = 1L, itemId = 1L),
@@ -543,8 +586,10 @@ class LiveSessionCoordinatorTest {
             PendingIntentRequestCodes.encodeLiveSessionOpen(checklistId = 1L, itemId = 1L),
             PendingIntentRequestCodes.encode(0x29, 1L),
             PendingIntentRequestCodes.encode(0x2A, 1L),
+            PendingIntentRequestCodes.encode(0x2D, 1L),
+            PendingIntentRequestCodes.encode(0x2F, 1L),
         )
-        assertEquals(8, encodedCodes.size)
+        assertEquals(10, encodedCodes.size)
 
         // Default accent color is curated dark primary (#38BDF8)
         assertEquals(
@@ -969,5 +1014,211 @@ class LiveSessionCoordinatorTest {
         )
         assertTrue(lightUndoContrast >= 4.5)
         assertTrue(darkUndoContrast >= 4.5)
+
+        // Single-item circular action button style (addAction Bitmap stroke contrast)
+        val cyanCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
+            accentArgb = 0xFF38BDF8.toInt(),
+            isPendingCloseUndo = false,
+        )
+        assertEquals("#38BDF8", cyanCircle.actionBgColorHex)
+        assertEquals(0xFF111111.toInt(), cyanCircle.iconStrokeArgb)
+        assertTrue(
+            ThemeColorMath.contrastRatio(
+                cyanCircle.iconStrokeArgb,
+                ThemeColorMath.parseHexOrNull(cyanCircle.actionBgColorHex)!!,
+            ) >= 4.5,
+        )
+
+        val deepBlueCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
+            accentArgb = 0xFF2563EB.toInt(),
+            isPendingCloseUndo = false,
+        )
+        assertEquals("#2563EB", deepBlueCircle.actionBgColorHex)
+        assertEquals(0xFFFFFFFF.toInt(), deepBlueCircle.iconStrokeArgb)
+        assertTrue(
+            ThemeColorMath.contrastRatio(
+                deepBlueCircle.iconStrokeArgb,
+                ThemeColorMath.parseHexOrNull(deepBlueCircle.actionBgColorHex)!!,
+            ) >= 4.5,
+        )
+
+        val undoCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
+            accentArgb = 0xFF38BDF8.toInt(),
+            isPendingCloseUndo = true,
+        )
+        assertEquals("#374151", undoCircle.actionBgColorHex)
+        assertEquals(0xFFFFFFFF.toInt(), undoCircle.iconStrokeArgb)
+        assertTrue(
+            ThemeColorMath.contrastRatio(
+                undoCircle.iconStrokeArgb,
+                ThemeColorMath.parseHexOrNull(undoCircle.actionBgColorHex)!!,
+            ) >= 4.5,
+        )
+    }
+
+    @Test
+    fun buildChecklistProgressFromItems_followsInPlaceOrderAndSkipsCheckedOrArchived() {
+        val rawItems = listOf(
+            CheckItemEntity(id = 1L, checklistId = 10L, label = "ArchivedFirst", isChecked = false, sortOrder = 0, isArchived = true),
+            CheckItemEntity(id = 2L, checklistId = 10L, label = "CheckedFirst", isChecked = true, sortOrder = 1, isArchived = false),
+            CheckItemEntity(id = 10L, checklistId = 10L, label = "LowerIdTie", isChecked = false, sortOrder = 2, isArchived = false),
+            CheckItemEntity(id = 25L, checklistId = 10L, label = "HigherIdTie", isChecked = false, sortOrder = 2, isArchived = false),
+            CheckItemEntity(id = 30L, checklistId = 10L, label = "LaterItem", isChecked = false, sortOrder = 3, isArchived = false),
+        )
+
+        val progress = buildChecklistProgressFromItems(
+            checklistId = 10L,
+            title = "Carry-On",
+            items = rawItems,
+        )
+        assertEquals(1, progress.checkedCount)
+        assertEquals(4, progress.totalCount)
+        assertFalse(progress.isAllChecked)
+        assertEquals(25L, progress.nextUncheckedItemId)
+        assertEquals("HigherIdTie", progress.nextUncheckedItemTitle)
+
+        val allCheckedProgress = buildChecklistProgressFromItems(
+            checklistId = 10L,
+            title = "Carry-On",
+            items = rawItems.map { it.copy(isChecked = true) },
+        )
+        assertEquals(4, allCheckedProgress.checkedCount)
+        assertEquals(4, allCheckedProgress.totalCount)
+        assertTrue(allCheckedProgress.isAllChecked)
+        assertNull(allCheckedProgress.nextUncheckedItemId)
+        assertNull(allCheckedProgress.nextUncheckedItemTitle)
+    }
+
+    @Test
+    fun markChecklistItemDoneFromLiveSurface_advancesNextUncheckedItemAndAutoClosesOnFinalItem() = runBlocking {
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "Carry-On",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "Wallet", isChecked = false, sortOrder = 1),
+                    CheckItemEntity(id = 102L, checklistId = 10L, label = "Keys", isChecked = false, sortOrder = 1),
+                    CheckItemEntity(id = 103L, checklistId = 10L, label = "Umbrella", isChecked = false, sortOrder = 2),
+                ),
+            )
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val undoTimer = FakeUndoTimerPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+            undoTimerPort = undoTimer,
+        )
+
+        val endAt = now + 60 * 60_000L
+        assertEquals(LiveSessionStartStatus.STARTED, engine.startScheduledSession(10L, endAt))
+        val initialSnapshot = renderPort.rendered.last().first
+        assertEquals("0/3", initialSnapshot.progressRatioText)
+        assertEquals(102L, initialSnapshot.nextUncheckedItemId)
+        assertEquals("Keys", initialSnapshot.nextUncheckedItemTitle)
+
+        // Tap 1: marks item 102 checked -> immediately advances to item 101 without 4s undo state
+        assertTrue(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 102L))
+        assertTrue(dataSource.items[102L]!!.isChecked)
+        assertTrue(undoTimer.scheduled.isEmpty())
+        assertNull(store.sessions.single().pendingCloseAtMillis)
+        val afterFirst = renderPort.rendered.last().first
+        assertEquals("1/3", afterFirst.progressRatioText)
+        assertEquals(101L, afterFirst.nextUncheckedItemId)
+        assertEquals("Wallet", afterFirst.nextUncheckedItemTitle)
+
+        // Tap 2: marks item 101 checked -> advances to final item 103
+        assertTrue(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 101L))
+        val afterSecond = renderPort.rendered.last().first
+        assertEquals("2/3", afterSecond.progressRatioText)
+        assertEquals(103L, afterSecond.nextUncheckedItemId)
+        assertEquals("Umbrella", afterSecond.nextUncheckedItemTitle)
+
+        // Tap 3: marks final item 103 checked -> auto-closes island & cancels end alarm
+        assertTrue(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 103L))
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(alarmPort.cancelled.contains(10L))
+        assertTrue(renderPort.cancelled.contains(10L))
+        assertTrue(undoTimer.scheduled.isEmpty())
+    }
+
+    @Test
+    fun markChecklistItemDoneFromLiveSurface_isIdempotentOnRepeatedTapAndRejectsInvalidTarget() = runBlocking {
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "Carry-On",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "Keys", isChecked = false, sortOrder = 0),
+                    CheckItemEntity(id = 102L, checklistId = 10L, label = "Wallet", isChecked = false, sortOrder = 1),
+                    CheckItemEntity(id = 103L, checklistId = 10L, label = "Archived", isChecked = false, sortOrder = 2, isArchived = true),
+                ),
+            )
+            registerChecklistItems(
+                checklistId = 20L,
+                title = "Other",
+                entities = listOf(
+                    CheckItemEntity(id = 201L, checklistId = 20L, label = "Badge", isChecked = false, sortOrder = 0),
+                ),
+            )
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val undoTimer = FakeUndoTimerPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+            undoTimerPort = undoTimer,
+        )
+
+        engine.startScheduledSession(10L, now + 30 * 60_000L)
+        assertTrue(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 101L))
+        val renderCountAfterFirst = renderPort.rendered.size
+
+        // Repeated tap on already-checked item 101 must be a no-op (idempotent, no undo state)
+        assertFalse(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 101L))
+        assertFalse(dataSource.items[102L]!!.isChecked)
+        assertEquals(renderCountAfterFirst, renderPort.rendered.size)
+        assertTrue(undoTimer.scheduled.isEmpty())
+        assertNull(store.sessions.single().pendingCloseAtMillis)
+
+        // Archived item, cross-checklist item, and invalid IDs are rejected
+        assertFalse(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 103L))
+        assertFalse(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 201L))
+        assertFalse(dataSource.items[201L]!!.isChecked)
+        assertFalse(engine.markChecklistItemDoneFromLiveSurface(checklistId = 0L, itemId = 102L))
+        assertFalse(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 0L))
+    }
+
+    @Test
+    fun formatStandardChecklistNextActionLabel_formatsAndEllipsizesLongTitles() {
+        assertEquals(
+            "已備 · 鑰匙",
+            LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", " 鑰匙 "),
+        )
+        assertEquals(
+            "Ready · Keys",
+            LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("Ready", "Keys"),
+        )
+        assertEquals(
+            "已備 · 這是一個非常長的隨身清點項目名…",
+            LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel(
+                actionLabel = "已備",
+                nextItemTitle = "這是一個非常長的隨身清點項目名稱範例",
+            ),
+        )
+        assertNull(LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", "   "))
+        assertNull(LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", null))
     }
 }

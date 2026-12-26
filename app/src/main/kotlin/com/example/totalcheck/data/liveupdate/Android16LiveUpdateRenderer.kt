@@ -48,6 +48,15 @@ class Android16LiveUpdateRenderer : LiveSurfaceRenderer {
             } else {
                 null
             }
+            val checklistNextPendingIntent = LiveSessionSurfaceHelper.buildChecklistNextItemDonePendingIntent(
+                context = appContext,
+                snapshot = snapshot,
+            )
+            val standardChecklistActionLabel = if (checklistNextPendingIntent != null) {
+                LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel(localizedContext, snapshot)
+            } else {
+                null
+            }
             val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
 
             val progressStyle = buildProgressStyle(snapshot)
@@ -76,6 +85,8 @@ class Android16LiveUpdateRenderer : LiveSurfaceRenderer {
             }
             if (itemActionPendingIntent != null && itemActionLabel != null) {
                 builder.addAction(0, itemActionLabel, itemActionPendingIntent)
+            } else if (checklistNextPendingIntent != null && standardChecklistActionLabel != null) {
+                builder.addAction(0, standardChecklistActionLabel, checklistNextPendingIntent)
             }
 
             val notification = builder.build()

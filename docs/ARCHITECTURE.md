@@ -41,9 +41,11 @@
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/ReminderBootReceiver.kt#OVERDUE_CATCHUP_WINDOW_MS` | 開機過期補發視窗 |
 | `app/src/main/kotlin/com/example/totalcheck/data/common/PendingIntentRequestCodes.kt#KIND_LIVE_SESSION_END_ALARM` | 軌道 A 結束鬧鐘號段 |
 | `app/src/main/kotlin/com/example/totalcheck/data/common/PendingIntentRequestCodes.kt#KIND_QUICK_ADD_REPLY` | 軌道 B 唯一可變號段 |
+| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveSurfaceModels.kt#LIVE_ITEM_SESSION_NOTIFICATION_ID_NAMESPACE` | 軌道 A 單項目高位通知空間 |
 | `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveSurfaceModels.kt#QUICK_ADD_NOTIFICATION_ID` | 軌道 B 單例通知 ID |
 | `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveSessionCoordinator.kt#SYNC_DEBOUNCE_MS` | 軌道 A 推播防抖 |
 | `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveSessionCoordinator.kt#DEFAULT_MANUAL_DURATION_MINUTES` | 手動動態預設時長 |
+| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveSessionCoordinator.kt#UNDO_CLOSE_DELAY_MS` | 單項目反悔收島寬限 |
 | `app/src/main/kotlin/com/example/totalcheck/data/widget/WidgetSnapshotStore.kt#NOTIFY_DEBOUNCE_MS` | 小工具刷新防抖 |
 | `app/src/main/kotlin/com/example/totalcheck/data/widget/WidgetActionProcessor.kt#TOGGLE_RIPPLE_DELAY_MS` | 小工具水波紋延遲 |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/MainViewModel.kt#MainViewModel` | 冷啟動骨架屏停留 |
@@ -85,7 +87,7 @@
 - 所有 SAF 文件匯入一律經 `DocumentUriReader.readUtf8Document()` 實施位元組與字元雙上限防 OOM (常數見 §2.1) (ADR-018)
 - `KIND_REMINDER` 與延後優先採 `setAlarmClock` 免疫 Doze; `KIND_AUTO_RESTORE` 與軌道 A 結束鬧鐘採 `setExactAndAllowWhileIdle`, 撤權平滑降級 (ADR-012, ADR-016)
 - 背景 Receiver 採 `withBroadcastWakeLock` 喚醒鎖與開機補發恢復雙軌通知, 並以 `runSuspendCatching` 嚴禁吞掉 `CancellationException` (ADR-012, ADR-018)
-- `LiveSessionCoordinator` 以單例 `Mutex` 搭配防抖序列化推播, 到期或全完自動收島且手動滑掉後視窗內不再重彈 (ADR-016, ADR-017)
+- `LiveSessionCoordinator` 以單例 `Mutex` 搭配防抖序列化推播, 支援清單級 (`0x20000000`) 與單項目 (`0x22000000`) 並存; 單項目採右側圓形圖示鈕 (`addAction`) 與 4 秒反悔寬限 (附 5 秒保底鬧鐘), 清單級於展開態掛載 `HintInfo`／降級標準動作逐項勾選 (依 `ORDER BY sortOrder ASC, id DESC` 推進, 具冪等性且不進反悔態), 到期或全完自動收島且手動滑掉後視窗內不再重彈 (ADR-001, ADR-016, ADR-017)
 - 軌道 B 收到快速新增回覆後無論筆數皆於 `finally` 重發單例通知結束 `RemoteInput` 轉圈, 有新增時同步小工具與活躍工作階段 (ADR-017)
 - `UI-50` 強制由 `PendingIntent.getActivity` 直啟並隔離任務棧; 僅排程成功才清原通知, 任何取消一律保留原通知 (ADR-013)
 - 小工具刷新遇零實例直接跳過並防抖合併; 勾選走記憶體熱路徑並延遲呈現水波紋, 同時補寫異動日誌與同步雙軌進度 (ADR-002, ADR-016)

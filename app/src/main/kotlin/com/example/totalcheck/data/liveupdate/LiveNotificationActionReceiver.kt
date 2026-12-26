@@ -19,7 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 /**
  * 雙軌通知背景動作接收器（exported="false"）：
  * 全程包覆 withBroadcastWakeLock（ADR-012）與 runSuspendCatching（禁吞 CancellationException），
- * 處理到點收島、手動滑掉標記 DISMISSED、單項目即時動態「已備 / 復原」按鈕與常駐快速新增 RemoteInput 置頂寫入。
+ * 處理到點收島、手動滑掉標記 DISMISSED、單項目即時動態「已備／復原」按鈕、
+ * 清單級即時動態逐項勾選與常駐快速新增 RemoteInput 置頂寫入。
  */
 class LiveNotificationActionReceiver : BroadcastReceiver() {
 
@@ -92,6 +93,21 @@ class LiveNotificationActionReceiver : BroadcastReceiver() {
                         val changed = runSuspendCatching {
                             LiveSessionCoordinator.undoItemDoneFromLiveSurface(
                                 context = appContext,
+                                itemId = itemId,
+                            )
+                        }.getOrDefault(false)
+                        if (changed) {
+                            syncExternalSurfacesAfterItemToggle(appContext)
+                        }
+                    }
+                }
+
+                ACTION_LIVE_CHECKLIST_MARK_ITEM -> {
+                    if (checklistId > 0L && itemId != null) {
+                        val changed = runSuspendCatching {
+                            LiveSessionCoordinator.markChecklistItemDoneFromLiveSurface(
+                                context = appContext,
+                                checklistId = checklistId,
                                 itemId = itemId,
                             )
                         }.getOrDefault(false)
@@ -195,6 +211,7 @@ class LiveNotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_LIVE_SESSION_DISMISS = "com.example.totalcheck.liveupdate.ACTION_LIVE_SESSION_DISMISS"
         const val ACTION_LIVE_MARK_ITEM_DONE = "com.example.totalcheck.liveupdate.ACTION_LIVE_MARK_ITEM_DONE"
         const val ACTION_LIVE_UNDO_ITEM_DONE = "com.example.totalcheck.liveupdate.ACTION_LIVE_UNDO_ITEM_DONE"
+        const val ACTION_LIVE_CHECKLIST_MARK_ITEM = "com.example.totalcheck.liveupdate.ACTION_LIVE_CHECKLIST_MARK_ITEM"
         const val ACTION_QUICK_ADD_REPLY = "com.example.totalcheck.liveupdate.ACTION_QUICK_ADD_REPLY"
 
         const val EXTRA_CHECKLIST_ID = "extra_live_checklist_id"
@@ -207,6 +224,7 @@ class LiveNotificationActionReceiver : BroadcastReceiver() {
             ACTION_LIVE_SESSION_DISMISS,
             ACTION_LIVE_MARK_ITEM_DONE,
             ACTION_LIVE_UNDO_ITEM_DONE,
+            ACTION_LIVE_CHECKLIST_MARK_ITEM,
             ACTION_QUICK_ADD_REPLY,
         )
         private val receiverExceptionHandler = CoroutineExceptionHandler { _, _ -> }

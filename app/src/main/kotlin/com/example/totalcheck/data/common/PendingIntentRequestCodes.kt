@@ -26,7 +26,7 @@ object PendingIntentRequestCodes {
     const val KIND_LIVE_SESSION_END_ALARM = 0x13
     const val KIND_LIVE_ITEM_SESSION_END_ALARM = 0x14
 
-    // ---- 通知欄動作子系統（0x20..0x2C，0x2F 保留給 PoC 測試） ----
+    // ---- 通知欄動作子系統（0x20..0x2D，0x2F 保留給 PoC 測試） ----
     const val NOTIF_CONTENT = 0x20
     const val NOTIF_SNOOZE_ACTION = 0x21
     const val NOTIF_MARK_ALL_ACTION = 0x22
@@ -40,6 +40,7 @@ object PendingIntentRequestCodes {
     const val KIND_LIVE_UNDO_ITEM_DONE = 0x2A
     const val KIND_LIVE_ITEM_SESSION_DISMISS = 0x2B
     const val KIND_LIVE_ITEM_SESSION_OPEN = 0x2C
+    const val KIND_LIVE_CHECKLIST_MARK_ITEM = 0x2D
     const val NOTIF_LIVE_UPDATE_POC = 0x2F
 
     fun encode(kind: Int, id: Int): Int =

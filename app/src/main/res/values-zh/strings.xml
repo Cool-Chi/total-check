@@ -533,6 +533,7 @@
     <string name="live_session_content_until">已備 %1$d/%2$d · 進行至 %3$s</string>
     <string name="live_session_content_empty_until">尚無項目 · 進行至 %1$s</string>
     <string name="live_session_until_short">進行至 %1$s</string>
+    <string name="live_session_next_item_hint">下一項：%1$s</string>
     <string name="quick_add_notif_title">快速新增項目</string>
     <string name="quick_add_notif_subtitle">%1$s · %2$d/%3$d</string>
     <string name="quick_add_notif_subtitle_empty">%1$s · 尚無項目</string>

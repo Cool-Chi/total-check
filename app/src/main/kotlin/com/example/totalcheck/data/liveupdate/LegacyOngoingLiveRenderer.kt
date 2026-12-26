@@ -45,6 +45,15 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
             } else {
                 null
             }
+            val checklistNextPendingIntent = LiveSessionSurfaceHelper.buildChecklistNextItemDonePendingIntent(
+                context = appContext,
+                snapshot = snapshot,
+            )
+            val standardChecklistActionLabel = if (checklistNextPendingIntent != null) {
+                LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel(localizedContext, snapshot)
+            } else {
+                null
+            }
             val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
 
             val progressMax = if (snapshot.isItemSession) 100 else snapshot.safeTotalCount.coerceAtLeast(1)
@@ -77,6 +86,8 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
             }
             if (itemActionPendingIntent != null && itemActionLabel != null) {
                 builder.addAction(0, itemActionLabel, itemActionPendingIntent)
+            } else if (checklistNextPendingIntent != null && standardChecklistActionLabel != null) {
+                builder.addAction(0, standardChecklistActionLabel, checklistNextPendingIntent)
             }
 
             val notification = builder.build()

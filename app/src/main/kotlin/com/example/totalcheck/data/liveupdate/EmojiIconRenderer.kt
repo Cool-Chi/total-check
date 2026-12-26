@@ -4,12 +4,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import com.example.totalcheck.data.parser.ChecklistTransferCodec
 
 /**
- * 純離線 Emoji 圖示繪製器 (0 網路依賴, 0 Compose 依賴):
- * 以透明背景直繪單一 Emoji 輪廓為高解析 96x96 ARGB_8888 Bitmap,
- * 供 HyperIsland HyperPicture 與標準通知 LargeIcon 使用; 空值或無效字串回傳 null 退回預設圖示.
+ * 純離線即時動態圖示繪製器 (0 網路依賴, 0 Compose 依賴):
+ * 以透明背景直繪單一 Emoji 或向量風格操作圖示 (勾選／復原) 為高解析 96x96 ARGB_8888 Bitmap,
+ * 供 HyperIsland HyperPicture／HyperAction 與標準通知 LargeIcon 使用.
  */
 object EmojiIconRenderer {
 
@@ -17,6 +19,8 @@ object EmojiIconRenderer {
     private const val MIN_SIZE_PX = 24
     private const val MAX_SIZE_PX = 256
     private const val GLYPH_TEXT_SIZE_RATIO = 0.76f
+    private const val CHECK_STROKE_WIDTH_RATIO = 0.11f
+    private const val UNDO_STROKE_WIDTH_RATIO = 0.105f
 
     /**
      * 單一字素簇清洗輔助工具 (委派至純 Kotlin 實作以與備份編解碼器規則 100% 一致).
@@ -49,6 +53,73 @@ object EmojiIconRenderer {
             val centerX = safeSize / 2f
             val baselineY = (safeSize / 2f) - ((metrics.ascent + metrics.descent) / 2f)
             canvas.drawText(emoji, centerX, baselineY, paint)
+            bitmap
+        }.getOrNull()
+    }
+
+    /**
+     * 以原生 Canvas + Paint 離線繪製高解析透明底向量風格勾選圖示 (✓).
+     */
+    fun renderCheckIconBitmap(
+        strokeColorArgb: Int,
+        sizePx: Int = DEFAULT_SIZE_PX,
+    ): Bitmap? {
+        val safeSize = sizePx.coerceIn(MIN_SIZE_PX, MAX_SIZE_PX)
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.TRANSPARENT)
+            val canvas = Canvas(bitmap)
+            val s = safeSize.toFloat()
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = strokeColorArgb
+                style = Paint.Style.STROKE
+                strokeWidth = s * CHECK_STROKE_WIDTH_RATIO
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            val path = Path().apply {
+                moveTo(s * 0.25f, s * 0.53f)
+                lineTo(s * 0.43f, s * 0.71f)
+                lineTo(s * 0.76f, s * 0.33f)
+            }
+            canvas.drawPath(path, paint)
+            bitmap
+        }.getOrNull()
+    }
+
+    /**
+     * 以原生 Canvas + Paint 離線繪製高解析透明底向量風格復原圖示 (↶).
+     */
+    fun renderUndoIconBitmap(
+        strokeColorArgb: Int,
+        sizePx: Int = DEFAULT_SIZE_PX,
+    ): Bitmap? {
+        val safeSize = sizePx.coerceIn(MIN_SIZE_PX, MAX_SIZE_PX)
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.TRANSPARENT)
+            val canvas = Canvas(bitmap)
+            val s = safeSize.toFloat()
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = strokeColorArgb
+                style = Paint.Style.STROKE
+                strokeWidth = s * UNDO_STROKE_WIDTH_RATIO
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            val arcBounds = RectF(s * 0.22f, s * 0.38f, s * 0.72f, s * 0.88f)
+            val arcPath = Path().apply {
+                arcTo(arcBounds, 15f, -150f, true)
+            }
+            val tipX = s * 0.293f
+            val tipY = s * 0.453f
+            val arrowHeadPath = Path().apply {
+                moveTo(tipX, s * 0.285f)
+                lineTo(tipX, tipY)
+                lineTo(s * 0.461f, tipY)
+            }
+            canvas.drawPath(arcPath, paint)
+            canvas.drawPath(arrowHeadPath, paint)
             bitmap
         }.getOrNull()
     }

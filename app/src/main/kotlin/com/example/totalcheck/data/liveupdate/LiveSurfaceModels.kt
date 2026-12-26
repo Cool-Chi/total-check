@@ -66,6 +66,8 @@ data class LiveSessionRenderSnapshot(
     val iconEmoji: String? = null,
     val isPendingCloseUndo: Boolean = false,
     val subtitle: String? = null,
+    val nextUncheckedItemId: Long? = null,
+    val nextUncheckedItemTitle: String? = null,
 ) {
     val isItemSession: Boolean
         get() = itemId != null && itemId > 0L
@@ -292,6 +294,35 @@ internal object LiveSessionSurfaceHelper {
         }
     }
 
+    fun buildChecklistNextItemDonePendingIntent(
+        context: Context,
+        snapshot: LiveSessionRenderSnapshot,
+    ): PendingIntent? {
+        if (snapshot.isItemSession) return null
+        if (snapshot.checklistId <= 0L) return null
+        val nextItemId = snapshot.nextUncheckedItemId?.takeIf { it > 0L } ?: return null
+        if (snapshot.nextUncheckedItemTitle.isNullOrBlank()) return null
+
+        val appContext = context.applicationContext
+        val intent = Intent(appContext, LiveNotificationActionReceiver::class.java).apply {
+            action = LiveNotificationActionReceiver.ACTION_LIVE_CHECKLIST_MARK_ITEM
+            putExtra(LiveNotificationActionReceiver.EXTRA_CHECKLIST_ID, snapshot.checklistId)
+            putExtra(LiveNotificationActionReceiver.EXTRA_ITEM_ID, nextItemId)
+            data = Uri.parse(
+                "totalcheck://live_session/checklist/mark_item/${snapshot.checklistId}/$nextItemId",
+            )
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            PendingIntentRequestCodes.encode(
+                PendingIntentRequestCodes.KIND_LIVE_CHECKLIST_MARK_ITEM,
+                nextItemId,
+            ),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     fun formatEndTime(
         context: Context,
         endAtMillis: Long,
@@ -396,4 +427,50 @@ internal object LiveSessionSurfaceHelper {
     ): String {
         return localizedContext.getString(R.string.live_session_until_short, formattedEndTime)
     }
+
+    fun formatChecklistNextItemHintText(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+    ): String? {
+        if (snapshot.isItemSession) return null
+        if (snapshot.nextUncheckedItemId == null || snapshot.nextUncheckedItemId <= 0L) return null
+        val cleanTitle = snapshot.nextUncheckedItemTitle?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return localizedContext.getString(R.string.live_session_next_item_hint, cleanTitle)
+    }
+
+    fun formatChecklistNextActionLabel(
+        localizedContext: Context,
+    ): String {
+        return localizedContext.getString(R.string.status_checked)
+    }
+
+    internal fun formatStandardChecklistNextActionLabel(
+        actionLabel: String,
+        nextItemTitle: String?,
+        maxTitleChars: Int = STANDARD_NEXT_ACTION_MAX_TITLE_CHARS,
+    ): String? {
+        val cleanAction = actionLabel.trim().takeIf { it.isNotEmpty() } ?: return null
+        val cleanTitle = nextItemTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val boundedTitle = if (cleanTitle.length > maxTitleChars && maxTitleChars > 1) {
+            cleanTitle.take(maxTitleChars - 1) + "…"
+        } else {
+            cleanTitle
+        }
+        return "$cleanAction · $boundedTitle"
+    }
+
+    fun formatStandardChecklistNextActionLabel(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+    ): String? {
+        if (snapshot.isItemSession) return null
+        if (snapshot.nextUncheckedItemId == null || snapshot.nextUncheckedItemId <= 0L) return null
+        return formatStandardChecklistNextActionLabel(
+            actionLabel = formatChecklistNextActionLabel(localizedContext),
+            nextItemTitle = snapshot.nextUncheckedItemTitle,
+        )
+    }
+
+    private const val STANDARD_NEXT_ACTION_MAX_TITLE_CHARS = 16
 }
