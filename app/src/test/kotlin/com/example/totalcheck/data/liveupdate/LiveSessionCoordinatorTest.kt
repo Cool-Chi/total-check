@@ -667,16 +667,20 @@ class LiveSessionCoordinatorTest {
         assertEquals(0x21000003, LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP)
         assertEquals(0x21000004, LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP)
         assertEquals(0x21000005, LiveUpdatePocTester.NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP)
+        assertEquals(0x21000006, LiveUpdatePocTester.NOTIFICATION_ID_PROGRESS_BAR_3BTN_EXP)
+        assertEquals(0x21000007, LiveUpdatePocTester.NOTIFICATION_ID_STEP_PROGRESS_TIMER_EXP)
         val pocAndProdIds = setOf(
             LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16,
             LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND,
             LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP,
             LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP,
             LiveUpdatePocTester.NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP,
+            LiveUpdatePocTester.NOTIFICATION_ID_PROGRESS_BAR_3BTN_EXP,
+            LiveUpdatePocTester.NOTIFICATION_ID_STEP_PROGRESS_TIMER_EXP,
             liveSessionNotificationId(1L),
             liveItemSessionNotificationId(1L),
         )
-        assertEquals(7, pocAndProdIds.size)
+        assertEquals(9, pocAndProdIds.size)
     }
 
     @Test
@@ -915,6 +919,7 @@ class LiveSessionCoordinatorTest {
         assertEquals("🇹🇼", EmojiIconRenderer.sanitizeSingleEmoji("🇹🇼"))
         assertEquals("👨‍👩‍👧‍👦", EmojiIconRenderer.sanitizeSingleEmoji("👨‍👩‍👧‍👦"))
         assertEquals(96, EmojiIconRenderer.DEFAULT_SIZE_PX)
+        assertEquals(48, EmojiIconRenderer.FORWARD_DOT_SIZE_PX)
     }
 
     @Test
@@ -967,7 +972,7 @@ class LiveSessionCoordinatorTest {
     }
 
     @Test
-    fun hyperIslandActionColors_computesHighContrastTextAndUndoNeutralPalette() {
+    fun hyperIslandActionColors_normalizesDarkGlassPaletteAndPreservesOffWhiteStrokeContrast() {
         assertEquals("#FFFFFF", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF000000.toInt()))
         assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFFFFFFFF.toInt()))
         assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF38BDF8.toInt()))
@@ -977,83 +982,102 @@ class LiveSessionCoordinatorTest {
         // Non-opaque alpha is normalized to opaque before luminance calculation
         assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0x0038BDF8))
 
-        val pendingCyan = HyperIslandLiveRenderer.resolveItemActionColors(
-            accentArgb = 0xFF38BDF8.toInt(),
-            isPendingCloseUndo = false,
-        )
-        assertEquals("#38BDF8", pendingCyan.bgColor)
-        assertEquals("#38BDF8", pendingCyan.bgColorDark)
-        assertEquals("#111111", pendingCyan.titleColor)
-        assertEquals("#111111", pendingCyan.titleColorDark)
+        val offWhiteStrokeArgb = 0xFFF2F4F7.toInt()
+        val extremeAndPresetAccents = listOf(
+            0xFFFFFFFF.toInt(), // pure white (extreme bright)
+            0xFFFFFF00.toInt(), // neon yellow (extreme bright chromatic)
+            0xFFFBCFE8.toInt(), // pastel pink (bright low-sat)
+            0xFF38BDF8.toInt(), // default electric cyan
+            0xFFF59E0B.toInt(), // amber
+            0xFF2563EB.toInt(), // cobalt blue
+            0xFF0000FF.toInt(), // pure blue (low perceived luminance)
+            0xFF000033.toInt(), // deep navy (extreme dark chromatic)
+            0xFF0A0A0A.toInt(), // near black
+            0xFF000000.toInt(), // pure black (extreme dark)
+        ) + ThemeColorMath.PRIMARY_PRESETS + ThemeColorMath.TERTIARY_PRESETS
 
-        val pendingDeepBlue = HyperIslandLiveRenderer.resolveItemActionColors(
-            accentArgb = 0xFF2563EB.toInt(),
-            isPendingCloseUndo = false,
-        )
-        assertEquals("#2563EB", pendingDeepBlue.bgColor)
-        assertEquals("#2563EB", pendingDeepBlue.bgColorDark)
-        assertEquals("#FFFFFF", pendingDeepBlue.titleColor)
-        assertEquals("#FFFFFF", pendingDeepBlue.titleColorDark)
+        for (accent in extremeAndPresetAccents) {
+            val normalizedBg = HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(accent)
+            assertEquals(0xFF, (normalizedBg ushr 24) and 0xFF)
+            val contrast = ThemeColorMath.contrastRatio(offWhiteStrokeArgb, normalizedBg)
+            val luminance = ThemeColorMath.relativeLuminance(normalizedBg)
+            assertTrue("Expected contrast >= 4.5 for ${ThemeColorMath.formatHex(accent)}, got $contrast", contrast >= 4.5)
+            assertTrue("Expected luminance >= 0.055 for ${ThemeColorMath.formatHex(accent)}, got $luminance", luminance >= 0.055)
 
+            val circleStyle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
+                accentArgb = accent,
+                isPendingCloseUndo = false,
+            )
+            assertEquals(ThemeColorMath.formatHex(normalizedBg), circleStyle.actionBgColorHex)
+            assertEquals(offWhiteStrokeArgb, circleStyle.iconStrokeArgb)
+
+            val actionColors = HyperIslandLiveRenderer.resolveItemActionColors(
+                accentArgb = accent,
+                isPendingCloseUndo = false,
+            )
+            assertEquals(ThemeColorMath.formatHex(normalizedBg), actionColors.bgColor)
+            assertEquals(ThemeColorMath.formatHex(normalizedBg), actionColors.bgColorDark)
+            assertEquals("#F2F4F7", actionColors.titleColor)
+            assertEquals("#F2F4F7", actionColors.titleColorDark)
+        }
+
+        // Non-opaque alpha accent produces identical normalized background as opaque accent
+        assertEquals(
+            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0xFF38BDF8.toInt()),
+            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0x0038BDF8),
+        )
+        assertEquals(
+            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0xFFFFFFFF.toInt()),
+            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0x40FFFFFF),
+        )
+
+        // Undo state uses dark neutral gray #4B5563 paired with #F2F4F7 stroke
         val undoColors = HyperIslandLiveRenderer.resolveItemActionColors(
             accentArgb = 0xFF38BDF8.toInt(),
             isPendingCloseUndo = true,
         )
-        assertEquals("#E5E7EB", undoColors.bgColor)
-        assertEquals("#374151", undoColors.bgColorDark)
-        assertEquals("#111111", undoColors.titleColor)
-        assertEquals("#FFFFFF", undoColors.titleColorDark)
-
-        val lightUndoContrast = ThemeColorMath.contrastRatio(
-            ThemeColorMath.parseHexOrNull(undoColors.titleColor)!!,
-            ThemeColorMath.parseHexOrNull(undoColors.bgColor)!!,
-        )
-        val darkUndoContrast = ThemeColorMath.contrastRatio(
-            ThemeColorMath.parseHexOrNull(undoColors.titleColorDark)!!,
-            ThemeColorMath.parseHexOrNull(undoColors.bgColorDark)!!,
-        )
-        assertTrue(lightUndoContrast >= 4.5)
-        assertTrue(darkUndoContrast >= 4.5)
-
-        // Single-item circular action button style (addAction Bitmap stroke contrast)
-        val cyanCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
-            accentArgb = 0xFF38BDF8.toInt(),
-            isPendingCloseUndo = false,
-        )
-        assertEquals("#38BDF8", cyanCircle.actionBgColorHex)
-        assertEquals(0xFF111111.toInt(), cyanCircle.iconStrokeArgb)
-        assertTrue(
-            ThemeColorMath.contrastRatio(
-                cyanCircle.iconStrokeArgb,
-                ThemeColorMath.parseHexOrNull(cyanCircle.actionBgColorHex)!!,
-            ) >= 4.5,
-        )
-
-        val deepBlueCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
-            accentArgb = 0xFF2563EB.toInt(),
-            isPendingCloseUndo = false,
-        )
-        assertEquals("#2563EB", deepBlueCircle.actionBgColorHex)
-        assertEquals(0xFFFFFFFF.toInt(), deepBlueCircle.iconStrokeArgb)
-        assertTrue(
-            ThemeColorMath.contrastRatio(
-                deepBlueCircle.iconStrokeArgb,
-                ThemeColorMath.parseHexOrNull(deepBlueCircle.actionBgColorHex)!!,
-            ) >= 4.5,
-        )
+        assertEquals("#4B5563", undoColors.bgColor)
+        assertEquals("#4B5563", undoColors.bgColorDark)
+        assertEquals("#F2F4F7", undoColors.titleColor)
+        assertEquals("#F2F4F7", undoColors.titleColorDark)
 
         val undoCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
             accentArgb = 0xFF38BDF8.toInt(),
             isPendingCloseUndo = true,
         )
-        assertEquals("#374151", undoCircle.actionBgColorHex)
-        assertEquals(0xFFFFFFFF.toInt(), undoCircle.iconStrokeArgb)
+        assertEquals("#4B5563", undoCircle.actionBgColorHex)
+        assertEquals(offWhiteStrokeArgb, undoCircle.iconStrokeArgb)
         assertTrue(
             ThemeColorMath.contrastRatio(
                 undoCircle.iconStrokeArgb,
                 ThemeColorMath.parseHexOrNull(undoCircle.actionBgColorHex)!!,
             ) >= 4.5,
         )
+
+        // Silent redraw float config suppresses floating pop-ups during undo grace state or update redraws
+        val initialPost = HyperIslandLiveRenderer.resolveFloatConfig(
+            isPendingCloseUndo = false,
+            isUpdateRedraw = false,
+        )
+        assertTrue(initialPost.enableFloat)
+        assertTrue(initialPost.islandFirstFloat)
+        assertFalse(initialPost.reopen)
+
+        val undoRedraw = HyperIslandLiveRenderer.resolveFloatConfig(
+            isPendingCloseUndo = true,
+            isUpdateRedraw = false,
+        )
+        assertFalse(undoRedraw.enableFloat)
+        assertFalse(undoRedraw.islandFirstFloat)
+        assertFalse(undoRedraw.reopen)
+
+        val progressUpdateRedraw = HyperIslandLiveRenderer.resolveFloatConfig(
+            isPendingCloseUndo = false,
+            isUpdateRedraw = true,
+        )
+        assertFalse(progressUpdateRedraw.enableFloat)
+        assertFalse(progressUpdateRedraw.islandFirstFloat)
+        assertFalse(progressUpdateRedraw.reopen)
     }
 
     @Test

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +39,8 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
+import com.example.totalcheck.ui.main.tactile.TactileButton
+import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -405,6 +408,67 @@ internal fun ActiveLiveSessionsSummaryCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun HyperIslandAdvancedExperimentsButtons(
+    onRunProgressThreeButtons: () -> Unit,
+    onRunStepProgressTimer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TactileButton(
+            onClick = onRunProgressThreeButtons,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_progress_3btn_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_progress_3btn),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        TactileButton(
+            onClick = onRunStepProgressTimer,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            clickHaptic = TactileClickFeedback.ToggleConfirm,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("live_diag_test_step_timer_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.live_diag_action_test_step_timer),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

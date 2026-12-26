@@ -16,11 +16,15 @@ import com.example.totalcheck.data.parser.ChecklistTransferCodec
 object EmojiIconRenderer {
 
     const val DEFAULT_SIZE_PX = 96
+    const val FORWARD_DOT_SIZE_PX = 48
     private const val MIN_SIZE_PX = 24
     private const val MAX_SIZE_PX = 256
     private const val GLYPH_TEXT_SIZE_RATIO = 0.76f
     private const val CHECK_STROKE_WIDTH_RATIO = 0.11f
     private const val UNDO_STROKE_WIDTH_RATIO = 0.105f
+    private const val FORWARD_DOT_OUTER_GLOW_ALPHA = 0x4D
+    private const val FORWARD_DOT_MID_GLOW_ALPHA = 0x8C
+    private const val FORWARD_DOT_RING_ARGB: Int = 0xFFF2F4F7.toInt()
 
     /**
      * 單一字素簇清洗輔助工具 (委派至純 Kotlin 實作以與備份編解碼器規則 100% 一致).
@@ -120,6 +124,49 @@ object EmojiIconRenderer {
             }
             canvas.drawPath(arcPath, paint)
             canvas.drawPath(arrowHeadPath, paint)
+            bitmap
+        }.getOrNull()
+    }
+
+    /**
+     * 以原生 Canvas + Paint 離線繪製 48x48 透明底帶柔和外圈光暈的圓點滑塊 Bitmap，
+     * 供 HyperIsland setProgressBar(..., picForwardKey = ...) 前端動態滑塊使用。
+     */
+    fun createProgressForwardDotBitmap(
+        accentArgb: Int,
+        sizePx: Int = FORWARD_DOT_SIZE_PX,
+    ): Bitmap? {
+        val safeSize = sizePx.coerceIn(MIN_SIZE_PX, MAX_SIZE_PX)
+        val rgb = accentArgb and 0x00FFFFFF
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.TRANSPARENT)
+            val canvas = Canvas(bitmap)
+            val s = safeSize.toFloat()
+            val center = s / 2f
+
+            val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = (FORWARD_DOT_OUTER_GLOW_ALPHA shl 24) or rgb
+                style = Paint.Style.FILL
+            }
+            val midGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = (FORWARD_DOT_MID_GLOW_ALPHA shl 24) or rgb
+                style = Paint.Style.FILL
+            }
+            val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = (0xFF shl 24) or rgb
+                style = Paint.Style.FILL
+            }
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = FORWARD_DOT_RING_ARGB
+                style = Paint.Style.STROKE
+                strokeWidth = s * 0.055f
+            }
+
+            canvas.drawCircle(center, center, s * 0.46f, outerGlowPaint)
+            canvas.drawCircle(center, center, s * 0.34f, midGlowPaint)
+            canvas.drawCircle(center, center, s * 0.24f, corePaint)
+            canvas.drawCircle(center, center, s * 0.24f, ringPaint)
             bitmap
         }.getOrNull()
     }

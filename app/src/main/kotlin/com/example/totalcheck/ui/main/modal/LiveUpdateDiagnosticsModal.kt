@@ -73,6 +73,8 @@ private enum class LiveUpdateTestChannel {
     HYPER_ISLAND_HINT_INFO,
     HYPER_ISLAND_CUSTOM_EXPAND,
     HYPER_ISLAND_TOP_ACTION,
+    HYPER_ISLAND_PROGRESS_3BTN,
+    HYPER_ISLAND_STEP_TIMER,
 }
 
 /**
@@ -165,6 +167,24 @@ internal fun LiveUpdateDiagnosticsModalBody(
                 statusSummary = formatHyperIslandExperimentOutcome(
                     resources = resources,
                     label = "TopAction",
+                    outcome = outcome,
+                )
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_PROGRESS_3BTN -> {
+                val outcome = LiveUpdatePocTester.postProgressBarThreeButtonsExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "Exp F",
+                    outcome = outcome,
+                )
+                statusIsError = !outcome.isSuccess
+            }
+            LiveUpdateTestChannel.HYPER_ISLAND_STEP_TIMER -> {
+                val outcome = LiveUpdatePocTester.postStepProgressTimerExperiment(context)
+                statusSummary = formatHyperIslandExperimentOutcome(
+                    resources = resources,
+                    label = "Exp G",
                     outcome = outcome,
                 )
                 statusIsError = !outcome.isSuccess
@@ -571,6 +591,17 @@ internal fun LiveUpdateDiagnosticsModalBody(
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        HyperIslandAdvancedExperimentsButtons(
+            onRunProgressThreeButtons = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_PROGRESS_3BTN)
+            },
+            onRunStepProgressTimer = {
+                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_STEP_TIMER)
+            },
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
