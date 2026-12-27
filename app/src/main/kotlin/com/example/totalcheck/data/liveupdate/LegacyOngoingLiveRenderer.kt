@@ -22,12 +22,21 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
         return runCatching {
             LiveUpdateNotificationChannels.ensureLiveSessionChannel(appContext)
             val localizedContext = AppLanguageManager.wrapContext(appContext)
-            val formattedEndTime = LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
-            val untilShort = LiveSessionSurfaceHelper.formatUntilShort(localizedContext, formattedEndTime)
+            val formattedEndTime = if (snapshot.isAlwaysOn) {
+                ""
+            } else {
+                LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
+            }
+            val timeSubText = LiveSessionSurfaceHelper.formatTimeIndicatorShort(
+                localizedContext = localizedContext,
+                snapshot = snapshot,
+                formattedEndTime = formattedEndTime,
+            )
             val effectiveAccentArgb = HyperIslandLiveRenderer.resolveEffectiveAccentArgb(
                 accentArgb = snapshot.accentArgb,
                 isExpiringSoon = snapshot.isExpiringSoon,
                 isPendingCloseUndo = snapshot.isPendingCloseUndo,
+                isAlwaysOn = snapshot.isAlwaysOn,
             )
             val displayTitle = if (snapshot.isItemSession) {
                 snapshot.title
@@ -77,11 +86,15 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
             } else {
                 null
             }
-            val extend30mPendingIntent = LiveSessionSurfaceHelper.buildExtend30mPendingIntent(
-                context = appContext,
-                checklistId = snapshot.checklistId,
-                itemId = snapshot.itemId,
-            )
+            val extend30mPendingIntent = if (snapshot.isAlwaysOn) {
+                null
+            } else {
+                LiveSessionSurfaceHelper.buildExtend30mPendingIntent(
+                    context = appContext,
+                    checklistId = snapshot.checklistId,
+                    itemId = snapshot.itemId,
+                )
+            }
             val extend30mLabel = LiveSessionSurfaceHelper.formatExtend30mActionLabel(localizedContext)
             val nextItemLabel = LiveSessionSurfaceHelper.formatNextItemActionLabel(localizedContext)
             val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
@@ -97,20 +110,27 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
                 .setSmallIcon(R.drawable.ic_notification_bell)
                 .setContentTitle(displayTitle)
                 .setContentText(displayContent)
-                .setSubText(if (snapshot.isItemSession) untilShort else snapshot.title)
+                .setSubText(if (snapshot.isItemSession) timeSubText else snapshot.title)
                 .setColor(effectiveAccentArgb)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setShowWhen(true)
-                .setWhen(snapshot.endAtMillis)
-                .setUsesChronometer(true)
-                .setChronometerCountDown(true)
                 .setProgress(progressMax, progressCurrent, false)
                 .setContentIntent(openIntent)
                 .setDeleteIntent(dismissIntent)
 
+            if (snapshot.isAlwaysOn) {
+                builder
+                    .setShowWhen(false)
+                    .setUsesChronometer(false)
+            } else {
+                builder
+                    .setShowWhen(true)
+                    .setWhen(snapshot.endAtMillis)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+            }
             if (snapshot.isSilentUpdate) {
                 builder.setSilent(true)
             }
@@ -121,14 +141,14 @@ class LegacyOngoingLiveRenderer : LiveSurfaceRenderer {
                 if (itemActionPendingIntent != null && itemActionLabel != null) {
                     builder.addAction(0, itemActionLabel, itemActionPendingIntent)
                 }
-                if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
+                if (!snapshot.isAlwaysOn && snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
                     builder.addAction(0, extend30mLabel, extend30mPendingIntent)
                 }
             } else {
                 if (checklistMarkPendingIntent != null && checklistMarkActionLabel != null) {
                     builder.addAction(0, checklistMarkActionLabel, checklistMarkPendingIntent)
                 }
-                if (extend30mPendingIntent != null) {
+                if (!snapshot.isAlwaysOn && extend30mPendingIntent != null) {
                     builder.addAction(0, extend30mLabel, extend30mPendingIntent)
                 }
                 if (nextPreviewPendingIntent != null) {

@@ -36,36 +36,63 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                     if (reminderId <= 0L) return@withBroadcastWakeLock
                     val reminder = reminderDao.getReminderById(reminderId) ?: return@withBroadcastWakeLock
                     if (!reminder.isEnabled) return@withBroadcastWakeLock
+                    if (LiveSessionWindowMath.isAlwaysOnLiveReminder(reminder)) {
+                        ReminderScheduler.cancelReminder(appContext, reminder.id)
+                        repository.syncLiveUpdatesNow()
+                        return@withBroadcastWakeLock
+                    }
 
-                        val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-                        if (maskedDays == 0) {
-                            // One-time reminder (including specific-date): auto-disable and clear targetDate after firing.
-                            reminderDao.disableAndClearTargetDate(reminder.id)
-                        } else {
-                            // Recurring reminder: compute and schedule next occurrence.
-                            val nextTrigger = ReminderScheduler.computeNextTriggerEpochMillis(
-                                hour = reminder.hour,
-                                minute = reminder.minute,
-                                repeatDaysBitmask = maskedDays
-                            )
-                            val updated = reminder.copy(
-                                isEnabled = true,
-                                triggerEpochMillis = nextTrigger
-                            )
-                            reminderDao.setReminderEnabled(
-                                id = updated.id,
-                                isEnabled = true,
-                                triggerEpochMillis = nextTrigger
-                            )
-                            ReminderScheduler.scheduleReminder(appContext, updated)
-                        }
+                    val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+                    if (maskedDays == 0) {
+                        // One-time reminder (including specific-date): auto-disable and clear targetDate after firing.
+                        reminderDao.disableAndClearTargetDate(reminder.id)
+                    } else {
+                        // Recurring reminder: compute and schedule next occurrence.
+                        val nextTrigger = ReminderScheduler.computeNextTriggerEpochMillis(
+                            hour = reminder.hour,
+                            minute = reminder.minute,
+                            repeatDaysBitmask = maskedDays
+                        )
+                        val updated = reminder.copy(
+                            isEnabled = true,
+                            triggerEpochMillis = nextTrigger
+                        )
+                        reminderDao.setReminderEnabled(
+                            id = updated.id,
+                            isEnabled = true,
+                            triggerEpochMillis = nextTrigger
+                        )
+                        ReminderScheduler.scheduleReminder(appContext, updated)
+                    }
 
-                        if (reminder.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
+                    when (reminder.scheduleKind) {
+                        ReminderEntity.KIND_AUTO_RESTORE -> {
                             val itemIdTarget = reminder.itemId
                             if (itemIdTarget != null) {
                                 repository.applyAutoRestoreForItem(itemIdTarget)
                             }
-                        } else {
+                        }
+                        ReminderEntity.KIND_LIVE_UPDATE -> {
+                            if (LiveSessionWindowMath.isEligibleLiveSessionReminder(reminder)) {
+                                val nowMillis = System.currentTimeMillis()
+                                val endAtMillis = LiveSessionWindowMath.computeWindowEndEpochMillis(
+                                    reminder = reminder,
+                                    startEpochMillis = nowMillis,
+                                )
+                                if (endAtMillis != null && endAtMillis > nowMillis) {
+                                    runSuspendCatching {
+                                        LiveSessionCoordinator.startScheduledSession(
+                                            context = appContext,
+                                            checklistId = reminder.checklistId,
+                                            endAtMillis = endAtMillis,
+                                            itemId = reminder.itemId,
+                                            iconEmoji = reminder.liveIconEmoji,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
                             val didNotify = NotificationHelper.evaluateAndNotifyIfNeeded(
                                 context = appContext,
                                 reminder = reminder,
@@ -90,9 +117,10 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
                                 }
                             }
                         }
-                        repository.syncWidgetsNow()
-                        repository.syncLiveUpdatesNow()
                     }
+                    repository.syncWidgetsNow()
+                    repository.syncLiveUpdatesNow()
+                }
 
                     ACTION_FIRE_SNOOZE -> {
                         val candidateReminder = if (reminderId > 0L) {

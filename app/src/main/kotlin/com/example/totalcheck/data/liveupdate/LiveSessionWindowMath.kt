@@ -57,17 +57,42 @@ object LiveSessionWindowMath {
     }
 
     /**
-     * 允許清單層級（itemId == null）與單項目層級（itemId != null）且類型為 KIND_REMINDER、
-     * 已開啟 liveUpdateEnabled 且起訖時段合法之排程觸發 Live Session；KIND_AUTO_RESTORE 一律排除。
+     * 判定排程是否為 24 小時不間斷常駐即時動態 (`KIND_LIVE_UPDATE` 且無結束時間 `windowEndMinuteOfDay == null`).
+     */
+    fun isAlwaysOnLiveReminder(reminder: ReminderEntity): Boolean {
+        return reminder.isEnabled &&
+            reminder.liveUpdateEnabled &&
+            reminder.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE &&
+            reminder.windowEndMinuteOfDay == null
+    }
+
+    /**
+     * 允許清單層級（itemId == null）與單項目層級（itemId != null）觸發 Live Session：
+     * - `KIND_LIVE_UPDATE`：支援 24 小時常駐（windowEndMinuteOfDay == null 且啟用）或合法有限時段視窗
+     * - `KIND_REMINDER`：保留既有向後相容之有限時段視窗
+     * - `KIND_AUTO_RESTORE`：一律排除
      */
     fun isEligibleLiveSessionReminder(reminder: ReminderEntity): Boolean {
         if (!reminder.liveUpdateEnabled) return false
-        if (reminder.scheduleKind != ReminderEntity.KIND_REMINDER) return false
-        return isValidWindow(
-            startHour = reminder.hour,
-            startMinute = reminder.minute,
-            windowEndMinuteOfDay = reminder.windowEndMinuteOfDay,
-        )
+        return when (reminder.scheduleKind) {
+            ReminderEntity.KIND_LIVE_UPDATE -> {
+                if (reminder.windowEndMinuteOfDay == null) {
+                    reminder.isEnabled
+                } else {
+                    isValidWindow(
+                        startHour = reminder.hour,
+                        startMinute = reminder.minute,
+                        windowEndMinuteOfDay = reminder.windowEndMinuteOfDay,
+                    )
+                }
+            }
+            ReminderEntity.KIND_REMINDER -> isValidWindow(
+                startHour = reminder.hour,
+                startMinute = reminder.minute,
+                windowEndMinuteOfDay = reminder.windowEndMinuteOfDay,
+            )
+            else -> false
+        }
     }
 
     /**
@@ -120,6 +145,7 @@ object LiveSessionWindowMath {
         startEpochMillis: Long,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Long? {
+        if (isAlwaysOnLiveReminder(reminder)) return null
         if (!isEligibleLiveSessionReminder(reminder)) return null
         return computeWindowEndEpochMillis(
             startEpochMillis = startEpochMillis,
@@ -132,6 +158,7 @@ object LiveSessionWindowMath {
 
     /**
      * 判斷目前時刻 [nowMillis] 是否正落於 [reminder] 的有效即時動態時段視窗 `[start, end)` 內。
+     * 24 小時常駐排程不具有限結束時間，固定回傳 null。
      * 支援當日、跨午夜（檢查昨日起算之跨夜視窗與今日視窗）、週期位元遮罩與單次指定日期。
      */
     fun resolveActiveWindowForNow(
@@ -140,6 +167,7 @@ object LiveSessionWindowMath {
         zone: ZoneId = ZoneId.systemDefault(),
     ): ActiveWindowBounds? {
         if (!reminder.isEnabled) return null
+        if (isAlwaysOnLiveReminder(reminder)) return null
         if (!isEligibleLiveSessionReminder(reminder)) return null
 
         val startMinuteOfDay = reminder.hour * 60 + reminder.minute

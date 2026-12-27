@@ -195,6 +195,10 @@ internal class FakeReminderDao : ReminderDao {
         reminders.values.firstOrNull {
             it.checklistId == checklistId && it.itemId == null && it.scheduleKind == ReminderEntity.KIND_REMINDER
         }
+    override suspend fun getChecklistLevelSchedule(checklistId: Long, scheduleKind: String): ReminderEntity? =
+        reminders.values.firstOrNull {
+            it.checklistId == checklistId && it.itemId == null && it.scheduleKind == scheduleKind
+        }
     override suspend fun getItemLevelReminder(itemId: Long, scheduleKind: String): ReminderEntity? =
         reminders.values.firstOrNull { it.itemId == itemId && it.scheduleKind == scheduleKind }
     override suspend fun getItemSchedules(itemId: Long): List<ReminderEntity> =

@@ -46,5 +46,6 @@ data class ReminderEntity(
     companion object {
         const val KIND_REMINDER = "REMINDER"
         const val KIND_AUTO_RESTORE = "AUTO_RESTORE"
+        const val KIND_LIVE_UPDATE = "LIVE_UPDATE"
     }
 }

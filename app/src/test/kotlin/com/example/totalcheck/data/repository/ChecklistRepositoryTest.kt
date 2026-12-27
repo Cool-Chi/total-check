@@ -799,4 +799,210 @@ class ChecklistRepositoryTest {
         assertEquals(1, h.ports.liveUpdateSyncPort.notifyNowCount)
         assertEquals(listOf("live_update_notify_now"), h.events)
     }
+
+    @Test
+    fun liveUpdateSchedule_isOrthogonalToReminderAndAutoRestoreAndSupports24HrAlwaysOn() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(LocalDate.of(2026, 9, 1), LocalTime.of(7, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
+        )
+        val listId = h.repo.addChecklist("出門包")
+        val itemId = h.repo.addItem(listId, "門禁卡")
+
+        // 1. Single item holds KIND_REMINDER + KIND_AUTO_RESTORE + KIND_LIVE_UPDATE (24hr always-on) orthogonally
+        val itemReminder = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = itemId,
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+            onlyIfUnchecked = true,
+            scheduleKind = "REMINDER",
+        ).reminder
+        val itemAutoRestore = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = itemId,
+            hour = 22,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
+            onlyIfUnchecked = false,
+            scheduleKind = "AUTO_RESTORE",
+        ).reminder
+
+        h.ports.scheduled.clear()
+        h.events.clear()
+        val itemAlwaysOn = h.repo.saveLiveUpdateSchedule(
+            checklistId = listId,
+            itemId = itemId,
+            isAlwaysOn = true,
+            hour = 0,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "💳",
+        ).reminder
+
+        assertEquals("LIVE_UPDATE", itemAlwaysOn.scheduleKind)
+        assertTrue(itemAlwaysOn.isEnabled)
+        assertTrue(itemAlwaysOn.liveUpdateEnabled)
+        assertNull(itemAlwaysOn.windowEndMinuteOfDay)
+        assertEquals(0L, itemAlwaysOn.triggerEpochMillis)
+        assertEquals("💳", itemAlwaysOn.liveIconEmoji)
+        assertTrue("24hr always-on must not schedule ringing alarm", h.ports.scheduled.isEmpty())
+        assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
+
+        // All 3 schedules coexist on the same item
+        assertEquals(3, h.reminderDao.getItemSchedules(itemId).size)
+        assertNotNull(h.reminderDao.getReminderById(itemReminder.id))
+        assertNotNull(h.reminderDao.getReminderById(itemAutoRestore.id))
+        assertNotNull(h.reminderDao.getReminderById(itemAlwaysOn.id))
+
+        // Updating KIND_LIVE_UPDATE to a finite window does not touch KIND_REMINDER or KIND_AUTO_RESTORE
+        h.ports.scheduled.clear()
+        val itemFiniteLive = h.repo.saveLiveUpdateSchedule(
+            checklistId = listId,
+            itemId = itemId,
+            isAlwaysOn = false,
+            hour = 8,
+            minute = 30,
+            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+            windowEndMinuteOfDay = 600,
+            liveIconEmoji = "🔑",
+        ).reminder
+        assertEquals(itemAlwaysOn.id, itemFiniteLive.id)
+        assertEquals("LIVE_UPDATE", itemFiniteLive.scheduleKind)
+        assertEquals(600, itemFiniteLive.windowEndMinuteOfDay)
+        assertTrue(itemFiniteLive.triggerEpochMillis > h.clockBox[0])
+        assertEquals(listOf(itemFiniteLive.id), h.ports.scheduled.map { it.id })
+        assertEquals(3, h.reminderDao.getItemSchedules(itemId).size)
+
+        // Invalid non-null windowEndMinuteOfDay (equal to start) must NOT fall back to 24hr always-on
+        h.ports.scheduled.clear()
+        val invalidWindow = h.repo.saveLiveUpdateSchedule(
+            checklistId = listId,
+            itemId = itemId,
+            isAlwaysOn = false,
+            hour = 8,
+            minute = 30,
+            repeatDaysBitmask = 0,
+            windowEndMinuteOfDay = 510,
+            liveIconEmoji = "🔑",
+        ).reminder
+        assertFalse(invalidWindow.liveUpdateEnabled)
+        assertFalse(invalidWindow.isEnabled)
+        assertNull(invalidWindow.windowEndMinuteOfDay)
+        assertTrue(h.ports.scheduled.isEmpty())
+
+        // Disabling item KIND_LIVE_UPDATE preserves KIND_REMINDER and KIND_AUTO_RESTORE
+        val disabledItemLive = h.repo.disableLiveUpdateSchedule(checklistId = listId, itemId = itemId)
+        assertNotNull(disabledItemLive)
+        assertNull(h.reminderDao.getItemLevelReminder(itemId, "LIVE_UPDATE"))
+        assertNotNull(h.reminderDao.getItemLevelReminder(itemId, "REMINDER"))
+        assertNotNull(h.reminderDao.getItemLevelReminder(itemId, "AUTO_RESTORE"))
+
+        // 2. Checklist holds KIND_REMINDER and KIND_LIVE_UPDATE (24hr always-on) orthogonally
+        val checklistReminder = h.repo.upsertReminder(
+            checklistId = listId,
+            itemId = null,
+            hour = 9,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
+            onlyIfUnchecked = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+        ).reminder
+        // Legacy KIND_REMINDER with null windowEndMinuteOfDay still sanitizes liveUpdateEnabled to false
+        assertFalse(checklistReminder.liveUpdateEnabled)
+
+        h.ports.scheduled.clear()
+        val checklistAlwaysOn = h.repo.saveLiveUpdateSchedule(
+            checklistId = listId,
+            itemId = null,
+            isAlwaysOn = true,
+            hour = 0,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "🎒",
+        ).reminder
+        assertEquals("LIVE_UPDATE", checklistAlwaysOn.scheduleKind)
+        assertTrue(checklistAlwaysOn.isEnabled)
+        assertTrue(checklistAlwaysOn.liveUpdateEnabled)
+        assertNull(checklistAlwaysOn.windowEndMinuteOfDay)
+        assertEquals("🎒", checklistAlwaysOn.liveIconEmoji)
+        assertTrue(h.ports.scheduled.isEmpty())
+        assertNotNull(h.reminderDao.getChecklistLevelSchedule(listId, "REMINDER"))
+        assertNotNull(h.reminderDao.getChecklistLevelSchedule(listId, "LIVE_UPDATE"))
+
+        // Disabling checklist KIND_LIVE_UPDATE keeps checklist KIND_REMINDER intact
+        h.repo.disableLiveUpdateSchedule(checklistId = listId, itemId = null)
+        assertNull(h.reminderDao.getChecklistLevelSchedule(listId, "LIVE_UPDATE"))
+        assertNotNull(h.reminderDao.getChecklistLevelSchedule(listId, "REMINDER"))
+    }
+
+    @Test
+    fun importFullChecklist_preservesLiveUpdateAlwaysOnAndFiniteWithoutSchedulingAlwaysOnAlarm() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val h = createHarness(
+            initialNowMillis = ZonedDateTime.of(LocalDate.of(2026, 9, 1), LocalTime.of(7, 0), zone).toInstant().toEpochMilli(),
+            zone = zone,
+        )
+        val payload = FullChecklistTransferPayload(
+            checklistName = "常駐還原",
+            items = listOf(TransferItemSpec(localId = 1, label = "鑰匙")),
+            checklistTags = emptyList(),
+            referencedGlobalTags = emptyList(),
+            reminders = listOf(
+                TransferReminderSpec(
+                    itemLocalId = null,
+                    hour = 0,
+                    minute = 0,
+                    repeatDaysBitmask = 0,
+                    onlyIfUnchecked = true,
+                    isEnabled = true,
+                    scheduleKind = "LIVE_UPDATE",
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = null,
+                    liveIconEmoji = "🎒",
+                ),
+                TransferReminderSpec(
+                    itemLocalId = 1,
+                    hour = 8,
+                    minute = 0,
+                    repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+                    onlyIfUnchecked = true,
+                    isEnabled = true,
+                    scheduleKind = "LIVE_UPDATE",
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 600,
+                    liveIconEmoji = "🔑",
+                ),
+            ),
+        )
+        h.ports.scheduled.clear()
+        h.repo.importFullChecklist(payload, fallbackChecklistName = "Fallback")
+
+        val imported = h.reminderDao.getAllReminders()
+        assertEquals(2, imported.size)
+        val alwaysOn = imported.first { it.itemId == null }
+        val finite = imported.first { it.itemId != null }
+
+        assertEquals("LIVE_UPDATE", alwaysOn.scheduleKind)
+        assertTrue(alwaysOn.isEnabled)
+        assertTrue(alwaysOn.liveUpdateEnabled)
+        assertNull(alwaysOn.windowEndMinuteOfDay)
+        assertEquals(0L, alwaysOn.triggerEpochMillis)
+        assertEquals("🎒", alwaysOn.liveIconEmoji)
+
+        assertEquals("LIVE_UPDATE", finite.scheduleKind)
+        assertTrue(finite.isEnabled)
+        assertTrue(finite.liveUpdateEnabled)
+        assertEquals(600, finite.windowEndMinuteOfDay)
+        assertTrue(finite.triggerEpochMillis > h.clockBox[0])
+
+        // Only the finite-window schedule registers a start alarm; 24hr always-on schedules 0 alarms
+        assertEquals(listOf(finite.id), h.ports.scheduled.map { it.id })
+    }
 }

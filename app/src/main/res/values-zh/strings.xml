@@ -547,6 +547,7 @@
     <string name="live_session_content_empty_until">尚無項目 · 進行至 %1$s</string>
     <string name="live_session_until_short">進行至 %1$s</string>
     <string name="live_session_until_compact">至 %1$s</string>
+    <string name="live_session_always_on">常駐中</string>
     <string name="live_session_next_item_hint">下一項：%1$s</string>
     <string name="live_action_prev_item">上一項</string>
     <string name="live_action_next_item">下一項</string>

@@ -282,4 +282,77 @@ class LiveSessionWindowMathTest {
             LiveSessionWindowMath.resolveActiveWindowForNow(futureDateRem, tomorrowMorning, taipei),
         )
     }
+
+    @Test
+    fun liveUpdateKind_supports24HrAlwaysOnAndFiniteWindowWhileExcludingInvalidOrDisabled() {
+        val taipei = ZoneId.of("Asia/Taipei")
+        val now = LocalDateTime.of(2026, 11, 20, 9, 0).atZone(taipei).toInstant().toEpochMilli()
+
+        assertEquals("LIVE_UPDATE", ReminderEntity.KIND_LIVE_UPDATE)
+
+        // 1. 24hr always-on single-item and checklist KIND_LIVE_UPDATE
+        val alwaysOnItem = ReminderEntity(
+            id = 20L,
+            checklistId = 1L,
+            itemId = 55L,
+            hour = 0,
+            minute = 0,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "💊",
+        )
+        assertTrue(LiveSessionWindowMath.isAlwaysOnLiveReminder(alwaysOnItem))
+        assertTrue(LiveSessionWindowMath.isEligibleLiveSessionReminder(alwaysOnItem))
+        assertNull(LiveSessionWindowMath.computeWindowEndEpochMillis(alwaysOnItem, now, taipei))
+        assertNull(LiveSessionWindowMath.resolveActiveWindowForNow(alwaysOnItem, now, taipei))
+
+        val alwaysOnChecklist = alwaysOnItem.copy(id = 21L, itemId = null, liveIconEmoji = "🎒")
+        assertTrue(LiveSessionWindowMath.isAlwaysOnLiveReminder(alwaysOnChecklist))
+        assertTrue(LiveSessionWindowMath.isEligibleLiveSessionReminder(alwaysOnChecklist))
+        assertNull(LiveSessionWindowMath.computeWindowEndEpochMillis(alwaysOnChecklist, now, taipei))
+        assertNull(LiveSessionWindowMath.resolveActiveWindowForNow(alwaysOnChecklist, now, taipei))
+
+        // 2. Disabled or liveUpdateEnabled=false KIND_LIVE_UPDATE is excluded
+        assertFalse(LiveSessionWindowMath.isAlwaysOnLiveReminder(alwaysOnItem.copy(isEnabled = false)))
+        assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(alwaysOnItem.copy(isEnabled = false)))
+        assertFalse(LiveSessionWindowMath.isAlwaysOnLiveReminder(alwaysOnItem.copy(liveUpdateEnabled = false)))
+        assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(alwaysOnItem.copy(liveUpdateEnabled = false)))
+
+        // 3. Finite-window KIND_LIVE_UPDATE (same-day and cross-midnight) is eligible and not always-on
+        val finiteLiveUpdate = ReminderEntity(
+            id = 22L,
+            checklistId = 1L,
+            itemId = 55L,
+            hour = 8,
+            minute = 0,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 600,
+        )
+        val expectedStart = LocalDateTime.of(2026, 11, 20, 8, 0).atZone(taipei).toInstant().toEpochMilli()
+        val expectedEnd = LocalDateTime.of(2026, 11, 20, 10, 0).atZone(taipei).toInstant().toEpochMilli()
+        assertFalse(LiveSessionWindowMath.isAlwaysOnLiveReminder(finiteLiveUpdate))
+        assertTrue(LiveSessionWindowMath.isEligibleLiveSessionReminder(finiteLiveUpdate))
+        assertEquals(expectedEnd, LiveSessionWindowMath.computeWindowEndEpochMillis(finiteLiveUpdate, expectedStart, taipei))
+        assertEquals(
+            ActiveWindowBounds(expectedStart, expectedEnd),
+            LiveSessionWindowMath.resolveActiveWindowForNow(finiteLiveUpdate, now, taipei),
+        )
+
+        val equalStartEndLive = finiteLiveUpdate.copy(windowEndMinuteOfDay = 480)
+        assertFalse(LiveSessionWindowMath.isAlwaysOnLiveReminder(equalStartEndLive))
+        assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(equalStartEndLive))
+
+        // 4. Legacy KIND_REMINDER or KIND_AUTO_RESTORE with windowEndMinuteOfDay == null are never always-on
+        val legacyWithoutEnd = alwaysOnItem.copy(scheduleKind = "REMINDER")
+        assertFalse(LiveSessionWindowMath.isAlwaysOnLiveReminder(legacyWithoutEnd))
+        assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(legacyWithoutEnd))
+
+        val autoRestoreWithoutEnd = alwaysOnItem.copy(scheduleKind = "AUTO_RESTORE")
+        assertFalse(LiveSessionWindowMath.isAlwaysOnLiveReminder(autoRestoreWithoutEnd))
+        assertFalse(LiveSessionWindowMath.isEligibleLiveSessionReminder(autoRestoreWithoutEnd))
+    }
 }

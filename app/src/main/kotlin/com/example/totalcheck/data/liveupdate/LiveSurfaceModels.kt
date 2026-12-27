@@ -76,6 +76,7 @@ data class LiveSessionRenderSnapshot(
     val progressBarStyle: LiveProgressBarStyle = LiveProgressBarStyle.CONTINUOUS,
     val isExpiringSoon: Boolean = false,
     val isSilentUpdate: Boolean = false,
+    val isAlwaysOn: Boolean = false,
 ) {
     val isItemSession: Boolean
         get() = itemId != null && itemId > 0L
@@ -607,7 +608,7 @@ internal object LiveSessionSurfaceHelper {
         formattedEndTime: String,
     ): String {
         if (snapshot.isItemSession) {
-            val untilShort = formatUntilShort(localizedContext, formattedEndTime)
+            val timeIndicator = formatTimeIndicatorShort(localizedContext, snapshot, formattedEndTime)
             val checkedStatusLabel = if (snapshot.isPendingCloseUndo) {
                 formatItemStatusLabel(localizedContext, snapshot)
             } else {
@@ -617,8 +618,16 @@ internal object LiveSessionSurfaceHelper {
                 isPendingCloseUndo = snapshot.isPendingCloseUndo,
                 subtitle = snapshot.subtitle,
                 checkedStatusLabel = checkedStatusLabel,
-                untilShort = untilShort,
+                untilShort = timeIndicator,
             )
+        }
+        if (snapshot.isAlwaysOn) {
+            val alwaysOnLabel = formatAlwaysOnLabel(localizedContext)
+            return if (snapshot.safeTotalCount > 0) {
+                "${snapshot.safeCheckedCount}/${snapshot.safeTotalCount} · $alwaysOnLabel"
+            } else {
+                alwaysOnLabel
+            }
         }
         return if (snapshot.safeTotalCount > 0) {
             localizedContext.getString(
@@ -647,6 +656,36 @@ internal object LiveSessionSurfaceHelper {
         formattedEndTime: String,
     ): String {
         return localizedContext.getString(R.string.live_session_until_compact, formattedEndTime)
+    }
+
+    fun formatAlwaysOnLabel(
+        localizedContext: Context,
+    ): String {
+        return localizedContext.getString(R.string.live_session_always_on)
+    }
+
+    fun formatTimeIndicatorShort(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+        formattedEndTime: String,
+    ): String {
+        return if (snapshot.isAlwaysOn) {
+            formatAlwaysOnLabel(localizedContext)
+        } else {
+            formatUntilShort(localizedContext, formattedEndTime)
+        }
+    }
+
+    fun formatTimeIndicatorCompact(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+        formattedEndTime: String,
+    ): String {
+        return if (snapshot.isAlwaysOn) {
+            formatAlwaysOnLabel(localizedContext)
+        } else {
+            formatUntilCompact(localizedContext, formattedEndTime)
+        }
     }
 
     internal data class HyperIslandCardSubtitleParts(
@@ -698,7 +737,7 @@ internal object LiveSessionSurfaceHelper {
         snapshot: LiveSessionRenderSnapshot,
         formattedEndTime: String,
     ): HyperIslandCardSubtitleParts {
-        val untilCompact = formatUntilCompact(localizedContext, formattedEndTime)
+        val untilCompact = formatTimeIndicatorCompact(localizedContext, snapshot, formattedEndTime)
         val checkedStatusLabel = if (snapshot.isItemSession && snapshot.isPendingCloseUndo) {
             formatItemStatusLabel(localizedContext, snapshot)
         } else {
@@ -721,12 +760,16 @@ internal object LiveSessionSurfaceHelper {
         formattedEndTime: String,
     ): String {
         if (snapshot.safeTotalCount <= 0) {
-            return localizedContext.getString(
-                R.string.live_session_content_empty_until,
-                formattedEndTime,
-            )
+            return if (snapshot.isAlwaysOn) {
+                formatAlwaysOnLabel(localizedContext)
+            } else {
+                localizedContext.getString(
+                    R.string.live_session_content_empty_until,
+                    formattedEndTime,
+                )
+            }
         }
-        val untilCompact = formatUntilCompact(localizedContext, formattedEndTime)
+        val untilCompact = formatTimeIndicatorCompact(localizedContext, snapshot, formattedEndTime)
         val stepIndicator = if (snapshot.safeUncheckedCount > 0) {
             val oneBasedIndex = (snapshot.previewIndex + 1).coerceIn(1, snapshot.safeUncheckedCount)
             localizedContext.getString(

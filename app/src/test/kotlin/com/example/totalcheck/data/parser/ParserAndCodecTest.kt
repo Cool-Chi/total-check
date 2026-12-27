@@ -849,5 +849,118 @@ class ParserAndCodecTest {
         assertNull(legacyItem.itemId)
         assertNull(legacyItem.iconEmoji)
         assertNull(legacyItem.pendingCloseAtMillis)
+        assertFalse(legacyItem.isAlwaysOn)
+        assertNull(legacyItem.dismissedUncheckedCount)
+    }
+
+    @Test
+    fun liveUpdateKindAndAlwaysOnSessionRecord_roundTripWithoutDowngradingToReminder() {
+        // 1. ActiveLiveSessionRecord 24hr always-on serialization and deserialization
+        val alwaysOnChecklist = ActiveLiveSessionRecord(
+            checklistId = 3L,
+            startAtMillis = 1_770_000_000_000L,
+            endAtMillis = 0L,
+            source = LiveSessionSource.SCHEDULED,
+            dismissed = true,
+            itemId = null,
+            iconEmoji = "🎒",
+            isAlwaysOn = true,
+            dismissedUncheckedCount = 4,
+        )
+        val alwaysOnItem = ActiveLiveSessionRecord(
+            checklistId = 3L,
+            startAtMillis = 1_770_000_005_000L,
+            endAtMillis = 0L,
+            source = LiveSessionSource.SCHEDULED,
+            dismissed = false,
+            itemId = 42L,
+            iconEmoji = "💊",
+            pendingCloseAtMillis = 1_770_000_009_000L,
+            isAlwaysOn = true,
+        )
+        val encodedSessions = ActiveLiveSessionRecord.serializeList(listOf(alwaysOnChecklist, alwaysOnItem))
+        val decodedSessions = ActiveLiveSessionRecord.deserializeList(encodedSessions)
+        assertEquals(listOf(alwaysOnChecklist, alwaysOnItem), decodedSessions)
+        assertTrue(decodedSessions[0].isAlwaysOn)
+        assertEquals(0L, decodedSessions[0].endAtMillis)
+        assertEquals(4, decodedSessions[0].dismissedUncheckedCount)
+        assertTrue(decodedSessions[1].isAlwaysOn)
+        assertEquals(0L, decodedSessions[1].endAtMillis)
+
+        // 2. ChecklistTransferCodec and AppBackupCodec preserve KIND_LIVE_UPDATE (always-on + finite)
+        val checklist = ChecklistEntity(id = 1L, name = "每日檢查", sortOrder = 0)
+        val item = CheckItemEntity(id = 10L, checklistId = 1L, label = "鑰匙", isChecked = false, sortOrder = 0)
+        val alwaysOnChecklistSchedule = ReminderEntity(
+            id = 200L,
+            checklistId = 1L,
+            itemId = null,
+            hour = 0,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            onlyIfUnchecked = true,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "🎒",
+        )
+        val finiteItemSchedule = ReminderEntity(
+            id = 201L,
+            checklistId = 1L,
+            itemId = 10L,
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = ReminderFormatter.WEEKDAYS_MASK,
+            onlyIfUnchecked = true,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 600,
+            liveIconEmoji = "🔑",
+        )
+
+        val backupJson = AppBackupCodec.buildAppBackupJson(
+            preferences = AppBackupPreferences(
+                isDarkMode = true,
+                useDynamicColor = false,
+                appLanguage = AppLanguage.ZH_HANT,
+            ),
+            globalTags = emptyList(),
+            checklists = listOf(checklist),
+            allItems = listOf(item),
+            allReminders = listOf(alwaysOnChecklistSchedule, finiteItemSchedule),
+            checklistTagPools = emptyMap(),
+            checklistDisplayConfigs = emptyMap(),
+            exportedAtMillis = 1_765_000_000_000L,
+        )
+        val parsedBackup = AppBackupCodec.parseAppBackupJson(backupJson) as AppBackupParseResult.Success
+        val backupRems = parsedBackup.payload.checklists.single().reminders
+        assertEquals(2, backupRems.size)
+        assertEquals("LIVE_UPDATE", backupRems[0].scheduleKind)
+        assertTrue(backupRems[0].liveUpdateEnabled)
+        assertNull(backupRems[0].windowEndMinuteOfDay)
+        assertEquals("🎒", backupRems[0].liveIconEmoji)
+        assertEquals("LIVE_UPDATE", backupRems[1].scheduleKind)
+        assertTrue(backupRems[1].liveUpdateEnabled)
+        assertEquals(600, backupRems[1].windowEndMinuteOfDay)
+        assertEquals("🔑", backupRems[1].liveIconEmoji)
+
+        val transferJson = ChecklistTransferCodec.buildFullChecklistJson(
+            checklist = checklist,
+            allItems = listOf(item),
+            checklistTags = emptyList(),
+            globalTagPool = emptyList(),
+            reminders = listOf(alwaysOnChecklistSchedule, finiteItemSchedule),
+            exportedAtMillis = 1_765_000_000_000L,
+        )
+        val parsedTransfer = ChecklistTransferCodec.parseClipboardPayload(transferJson) as ClipboardImportPayload.FullChecklistJson
+        val transferRems = parsedTransfer.payload.reminders
+        assertEquals(2, transferRems.size)
+        assertEquals("LIVE_UPDATE", transferRems[0].scheduleKind)
+        assertTrue(transferRems[0].liveUpdateEnabled)
+        assertNull(transferRems[0].windowEndMinuteOfDay)
+        assertEquals("LIVE_UPDATE", transferRems[1].scheduleKind)
+        assertTrue(transferRems[1].liveUpdateEnabled)
+        assertEquals(600, transferRems[1].windowEndMinuteOfDay)
     }
 }

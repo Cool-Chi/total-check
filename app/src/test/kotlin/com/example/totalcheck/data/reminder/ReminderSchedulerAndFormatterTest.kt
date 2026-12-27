@@ -818,4 +818,76 @@ class ReminderSchedulerAndFormatterTest {
         assertTrue(gateway.events[0].startsWith("alarmClock:$expectedMinTrigger:cl=1:"))
         assertTrue(gateway.events[1].startsWith("alarmClock:$expectedMinTrigger:cl=1:"))
     }
+
+    @Test
+    fun scheduleEngineBootAndUnarchive_handleAlwaysOnAndFiniteLiveUpdateWithoutAlarmClock() {
+        val zone = ZoneId.of("UTC")
+        val now = LocalDateTime.of(2026, 7, 1, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        val futureTrigger = LocalDateTime.of(2026, 7, 1, 11, 0).atZone(zone).toInstant().toEpochMilli()
+        val gateway = FakeAlarmGateway(exactAllowed = true)
+        val engine = ReminderScheduleEngine(alarmGateway = gateway, clock = { now }, zoneProvider = { zone })
+
+        // 1. 24hr always-on KIND_LIVE_UPDATE cancels any stale alarm and schedules 0 alarms
+        val alwaysOnLive = ReminderEntity(
+            id = 30L,
+            checklistId = 2L,
+            itemId = 50L,
+            hour = 0,
+            minute = 0,
+            triggerEpochMillis = 0L,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "💊",
+        )
+        engine.scheduleReminder(alwaysOnLive)
+        assertEquals(listOf("cancelFire:30", "cancelSnooze:30:30"), gateway.events)
+
+        // 2. Finite-window KIND_LIVE_UPDATE uses setExactAndAllowWhileIdle (never setAlarmClock)
+        gateway.events.clear()
+        val finiteLive = ReminderEntity(
+            id = 31L,
+            checklistId = 2L,
+            itemId = null,
+            hour = 11,
+            minute = 0,
+            triggerEpochMillis = futureTrigger,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 780,
+            liveIconEmoji = "🎒",
+        )
+        engine.scheduleReminder(finiteLive)
+        assertEquals(1, gateway.events.size)
+        assertTrue(gateway.events[0].startsWith("exactIdle:$futureTrigger:"))
+
+        // 3. Boot and clock-change resolution returns SkipAlwaysOnLive for 24hr always-on
+        assertEquals(
+            BootReminderAction.SkipAlwaysOnLive,
+            resolveBootOrClockReminderAction(
+                reminder = alwaysOnLive,
+                isClockOrTimezoneChanged = false,
+                nowMillis = now,
+                zone = zone,
+            ),
+        )
+        assertEquals(
+            BootReminderAction.SkipAlwaysOnLive,
+            resolveBootOrClockReminderAction(
+                reminder = alwaysOnLive,
+                isClockOrTimezoneChanged = true,
+                nowMillis = now,
+                zone = zone,
+            ),
+        )
+
+        // 4. Unarchiving an item with 24hr always-on preserves enabled status without fake trigger timestamp
+        val unarchived = resolveUnarchiveReminderTransition(alwaysOnLive, now, zone)
+        assertTrue(unarchived.isEnabled)
+        assertEquals(0L, unarchived.triggerEpochMillis)
+        assertNull(unarchived.windowEndMinuteOfDay)
+        assertEquals("LIVE_UPDATE", unarchived.scheduleKind)
+    }
 }

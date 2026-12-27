@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.liveupdate.QuickAddNotificationManager
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 internal sealed interface BootReminderAction {
+    data object SkipAlwaysOnLive : BootReminderAction
     data class DisableAndMaybeCatchUp(val overdueMillis: Long) : BootReminderAction
     data class Schedule(val triggerEpochMillis: Long, val persistUpdate: Boolean) : BootReminderAction
 }
@@ -28,6 +30,9 @@ internal fun resolveBootOrClockReminderAction(
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
 ): BootReminderAction {
+    if (LiveSessionWindowMath.isAlwaysOnLiveReminder(reminder)) {
+        return BootReminderAction.SkipAlwaysOnLive
+    }
     val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
     if (maskedDays == 0) {
         if (reminder.targetDateEpochDay != null) {
@@ -163,19 +168,34 @@ class ReminderBootReceiver : BroadcastReceiver() {
                             zone = zone,
                         )
                     ) {
+                        is BootReminderAction.SkipAlwaysOnLive -> {
+                            ReminderScheduler.cancelReminder(appContext, reminder.id)
+                        }
+
                         is BootReminderAction.DisableAndMaybeCatchUp -> {
                             reminderDao.disableAndClearTargetDate(reminder.id)
                             if (decision.overdueMillis in 0L..OVERDUE_CATCHUP_WINDOW_MS) {
-                                if (reminder.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
-                                    reminder.itemId?.let { itemId ->
-                                        repository.applyAutoRestoreForItem(itemId)
+                                when (reminder.scheduleKind) {
+                                    ReminderEntity.KIND_AUTO_RESTORE -> {
+                                        reminder.itemId?.let { itemId ->
+                                            repository.applyAutoRestoreForItem(itemId)
+                                        }
                                     }
-                                } else {
-                                    NotificationHelper.evaluateAndNotifyIfNeeded(
-                                        context = appContext,
-                                        reminder = reminder,
-                                        isTestNotification = false
-                                    )
+                                    ReminderEntity.KIND_LIVE_UPDATE -> {
+                                        runSuspendCatching {
+                                            LiveSessionCoordinator.evaluateAndStartIfInWindow(
+                                                context = appContext,
+                                                reminder = reminder,
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        NotificationHelper.evaluateAndNotifyIfNeeded(
+                                            context = appContext,
+                                            reminder = reminder,
+                                            isTestNotification = false
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -28,6 +28,14 @@ interface ReminderDao {
     suspend fun getChecklistLevelReminder(checklistId: Long): ReminderEntity?
 
     @Query(
+        "SELECT * FROM reminders WHERE checklistId = :checklistId AND itemId IS NULL AND scheduleKind = :scheduleKind LIMIT 1"
+    )
+    suspend fun getChecklistLevelSchedule(
+        checklistId: Long,
+        scheduleKind: String,
+    ): ReminderEntity?
+
+    @Query(
         "SELECT * FROM reminders WHERE itemId = :itemId AND scheduleKind = :scheduleKind LIMIT 1"
     )
     suspend fun getItemLevelReminder(

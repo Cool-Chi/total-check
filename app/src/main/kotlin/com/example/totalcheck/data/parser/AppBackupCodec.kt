@@ -172,7 +172,7 @@ object AppBackupCodec {
                     itemIdToLocalId[rem.itemId] ?: continue
                 }
                 val normalizedKind = ChecklistTransferCodec.normalizeScheduleKind(rem.scheduleKind)
-                val isLiveEligibleKind = normalizedKind == ReminderEntity.KIND_REMINDER
+                val isLiveEligibleKind = ChecklistTransferCodec.isLiveEligibleScheduleKind(normalizedKind)
                 val sanitizedWindowEnd = if (isLiveEligibleKind) {
                     rem.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
                 } else {

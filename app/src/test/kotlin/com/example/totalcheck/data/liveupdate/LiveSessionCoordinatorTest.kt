@@ -96,8 +96,18 @@ class LiveSessionCoordinatorTest {
             return true
         }
 
+        val alwaysOnSchedules = ArrayList<ReminderEntity>()
+
         override suspend fun getAllChecklistsWithProgress(): List<LiveChecklistProgress> =
             checklists.values.toList()
+
+        override suspend fun getEnabledAlwaysOnLiveSchedules(): List<ReminderEntity> =
+            alwaysOnSchedules.filter {
+                it.isEnabled &&
+                    it.liveUpdateEnabled &&
+                    it.scheduleKind == "LIVE_UPDATE" &&
+                    it.windowEndMinuteOfDay == null
+            }
     }
 
     private class FakeSessionStore(
@@ -1861,5 +1871,248 @@ class LiveSessionCoordinatorTest {
                 expiringCircle.circleFillArgb,
             ) >= 4.5,
         )
+    }
+
+    @Test
+    fun startManualSession_defaultsTo120Minutes() = runBlocking {
+        val now = 1_760_000_000_000L
+        assertEquals(120L, LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES)
+
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "Carry-On", checkedCount = 0, totalCount = 3)
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        val status = engine.startManualSession(checklistId = 10L)
+        assertEquals(LiveSessionStartStatus.STARTED, status)
+        assertEquals(1, store.sessions.size)
+        val record = store.sessions.single()
+        assertEquals(now + 7_200_000L, record.endAtMillis)
+        assertFalse(record.isAlwaysOn)
+        assertEquals(listOf(10L to (now + 7_200_000L)), alarmPort.scheduled)
+        assertEquals(120L, renderPort.rendered.last().first.remainingMinutes)
+    }
+
+    @Test
+    fun alwaysOnSingleItemLifecycle_handles4sUndoAutoResurrectOnUncheckBootAndDisable() = runBlocking {
+        var now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "每日必帶", checkedCount = 0, totalCount = 2)
+            items[1L] = LiveItemState(1L, 10L, "吃維他命", "每日必帶", isChecked = false)
+        }
+        val alwaysOnSchedule = ReminderEntity(
+            id = 500L,
+            checklistId = 10L,
+            itemId = 1L,
+            hour = 0,
+            minute = 0,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "💊",
+        )
+        dataSource.alwaysOnSchedules.add(alwaysOnSchedule)
+
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val undoTimer = FakeUndoTimerPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+            undoTimerPort = undoTimer,
+        )
+
+        // 1. Enabling 24hr always-on single item starts session immediately with 0 end/warn alarms
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.evaluateAndStartIfInWindow(alwaysOnSchedule, nowMillis = now, zone = ZoneId.of("Asia/Taipei")),
+        )
+        val started = store.sessions.single()
+        assertTrue(started.isAlwaysOn)
+        assertEquals(0L, started.endAtMillis)
+        assertEquals("💊", started.iconEmoji)
+        assertTrue(alarmPort.itemScheduled.isEmpty())
+        assertTrue(alarmPort.itemWarnScheduled.isEmpty())
+        val initialSnap = renderPort.rendered.last().first
+        assertTrue(initialSnap.isAlwaysOn)
+        assertFalse(initialSnap.isExpiringSoon)
+
+        // 2. Always-on rejects +30m extend and expiring warning alarms
+        assertFalse(engine.extendSession30m(checklistId = 10L, itemId = 1L))
+        assertFalse(engine.handleExpiringWarningAlarm(checklistId = 10L, expectedEndAtMillis = 0L, itemId = 1L))
+
+        // 3. Marking item done enters 4s undo grace + 5s fallback alarm; undoing restores always-on with 0 end alarms
+        now += 10_000L
+        assertTrue(engine.markItemDoneFromLiveSurface(1L))
+        assertTrue(dataSource.items[1L]!!.isChecked)
+        assertEquals(now + 4000L, store.sessions.single().pendingCloseAtMillis)
+        assertEquals(Triple(10L, 1L, now + 5000L), alarmPort.itemScheduled.last())
+        assertTrue(renderPort.rendered.last().first.isPendingCloseUndo)
+        assertTrue(renderPort.rendered.last().first.isAlwaysOn)
+
+        now += 1500L
+        alarmPort.itemScheduled.clear()
+        assertTrue(engine.undoItemDoneFromLiveSurface(1L))
+        assertFalse(dataSource.items[1L]!!.isChecked)
+        assertNull(store.sessions.single().pendingCloseAtMillis)
+        assertTrue("Undoing always-on must not schedule finite end alarm", alarmPort.itemScheduled.isEmpty())
+        assertTrue(alarmPort.itemCancelled.contains(1L))
+
+        // 4. Mark done again and let 4s timeout close island (DB KIND_LIVE_UPDATE stays enabled)
+        now += 2000L
+        assertTrue(engine.markItemDoneFromLiveSurface(1L))
+        now += 4000L
+        assertTrue(undoTimer.fireTimeout(1L))
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(renderPort.itemCancelled.contains(1L))
+        assertEquals(1, dataSource.alwaysOnSchedules.size)
+
+        // 5. Unchecking item (manual or via KIND_AUTO_RESTORE) + sync auto-recreates always-on island
+        now += 60_000L
+        dataSource.setItemChecked(1L, false)
+        val renderedBeforeResurrect = renderPort.rendered.size
+        engine.syncAllActiveSessionsNow()
+        assertEquals(1, store.sessions.size)
+        assertTrue(store.sessions.single().isAlwaysOn)
+        assertEquals(0L, store.sessions.single().endAtMillis)
+        assertEquals(renderedBeforeResurrect + 1, renderPort.rendered.size)
+
+        // 6. Boot restore preserves/rebuilds unchecked 24hr always-on item without expiry or alarms
+        now += 86_400_000L
+        alarmPort.itemScheduled.clear()
+        val renderedBeforeBoot = renderPort.rendered.size
+        engine.restoreAfterBoot()
+        assertEquals(1, store.sessions.size)
+        assertTrue(store.sessions.single().isAlwaysOn)
+        assertTrue(alarmPort.itemScheduled.isEmpty())
+        assertEquals(renderedBeforeBoot + 1, renderPort.rendered.size)
+
+        // 7. User disables DB KIND_LIVE_UPDATE -> sync closes immediately and never auto-resurrects
+        dataSource.alwaysOnSchedules.clear()
+        renderPort.itemCancelled.clear()
+        engine.syncAllActiveSessionsNow()
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(renderPort.itemCancelled.contains(1L))
+    }
+
+    @Test
+    fun alwaysOnChecklistLifecycle_handlesAllCheckedCloseResetResurrectAndDismissMute() = runBlocking {
+        var now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            registerChecklistItems(
+                checklistId = 10L,
+                title = "隨身包",
+                entities = listOf(
+                    CheckItemEntity(id = 101L, checklistId = 10L, label = "鑰匙", isChecked = false, sortOrder = 0),
+                    CheckItemEntity(id = 102L, checklistId = 10L, label = "錢包", isChecked = false, sortOrder = 1),
+                    CheckItemEntity(id = 103L, checklistId = 10L, label = "耳機", isChecked = false, sortOrder = 2),
+                ),
+            )
+        }
+        val alwaysOnChecklist = ReminderEntity(
+            id = 600L,
+            checklistId = 10L,
+            itemId = null,
+            hour = 0,
+            minute = 0,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "🎒",
+        )
+        dataSource.alwaysOnSchedules.add(alwaysOnChecklist)
+
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        // 1. Start 24hr always-on checklist with custom iconEmoji and 0 alarms
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.evaluateAndStartIfInWindow(alwaysOnChecklist, nowMillis = now, zone = ZoneId.of("Asia/Taipei")),
+        )
+        assertEquals(1, store.sessions.size)
+        assertTrue(store.sessions.single().isAlwaysOn)
+        assertEquals(0L, store.sessions.single().endAtMillis)
+        assertEquals("🎒", store.sessions.single().iconEmoji)
+        assertTrue(alarmPort.scheduled.isEmpty())
+        assertTrue(alarmPort.warnScheduled.isEmpty())
+        assertFalse(engine.extendSession30m(checklistId = 10L))
+
+        // 2. Checking all items temporarily closes island while DB schedule stays enabled
+        dataSource.setItemChecked(101L, true)
+        dataSource.setItemChecked(102L, true)
+        dataSource.setItemChecked(103L, true)
+        engine.syncAllActiveSessionsNow()
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(renderPort.cancelled.contains(10L))
+
+        // 3. Resetting / unchecking an item auto-resurrects always-on checklist island
+        dataSource.setItemChecked(101L, false)
+        dataSource.setItemChecked(102L, false)
+        val rendersBeforeReset = renderPort.rendered.size
+        engine.syncAllActiveSessionsNow()
+        assertEquals(1, store.sessions.size)
+        assertTrue(store.sessions.single().isAlwaysOn)
+        assertFalse(store.sessions.single().dismissed)
+        assertEquals(rendersBeforeReset + 1, renderPort.rendered.size)
+
+        // 4. Dismissing always-on checklist notification temporarily mutes it with dismissedUncheckedCount=2
+        assertTrue(engine.markSessionDismissed(checklistId = 10L, expectedEndAtMillis = 0L))
+        assertTrue(store.sessions.single().dismissed)
+        assertEquals(2, store.sessions.single().dismissedUncheckedCount)
+
+        // Checking off one item (unchecked 2 -> 1) stays muted and ratchets dismissedUncheckedCount down to 1
+        val rendersWhileMuted = renderPort.rendered.size
+        dataSource.setItemChecked(101L, true)
+        engine.syncAllActiveSessionsNow()
+        assertEquals(rendersWhileMuted, renderPort.rendered.size)
+        assertTrue(store.sessions.single().dismissed)
+        assertEquals(1, store.sessions.single().dismissedUncheckedCount)
+
+        // Unchecking an item (unchecked 1 -> 2) increases unchecked count -> auto-restores island
+        dataSource.setItemChecked(101L, false)
+        engine.syncAllActiveSessionsNow()
+        assertEquals(rendersWhileMuted + 1, renderPort.rendered.size)
+        assertFalse(store.sessions.single().dismissed)
+        assertNull(store.sessions.single().dismissedUncheckedCount)
+
+        // 5. Dismiss again, then restoreAfterBoot() clears mute and restores always-on checklist
+        assertTrue(engine.markSessionDismissed(checklistId = 10L, expectedEndAtMillis = 0L))
+        assertTrue(store.sessions.single().dismissed)
+        val rendersBeforeBoot = renderPort.rendered.size
+        now += 3_600_000L
+        engine.restoreAfterBoot()
+        assertEquals(rendersBeforeBoot + 1, renderPort.rendered.size)
+        assertFalse(store.sessions.single().dismissed)
+
+        // 6. Disabling DB KIND_LIVE_UPDATE permanently closes island
+        dataSource.alwaysOnSchedules.clear()
+        renderPort.cancelled.clear()
+        engine.syncAllActiveSessionsNow()
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(renderPort.cancelled.contains(10L))
     }
 }

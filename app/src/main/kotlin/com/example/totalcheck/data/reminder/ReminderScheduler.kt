@@ -79,6 +79,12 @@ class ReminderScheduleEngine(
             cancelReminder(reminder.id)
             return
         }
+        if (reminder.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE) {
+            if (!reminder.liveUpdateEnabled || reminder.windowEndMinuteOfDay == null) {
+                cancelReminder(reminder.id)
+                return
+            }
+        }
         val nowMillis = clock()
         val zone = zoneProvider()
         val triggerAtMillis = if (reminder.triggerEpochMillis > nowMillis) {
@@ -98,7 +104,7 @@ class ReminderScheduleEngine(
             }
             resolved.triggerEpochMillis
         }
-        val useAlarmClock = reminder.scheduleKind != ReminderEntity.KIND_AUTO_RESTORE
+        val useAlarmClock = reminder.scheduleKind == ReminderEntity.KIND_REMINDER
         scheduleExactOrFallback(
             triggerAtMillis = triggerAtMillis,
             target = AlarmTarget.FireReminder(reminder.id),

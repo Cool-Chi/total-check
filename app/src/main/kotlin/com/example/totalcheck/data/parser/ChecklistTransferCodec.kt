@@ -204,7 +204,7 @@ object ChecklistTransferCodec {
                 itemIdToLocalId[rem.itemId] ?: continue
             }
             val normalizedKind = normalizeScheduleKind(rem.scheduleKind)
-            val isLiveEligibleKind = normalizedKind == ReminderEntity.KIND_REMINDER
+            val isLiveEligibleKind = isLiveEligibleScheduleKind(normalizedKind)
             val sanitizedWindowEnd = if (isLiveEligibleKind) {
                 rem.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
             } else {
@@ -416,7 +416,7 @@ object ChecklistTransferCodec {
             }
             val onlyIfUnchecked = obj.optBoolean("onlyIfUnchecked", true)
             val isEnabled = obj.optBoolean("isEnabled", true)
-            val isLiveEligibleKind = scheduleKind == ReminderEntity.KIND_REMINDER
+            val isLiveEligibleKind = isLiveEligibleScheduleKind(scheduleKind)
             val liveUpdateEnabled = if (isLiveEligibleKind) {
                 obj.optBoolean("liveUpdateEnabled", false)
             } else {
@@ -466,11 +466,16 @@ object ChecklistTransferCodec {
         return result
     }
 
+    internal fun isLiveEligibleScheduleKind(scheduleKind: String): Boolean {
+        return scheduleKind == ReminderEntity.KIND_REMINDER ||
+            scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+    }
+
     internal fun normalizeScheduleKind(raw: String?): String {
-        return if (raw.equals(ReminderEntity.KIND_AUTO_RESTORE, ignoreCase = true)) {
-            ReminderEntity.KIND_AUTO_RESTORE
-        } else {
-            ReminderEntity.KIND_REMINDER
+        return when {
+            raw.equals(ReminderEntity.KIND_AUTO_RESTORE, ignoreCase = true) -> ReminderEntity.KIND_AUTO_RESTORE
+            raw.equals(ReminderEntity.KIND_LIVE_UPDATE, ignoreCase = true) -> ReminderEntity.KIND_LIVE_UPDATE
+            else -> ReminderEntity.KIND_REMINDER
         }
     }
 

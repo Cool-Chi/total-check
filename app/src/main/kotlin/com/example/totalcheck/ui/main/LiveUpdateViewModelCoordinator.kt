@@ -3,6 +3,7 @@ package com.example.totalcheck.ui.main
 import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
 import com.example.totalcheck.data.liveupdate.LiveSessionStartStatus
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.liveupdate.QuickAddSyncOutcome
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
@@ -173,8 +174,12 @@ internal class LiveUpdateViewModelCoordinator(
     }
 
     suspend fun syncScheduledLiveSessionAfterSave(saved: ReminderEntity) {
-        if (saved.scheduleKind != ReminderEntity.KIND_REMINDER) return
-        if (saved.isEnabled && saved.liveUpdateEnabled && saved.windowEndMinuteOfDay != null) {
+        val isLiveEligibleKind = saved.scheduleKind == ReminderEntity.KIND_REMINDER ||
+            saved.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+        if (!isLiveEligibleKind) return
+        if (LiveSessionWindowMath.isAlwaysOnLiveReminder(saved) ||
+            (saved.isEnabled && saved.liveUpdateEnabled && saved.windowEndMinuteOfDay != null)
+        ) {
             val status = runSuspendCatching {
                 liveUpdatePort.evaluateAndStartIfInWindow(saved)
             }.getOrNull()
@@ -193,7 +198,10 @@ internal class LiveUpdateViewModelCoordinator(
     }
 
     suspend fun stopScheduledLiveSessionForReminder(reminder: ReminderEntity?) {
-        if (reminder == null || reminder.scheduleKind != ReminderEntity.KIND_REMINDER) return
+        if (reminder == null) return
+        val isLiveEligibleKind = reminder.scheduleKind == ReminderEntity.KIND_REMINDER ||
+            reminder.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+        if (!isLiveEligibleKind) return
         stopScheduledLiveSessionIfActive(
             checklistId = reminder.checklistId,
             itemId = reminder.itemId,

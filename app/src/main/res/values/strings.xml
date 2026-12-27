@@ -547,6 +547,7 @@
     <string name="live_session_content_empty_until">No items yet · Until %1$s</string>
     <string name="live_session_until_short">Until %1$s</string>
     <string name="live_session_until_compact">Until %1$s</string>
+    <string name="live_session_always_on">Always on</string>
     <string name="live_session_next_item_hint">Next: %1$s</string>
     <string name="live_action_prev_item">Prev</string>
     <string name="live_action_next_item">Next</string>

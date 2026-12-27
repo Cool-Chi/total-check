@@ -63,7 +63,12 @@ object NotificationHelper {
     ): Boolean {
         val appContext = context.applicationContext
         val localizedContext = AppLanguageManager.wrapContext(appContext)
-        if (reminder.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE && !isTestNotification) return false
+        if ((reminder.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE ||
+                reminder.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE) &&
+            !isTestNotification
+        ) {
+            return false
+        }
         if (!hasNotificationPermission(appContext)) return false
         ensureChannel(appContext)
 

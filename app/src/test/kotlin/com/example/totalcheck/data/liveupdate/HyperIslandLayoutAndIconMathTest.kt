@@ -434,4 +434,123 @@ class HyperIslandLayoutAndIconMathTest {
         assertEquals(104.96f, clampedLarge.outerRadiusPx, 0.001f)
         assertEquals(8.96f, clampedLarge.borderStrokeWidthPx, 0.001f)
     }
+
+    @Test
+    fun alwaysOnLiveSession_formatsAlwaysOnSubtitleLocksColorAndHidesExtendButton() {
+        // 1. Subtitle formatting with zh-Hant "常駐中" and en "Always on"
+        val zhItemPending = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = true,
+            isPendingCloseUndo = false,
+            checklistTitle = "帶護照",
+            previewItemTitle = null,
+            itemSubtitle = "隨身包",
+            checkedStatusLabel = "",
+            untilCompactText = "常駐中",
+        )
+        assertEquals("隨身包", zhItemPending.prefix)
+        assertEquals(" · 常駐中", zhItemPending.timeTail)
+        assertEquals("隨身包 · 常駐中", zhItemPending.combinedText)
+
+        val enItemPending = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = true,
+            isPendingCloseUndo = false,
+            checklistTitle = "Passport",
+            previewItemTitle = null,
+            itemSubtitle = "Carry-On",
+            checkedStatusLabel = "",
+            untilCompactText = "Always on",
+        )
+        assertEquals("Carry-On · Always on", enItemPending.combinedText)
+
+        val zhItemUndo = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = true,
+            isPendingCloseUndo = true,
+            checklistTitle = "帶護照",
+            previewItemTitle = null,
+            itemSubtitle = "隨身包",
+            checkedStatusLabel = "已備",
+            untilCompactText = "常駐中",
+        )
+        assertEquals("已備 · 常駐中", zhItemUndo.combinedText)
+
+        val zhChecklist = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = false,
+            isPendingCloseUndo = false,
+            checklistTitle = "出門清單",
+            previewItemTitle = "鑰匙",
+            itemSubtitle = null,
+            checkedStatusLabel = "",
+            untilCompactText = "常駐中",
+        )
+        assertEquals("出門清單 · 常駐中", zhChecklist.combinedText)
+
+        val noPrefixAlwaysOn = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = true,
+            isPendingCloseUndo = false,
+            checklistTitle = "帶護照",
+            previewItemTitle = null,
+            itemSubtitle = "   ",
+            checkedStatusLabel = "",
+            untilCompactText = "常駐中",
+        )
+        assertNull(noPrefixAlwaysOn.prefix)
+        assertEquals("常駐中", noPrefixAlwaysOn.combinedText)
+
+        // 2. Always-on card UI state hides +30m even if isExpiringSoon was defensively true
+        val alwaysOnItemSnapshot = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = 42L,
+            title = "吃維他命",
+            subtitle = "每日清單",
+            checkedCount = 0,
+            totalCount = 1,
+            startAtMillis = 1_000_000L,
+            endAtMillis = 0L,
+            remainingMinutes = 0L,
+            accentArgb = 0xFF38BDF8.toInt(),
+            isExpiringSoon = true,
+            isPendingCloseUndo = false,
+            isAlwaysOn = true,
+        )
+        val alwaysOnUi = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = alwaysOnItemSnapshot,
+            subtitleParts = zhItemPending,
+            primaryLabel = "已備",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = false,
+            hasNextAction = false,
+        )
+        assertTrue(alwaysOnUi.showPrimaryButton)
+        assertFalse(alwaysOnUi.showExtendButton)
+        assertNull(alwaysOnUi.extendButtonLabel)
+
+        // 3. Always-on locks original accent color (never shifts to expiring amber) and skips expiring progress ring
+        assertEquals(
+            0xFF38BDF8.toInt(),
+            HyperIslandLiveRenderer.resolveEffectiveAccentArgb(
+                accentArgb = 0xFF38BDF8.toInt(),
+                isExpiringSoon = true,
+                isPendingCloseUndo = false,
+                isAlwaysOn = true,
+            ),
+        )
+        assertEquals(
+            0xFF38BDF8.toInt(),
+            HyperIslandLiveRenderer.resolveEffectiveButtonSeedArgb(
+                accentArgb = 0xFF38BDF8.toInt(),
+                isExpiringSoon = true,
+                isPendingCloseUndo = false,
+                isAlwaysOn = true,
+            ),
+        )
+        assertEquals(0, HyperIslandLiveRenderer.resolveIslandProgressPercent(alwaysOnItemSnapshot))
+        assertFalse(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(alwaysOnItemSnapshot))
+
+        // Undo grace on always-on item still displays 100% completion ring
+        val alwaysOnUndo = alwaysOnItemSnapshot.copy(isPendingCloseUndo = true)
+        assertEquals(100, HyperIslandLiveRenderer.resolveIslandProgressPercent(alwaysOnUndo))
+        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(alwaysOnUndo))
+    }
 }

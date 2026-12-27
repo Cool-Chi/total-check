@@ -3,6 +3,7 @@ package com.example.totalcheck.data.repository
 import android.content.Context
 import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.liveupdate.AndroidLiveUpdateSyncPort
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistDao
@@ -322,7 +323,11 @@ class ChecklistRepository(
             if (normalizedReminders.isNotEmpty()) {
                 reminderDao.insertReminders(normalizedReminders)
             }
-            normalizedReminders.filter { it.isEnabled && (it.itemId == null || it.itemId !in archivedItemIds) }
+            normalizedReminders.filter {
+                it.isEnabled &&
+                    !LiveSessionWindowMath.isAlwaysOnLiveReminder(it) &&
+                    (it.itemId == null || it.itemId !in archivedItemIds)
+            }
         }
         for (reminder in remindersToSchedule) {
             runSuspendCatching { reminderPort.scheduleReminder(reminder) }
@@ -508,7 +513,9 @@ class ChecklistRepository(
                         reminderDao.updateReminder(transitioned)
                     }
                     if (transitioned.isEnabled) {
-                        schedulesToStart.add(transitioned)
+                        if (!LiveSessionWindowMath.isAlwaysOnLiveReminder(transitioned)) {
+                            schedulesToStart.add(transitioned)
+                        }
                     } else {
                         schedulesToStop.add(transitioned)
                     }
@@ -662,6 +669,36 @@ class ChecklistRepository(
 
     suspend fun undoReminderLongPress(result: ReminderLongPressResult) =
         reminderRepository.undoReminderLongPress(result)
+
+    suspend fun saveLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long? = null,
+        isAlwaysOn: Boolean,
+        hour: Int = 0,
+        minute: Int = 0,
+        repeatDaysBitmask: Int = 0,
+        targetDateEpochDay: Long? = null,
+        windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
+    ): UpsertReminderResult = reminderRepository.saveLiveUpdateSchedule(
+        checklistId = checklistId,
+        itemId = itemId,
+        isAlwaysOn = isAlwaysOn,
+        hour = hour,
+        minute = minute,
+        repeatDaysBitmask = repeatDaysBitmask,
+        targetDateEpochDay = targetDateEpochDay,
+        windowEndMinuteOfDay = windowEndMinuteOfDay,
+        liveIconEmoji = liveIconEmoji,
+    )
+
+    suspend fun disableLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long? = null,
+    ): ReminderEntity? = reminderRepository.disableLiveUpdateSchedule(
+        checklistId = checklistId,
+        itemId = itemId,
+    )
 
     suspend fun deleteReminder(reminderId: Long) = reminderRepository.deleteReminder(reminderId)
 

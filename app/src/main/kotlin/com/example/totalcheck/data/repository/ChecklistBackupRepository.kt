@@ -1,6 +1,7 @@
 package com.example.totalcheck.data.repository
 
 import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistDao
 import com.example.totalcheck.data.local.ChecklistEntity
@@ -117,18 +118,46 @@ class ChecklistBackupRepository(
             } else {
                 localIdToRoomId[remSpec.itemLocalId] ?: continue
             }
+            val normalizedKind = ChecklistTransferCodec.normalizeScheduleKind(remSpec.scheduleKind)
+            val resolvedKind = if (mappedItemId == null && normalizedKind == ReminderEntity.KIND_AUTO_RESTORE) {
+                ReminderEntity.KIND_REMINDER
+            } else {
+                normalizedKind
+            }
             val safeHour = remSpec.hour.coerceIn(0, 23)
             val safeMinute = remSpec.minute.coerceIn(0, 59)
             val safeMask = remSpec.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
             val safeTargetDate = if (safeMask == 0) remSpec.targetDateEpochDay else null
+            val isLiveEligibleKind = ChecklistTransferCodec.isLiveEligibleScheduleKind(resolvedKind)
+            val isAlwaysOnLiveCandidate = resolvedKind == ReminderEntity.KIND_LIVE_UPDATE &&
+                remSpec.windowEndMinuteOfDay == null
+            val safeWindowEnd = if (isLiveEligibleKind && !isAlwaysOnLiveCandidate) {
+                remSpec.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
+            } else {
+                null
+            }
+            val safeLiveUpdateEnabled = when {
+                !isLiveEligibleKind || !remSpec.liveUpdateEnabled -> false
+                isAlwaysOnLiveCandidate -> true
+                else -> LiveSessionWindowMath.isValidWindow(safeHour, safeMinute, safeWindowEnd)
+            }
+            val isAlwaysOnLive = isAlwaysOnLiveCandidate && safeLiveUpdateEnabled
+            val safeLiveIconEmoji = if (isLiveEligibleKind) {
+                ChecklistTransferCodec.sanitizeLiveIconEmoji(remSpec.liveIconEmoji)
+            } else {
+                null
+            }
             var effectiveEnabled = remSpec.isEnabled
-            var effectiveTargetDate = safeTargetDate
-            val triggerAt = if (effectiveEnabled) {
-                if (safeMask == 0 && safeTargetDate != null) {
+            val effectiveHour = if (isAlwaysOnLive) 0 else safeHour
+            val effectiveMinute = if (isAlwaysOnLive) 0 else safeMinute
+            val effectiveMask = if (isAlwaysOnLive) 0 else safeMask
+            var effectiveTargetDate = if (isAlwaysOnLive) null else safeTargetDate
+            val triggerAt = if (effectiveEnabled && !isAlwaysOnLive) {
+                if (effectiveMask == 0 && effectiveTargetDate != null) {
                     val exactTrigger = ReminderScheduler.computeExactTargetDateTriggerMillis(
-                        hour = safeHour,
-                        minute = safeMinute,
-                        targetDateEpochDay = safeTargetDate,
+                        hour = effectiveHour,
+                        minute = effectiveMinute,
+                        targetDateEpochDay = effectiveTargetDate,
                         zone = zone,
                     )
                     if (exactTrigger <= now) {
@@ -141,9 +170,9 @@ class ChecklistBackupRepository(
                     }
                 } else {
                     ReminderScheduler.computeNextTriggerEpochMillis(
-                        hour = safeHour,
-                        minute = safeMinute,
-                        repeatDaysBitmask = safeMask,
+                        hour = effectiveHour,
+                        minute = effectiveMinute,
+                        repeatDaysBitmask = effectiveMask,
                         nowMillis = now,
                         zone = zone,
                     )
@@ -151,29 +180,17 @@ class ChecklistBackupRepository(
             } else {
                 0L
             }
-            val isLiveEligibleKind = remSpec.scheduleKind == ReminderEntity.KIND_REMINDER
-            val safeWindowEnd = if (isLiveEligibleKind) {
-                remSpec.windowEndMinuteOfDay?.takeIf { it in 0..1439 }
-            } else {
-                null
-            }
-            val safeLiveUpdateEnabled = isLiveEligibleKind && remSpec.liveUpdateEnabled
-            val safeLiveIconEmoji = if (isLiveEligibleKind) {
-                ChecklistTransferCodec.sanitizeLiveIconEmoji(remSpec.liveIconEmoji)
-            } else {
-                null
-            }
             val entity = ReminderEntity(
                 checklistId = newChecklistId,
                 itemId = mappedItemId,
-                hour = safeHour,
-                minute = safeMinute,
-                repeatDaysBitmask = safeMask,
+                hour = effectiveHour,
+                minute = effectiveMinute,
+                repeatDaysBitmask = effectiveMask,
                 triggerEpochMillis = triggerAt,
                 onlyIfUnchecked = remSpec.onlyIfUnchecked,
                 isEnabled = effectiveEnabled,
                 createdAt = now,
-                scheduleKind = remSpec.scheduleKind,
+                scheduleKind = resolvedKind,
                 targetDateEpochDay = effectiveTargetDate,
                 liveUpdateEnabled = safeLiveUpdateEnabled,
                 windowEndMinuteOfDay = safeWindowEnd,
@@ -181,7 +198,10 @@ class ChecklistBackupRepository(
             )
             val savedId = reminderDao.insertReminder(entity)
             val saved = entity.copy(id = savedId)
-            if (saved.isEnabled) {
+            val shouldScheduleAlarm = saved.isEnabled &&
+                !isAlwaysOnLive &&
+                !(resolvedKind == ReminderEntity.KIND_LIVE_UPDATE && !safeLiveUpdateEnabled)
+            if (shouldScheduleAlarm) {
                 remindersToScheduleOut.add(saved)
             }
             restoredReminderCount += 1

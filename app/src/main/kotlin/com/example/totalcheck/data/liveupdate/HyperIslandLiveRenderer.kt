@@ -97,8 +97,16 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
     ): Notification {
         val appContext = context.applicationContext
         val localizedContext = AppLanguageManager.wrapContext(appContext)
-        val formattedEndTime = LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
-        val untilShort = LiveSessionSurfaceHelper.formatUntilShort(localizedContext, formattedEndTime)
+        val formattedEndTime = if (snapshot.isAlwaysOn) {
+            ""
+        } else {
+            LiveSessionSurfaceHelper.formatEndTime(localizedContext, snapshot.endAtMillis)
+        }
+        val timeSubText = LiveSessionSurfaceHelper.formatTimeIndicatorShort(
+            localizedContext = localizedContext,
+            snapshot = snapshot,
+            formattedEndTime = formattedEndTime,
+        )
         val subtitleParts = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
             localizedContext = localizedContext,
             snapshot = snapshot,
@@ -108,6 +116,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             accentArgb = snapshot.accentArgb,
             isExpiringSoon = snapshot.isExpiringSoon,
             isPendingCloseUndo = snapshot.isPendingCloseUndo,
+            isAlwaysOn = snapshot.isAlwaysOn,
         )
         val effectiveAccentHex = ThemeColorMath.formatHex(effectiveAccentArgb)
 
@@ -158,11 +167,15 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         } else {
             null
         }
-        val extend30mPendingIntent = LiveSessionSurfaceHelper.buildExtend30mPendingIntent(
-            context = appContext,
-            checklistId = snapshot.checklistId,
-            itemId = snapshot.itemId,
-        )
+        val extend30mPendingIntent = if (snapshot.isAlwaysOn) {
+            null
+        } else {
+            LiveSessionSurfaceHelper.buildExtend30mPendingIntent(
+                context = appContext,
+                checklistId = snapshot.checklistId,
+                itemId = snapshot.itemId,
+            )
+        }
         val extend30mLabel = LiveSessionSurfaceHelper.formatExtend30mActionLabel(localizedContext)
         val nextLabel = LiveSessionSurfaceHelper.formatNextItemActionLabel(localizedContext)
 
@@ -273,20 +286,27 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             .setSmallIcon(R.drawable.ic_notification_bell)
             .setContentTitle(cardState.title)
             .setContentText(cardState.subtitleCombined)
-            .setSubText(if (snapshot.isItemSession) untilShort else snapshot.title)
+            .setSubText(if (snapshot.isItemSession) timeSubText else snapshot.title)
             .setColor(effectiveAccentArgb)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setShowWhen(true)
-            .setWhen(snapshot.endAtMillis)
-            .setUsesChronometer(true)
-            .setChronometerCountDown(true)
             .setProgress(progressMax, progressCurrent, false)
             .setContentIntent(openIntent)
             .setDeleteIntent(dismissIntent)
             .addExtras(mergedExtras)
+        if (snapshot.isAlwaysOn) {
+            notifBuilder
+                .setShowWhen(false)
+                .setUsesChronometer(false)
+        } else {
+            notifBuilder
+                .setShowWhen(true)
+                .setWhen(snapshot.endAtMillis)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        }
         if (snapshot.isSilentUpdate) {
             notifBuilder.setSilent(true)
         }
@@ -438,6 +458,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 hasPrimaryAction && cleanPrimaryLabel != null && snapshot.safeUncheckedCount > 0
             }
             val showExtendButton =
+                !snapshot.isAlwaysOn &&
                 snapshot.isExpiringSoon &&
                 !snapshot.isPendingCloseUndo &&
                 hasExtendAction &&
@@ -508,7 +529,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         }
 
         internal fun resolveIslandProgressPercent(snapshot: LiveSessionRenderSnapshot): Int {
-            return if (snapshot.isItemSession && snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo) {
+            return if (snapshot.isItemSession && !snapshot.isAlwaysOn && snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo) {
                 resolveItemExpiringProgressPercent(snapshot.remainingMinutes)
             } else {
                 snapshot.progressPercent
@@ -517,15 +538,16 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
         internal fun shouldUseSmallIslandCircularProgress(snapshot: LiveSessionRenderSnapshot): Boolean {
             if (!snapshot.isItemSession) return true
-            return snapshot.isPendingCloseUndo || snapshot.isExpiringSoon
+            return snapshot.isPendingCloseUndo || (!snapshot.isAlwaysOn && snapshot.isExpiringSoon)
         }
 
         internal fun resolveEffectiveAccentArgb(
             accentArgb: Int,
             isExpiringSoon: Boolean,
             isPendingCloseUndo: Boolean,
+            isAlwaysOn: Boolean = false,
         ): Int {
-            return if (isExpiringSoon && !isPendingCloseUndo) {
+            return if (!isAlwaysOn && isExpiringSoon && !isPendingCloseUndo) {
                 EXPIRING_AMBER_ACCENT_ARGB
             } else {
                 accentArgb
@@ -536,8 +558,9 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             accentArgb: Int,
             isExpiringSoon: Boolean,
             isPendingCloseUndo: Boolean,
+            isAlwaysOn: Boolean = false,
         ): Int {
-            return if (isExpiringSoon && !isPendingCloseUndo) {
+            return if (!isAlwaysOn && isExpiringSoon && !isPendingCloseUndo) {
                 EXPIRING_AMBER_BUTTON_SEED_ARGB
             } else {
                 accentArgb

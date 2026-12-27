@@ -141,6 +141,7 @@ interface LiveSessionDataSource {
     suspend fun getChecklistProgress(checklistId: Long): LiveChecklistProgress?
     suspend fun getItemState(itemId: Long): LiveItemState? = null
     suspend fun setItemChecked(itemId: Long, isChecked: Boolean): Boolean = false
+    suspend fun getEnabledAlwaysOnLiveSchedules(): List<ReminderEntity> = emptyList()
 }
 
 interface LiveSessionStateStore {
@@ -234,15 +235,36 @@ class LiveSessionCoordinatorEngine(
         )
     }
 
+    suspend fun startAlwaysOnSession(
+        checklistId: Long,
+        itemId: Long? = null,
+        iconEmoji: String? = null,
+    ): LiveSessionStartStatus = startSessionInternal(
+        checklistId = checklistId,
+        endAtMillis = 0L,
+        source = LiveSessionSource.SCHEDULED,
+        itemId = itemId,
+        iconEmoji = iconEmoji,
+        isAlwaysOn = true,
+    )
+
     /**
-     * 儲存或更新排程後立即檢查當前時刻是否落於有效時段視窗內；
-     * 若命中則直接啟動（或重啟並清除先前 DISMISSED 標記）對應之清單或單項目即時動態。
+     * 儲存或更新排程後立即檢查當前狀態：
+     * - 24 小時常駐排程直接建立常駐 Session 上島並清除先前 DISMISSED 標記
+     * - 有限時段排程檢查當前時刻是否落於有效時段視窗內，命中則直接啟動
      */
     suspend fun evaluateAndStartIfInWindow(
         reminder: ReminderEntity,
         nowMillis: Long = clock(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): LiveSessionStartStatus {
+        if (LiveSessionWindowMath.isAlwaysOnLiveReminder(reminder)) {
+            return startAlwaysOnSession(
+                checklistId = reminder.checklistId,
+                itemId = reminder.itemId,
+                iconEmoji = reminder.liveIconEmoji,
+            )
+        }
         val bounds = LiveSessionWindowMath.resolveActiveWindowForNow(
             reminder = reminder,
             nowMillis = nowMillis,
@@ -317,7 +339,11 @@ class LiveSessionCoordinatorEngine(
                 )
             }
 
-            val fallbackAlarmAt = minOf(updatedRecord.endAtMillis, now + UNDO_FALLBACK_ALARM_DELAY_MS)
+            val fallbackAlarmAt = if (updatedRecord.isAlwaysOn) {
+                now + UNDO_FALLBACK_ALARM_DELAY_MS
+            } else {
+                minOf(updatedRecord.endAtMillis, now + UNDO_FALLBACK_ALARM_DELAY_MS)
+            }
             if (fallbackAlarmAt > now) {
                 alarmPort.scheduleItemEndAlarm(
                     checklistId = updatedRecord.checklistId,
@@ -351,8 +377,9 @@ class LiveSessionCoordinatorEngine(
             val current = stateStore.readSessions()
             val checklistKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = checklistId, itemId = null)
             val existing = current.firstOrNull { it.sessionKey == checklistKey } ?: return@withLock false
-            if (existing.dismissed || now >= existing.endAtMillis) {
-                if (now >= existing.endAtMillis) {
+            val isExpired = !existing.isAlwaysOn && now >= existing.endAtMillis
+            if (existing.dismissed || isExpired) {
+                if (isExpired) {
                     cleanupSessionLocked(checklistId = checklistId, itemId = null)
                 }
                 return@withLock false
@@ -471,7 +498,7 @@ class LiveSessionCoordinatorEngine(
             val now = clock()
             val current = stateStore.readSessions()
             val existing = current.firstOrNull { it.sessionKey == targetKey } ?: return@withLock false
-            if (existing.dismissed) return@withLock false
+            if (existing.dismissed || existing.isAlwaysOn) return@withLock false
 
             if (validItemId != null) {
                 if (existing.pendingCloseAtMillis != null) return@withLock false
@@ -567,7 +594,7 @@ class LiveSessionCoordinatorEngine(
             val now = clock()
             val current = stateStore.readSessions()
             val existing = current.firstOrNull { it.sessionKey == targetKey } ?: return@withLock false
-            if (existing.dismissed) return@withLock false
+            if (existing.dismissed || existing.isAlwaysOn) return@withLock false
             if (existing.endAtMillis != expectedEndAtMillis) return@withLock false
             if (now >= existing.endAtMillis) return@withLock false
 
@@ -637,7 +664,7 @@ class LiveSessionCoordinatorEngine(
             val mode = stateStore.readChannelMode()
             val accentArgb = stateStore.readAccentArgb()
 
-            if (now >= existing.endAtMillis) {
+            if (!existing.isAlwaysOn && now >= existing.endAtMillis) {
                 stateStore.writeSessions(current.filterNot { it.sessionKey == sessionKey })
                 alarmPort.cancelItemEndAlarm(itemId)
                 alarmPort.cancelItemExpiringWarnAlarm(itemId)
@@ -661,12 +688,17 @@ class LiveSessionCoordinatorEngine(
             }
             stateStore.writeSessions(nextSessions)
 
-            alarmPort.scheduleItemEndAlarm(
-                checklistId = restoredRecord.checklistId,
-                itemId = itemId,
-                endAtMillis = restoredRecord.endAtMillis,
-            )
-            syncExpiringWarnAlarm(record = restoredRecord, nowMillis = now)
+            if (restoredRecord.isAlwaysOn) {
+                alarmPort.cancelItemEndAlarm(itemId)
+                alarmPort.cancelItemExpiringWarnAlarm(itemId)
+            } else {
+                alarmPort.scheduleItemEndAlarm(
+                    checklistId = restoredRecord.checklistId,
+                    itemId = itemId,
+                    endAtMillis = restoredRecord.endAtMillis,
+                )
+                syncExpiringWarnAlarm(record = restoredRecord, nowMillis = now)
+            }
             renderPort.render(
                 snapshot = buildItemSnapshot(
                     record = restoredRecord,
@@ -716,7 +748,23 @@ class LiveSessionCoordinatorEngine(
                         if (record.sessionKey == sessionKey) restored else record
                     },
                 )
-                if (now < restored.endAtMillis) {
+                if (restored.isAlwaysOn) {
+                    alarmPort.cancelItemEndAlarm(itemId)
+                    alarmPort.cancelItemExpiringWarnAlarm(itemId)
+                    if (!restored.dismissed) {
+                        renderPort.render(
+                            snapshot = buildItemSnapshot(
+                                record = restored,
+                                itemState = itemState,
+                                nowMillis = now,
+                                accentArgb = stateStore.readAccentArgb(),
+                                isPendingCloseUndo = false,
+                                isSilentUpdate = true,
+                            ),
+                            mode = stateStore.readChannelMode(),
+                        )
+                    }
+                } else if (now < restored.endAtMillis) {
                     alarmPort.scheduleItemEndAlarm(restored.checklistId, itemId, restored.endAtMillis)
                     syncExpiringWarnAlarm(record = restored, nowMillis = now)
                     if (!restored.dismissed) {
@@ -773,8 +821,7 @@ class LiveSessionCoordinatorEngine(
                 }
             } else if (expectedEndAtMillis != null &&
                 existing != null &&
-                existing.endAtMillis > expectedEndAtMillis &&
-                now < existing.endAtMillis
+                (existing.isAlwaysOn || (existing.endAtMillis > expectedEndAtMillis && now < existing.endAtMillis))
             ) {
                 return@withLock false
             }
@@ -819,7 +866,8 @@ class LiveSessionCoordinatorEngine(
                 undoTimerPort.cancelUndoFinalize(validItemId)
             }
 
-            if (now >= existing.endAtMillis || (validItemId != null && existing.pendingCloseAtMillis != null)) {
+            val isExpired = !existing.isAlwaysOn && now >= existing.endAtMillis
+            if (isExpired || (validItemId != null && existing.pendingCloseAtMillis != null)) {
                 stateStore.writeSessions(current.filterNot { it.sessionKey == targetKey })
                 if (validItemId != null) {
                     alarmPort.cancelItemEndAlarm(validItemId)
@@ -833,9 +881,24 @@ class LiveSessionCoordinatorEngine(
                 return@withLock true
             }
 
+            val dismissedUncheckedCount = if (existing.isAlwaysOn && validItemId == null) {
+                val progress = dataSource.getChecklistProgress(checklistId)
+                if (progress == null) {
+                    null
+                } else if (progress.resolvedUncheckedItems.isNotEmpty()) {
+                    progress.resolvedUncheckedItems.size
+                } else {
+                    (progress.totalCount - progress.checkedCount).coerceAtLeast(0)
+                }
+            } else {
+                null
+            }
             val updated = current.map { record ->
                 if (record.sessionKey == targetKey) {
-                    record.copy(dismissed = true)
+                    record.copy(
+                        dismissed = true,
+                        dismissedUncheckedCount = dismissedUncheckedCount,
+                    )
                 } else {
                     record
                 }
@@ -871,14 +934,16 @@ class LiveSessionCoordinatorEngine(
         itemId: Long? = null,
         iconEmoji: String? = null,
         startAtOverrideMillis: Long? = null,
+        isAlwaysOn: Boolean = false,
     ): LiveSessionStartStatus {
         val validItemId = itemId?.takeIf { it > 0L }
         if (validItemId == null && checklistId <= 0L) return LiveSessionStartStatus.INVALID_WINDOW
         return mutex.withLock {
             val now = clock()
-            if (endAtMillis <= now) {
+            if (!isAlwaysOn && endAtMillis <= now) {
                 return@withLock LiveSessionStartStatus.INVALID_WINDOW
             }
+            val resolvedEndAtMillis = if (isAlwaysOn) 0L else endAtMillis
 
             val sanitizedEmoji = EmojiIconRenderer.sanitizeSingleEmoji(iconEmoji)
 
@@ -898,20 +963,27 @@ class LiveSessionCoordinatorEngine(
                 val newRecord = ActiveLiveSessionRecord(
                     checklistId = resolvedChecklistId,
                     startAtMillis = startAtOverrideMillis ?: now,
-                    endAtMillis = endAtMillis,
+                    endAtMillis = resolvedEndAtMillis,
                     source = source,
                     dismissed = false,
                     itemId = validItemId,
                     iconEmoji = sanitizedEmoji,
                     pendingCloseAtMillis = null,
                     previewItemId = null,
+                    isAlwaysOn = isAlwaysOn,
+                    dismissedUncheckedCount = null,
                 )
                 val current = stateStore.readSessions()
                 val next = current.filterNot { it.sessionKey == newRecord.sessionKey } + newRecord
                 stateStore.writeSessions(next)
 
-                alarmPort.scheduleItemEndAlarm(resolvedChecklistId, validItemId, endAtMillis)
-                syncExpiringWarnAlarm(record = newRecord, nowMillis = now)
+                if (isAlwaysOn) {
+                    alarmPort.cancelItemEndAlarm(validItemId)
+                    alarmPort.cancelItemExpiringWarnAlarm(validItemId)
+                } else {
+                    alarmPort.scheduleItemEndAlarm(resolvedChecklistId, validItemId, resolvedEndAtMillis)
+                    syncExpiringWarnAlarm(record = newRecord, nowMillis = now)
+                }
 
                 val mode = stateStore.readChannelMode()
                 val accentArgb = stateStore.readAccentArgb()
@@ -943,20 +1015,27 @@ class LiveSessionCoordinatorEngine(
             val newRecord = ActiveLiveSessionRecord(
                 checklistId = checklistId,
                 startAtMillis = startAtOverrideMillis ?: now,
-                endAtMillis = endAtMillis,
+                endAtMillis = resolvedEndAtMillis,
                 source = source,
                 dismissed = false,
                 itemId = null,
                 iconEmoji = sanitizedEmoji,
                 pendingCloseAtMillis = null,
                 previewItemId = initialPreviewItemId,
+                isAlwaysOn = isAlwaysOn,
+                dismissedUncheckedCount = null,
             )
             val current = stateStore.readSessions()
             val next = current.filterNot { it.sessionKey == newRecord.sessionKey } + newRecord
             stateStore.writeSessions(next)
 
-            alarmPort.scheduleEndAlarm(checklistId, endAtMillis)
-            syncExpiringWarnAlarm(record = newRecord, nowMillis = now)
+            if (isAlwaysOn) {
+                alarmPort.cancelEndAlarm(checklistId)
+                alarmPort.cancelExpiringWarnAlarm(checklistId)
+            } else {
+                alarmPort.scheduleEndAlarm(checklistId, resolvedEndAtMillis)
+                syncExpiringWarnAlarm(record = newRecord, nowMillis = now)
+            }
 
             val mode = stateStore.readChannelMode()
             val accentArgb = stateStore.readAccentArgb()
@@ -982,7 +1061,8 @@ class LiveSessionCoordinatorEngine(
     ) {
         val validItemId = record.itemId?.takeIf { it > 0L }
         val warnAtMillis = record.endAtMillis - EXPIRING_WARN_LEAD_MILLIS
-        val shouldSchedule = !record.dismissed &&
+        val shouldSchedule = !record.isAlwaysOn &&
+            !record.dismissed &&
             record.pendingCloseAtMillis == null &&
             warnAtMillis > nowMillis
         if (shouldSchedule) {
@@ -1041,35 +1121,86 @@ class LiveSessionCoordinatorEngine(
         if (checklistId <= 0L) return
         val current = stateStore.readSessions()
         val checklistKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = checklistId, itemId = null)
-        val record = current.firstOrNull { it.sessionKey == checklistKey } ?: return
+        val record = current.firstOrNull { it.sessionKey == checklistKey }
         val progress = dataSource.getChecklistProgress(checklistId)
-        val shouldClose = now >= record.endAtMillis || progress == null || progress.isAllChecked
+        if (record == null) {
+            if (progress == null || progress.isAllChecked) return
+            val alwaysOnChecklistSchedule = dataSource.getEnabledAlwaysOnLiveSchedules().firstOrNull { schedule ->
+                schedule.checklistId == checklistId &&
+                    schedule.itemId == null &&
+                    LiveSessionWindowMath.isAlwaysOnLiveReminder(schedule)
+            } ?: return
+            val recreated = ActiveLiveSessionRecord(
+                checklistId = checklistId,
+                startAtMillis = now,
+                endAtMillis = 0L,
+                source = LiveSessionSource.SCHEDULED,
+                dismissed = false,
+                itemId = null,
+                iconEmoji = EmojiIconRenderer.sanitizeSingleEmoji(alwaysOnChecklistSchedule.liveIconEmoji),
+                pendingCloseAtMillis = null,
+                previewItemId = progress.resolvedUncheckedItems.firstOrNull()?.id,
+                isAlwaysOn = true,
+                dismissedUncheckedCount = null,
+            )
+            stateStore.writeSessions(current + recreated)
+            alarmPort.cancelEndAlarm(checklistId)
+            alarmPort.cancelExpiringWarnAlarm(checklistId)
+            val progressBarStyle = stateStore.readChecklistProgressBarStyle(checklistId)
+            renderPort.render(
+                snapshot = buildChecklistSnapshot(
+                    record = recreated,
+                    progress = progress,
+                    nowMillis = now,
+                    accentArgb = accentArgb,
+                    progressBarStyle = progressBarStyle,
+                    isSilentUpdate = isSilentUpdate,
+                ),
+                mode = mode,
+            )
+            return
+        }
+
+        val isExpired = !record.isAlwaysOn && now >= record.endAtMillis
+        val shouldClose = isExpired || progress == null || progress.isAllChecked
         if (shouldClose) {
             stateStore.writeSessions(current.filterNot { it.sessionKey == checklistKey })
             alarmPort.cancelEndAlarm(checklistId)
             alarmPort.cancelExpiringWarnAlarm(checklistId)
             renderPort.cancel(checklistId)
         } else {
+            val currentUncheckedCount = resolveUncheckedCount(progress)
             val resolvedPreview = resolvePreviewItem(progress.resolvedUncheckedItems, record.previewItemId)
-            val normalizedRecord = if (record.previewItemId != resolvedPreview?.itemId) {
-                val updated = record.copy(previewItemId = resolvedPreview?.itemId)
-                stateStore.writeSessions(
-                    current.map { item -> if (item.sessionKey == checklistKey) updated else item },
-                )
-                updated
+            var updated = if (record.previewItemId != resolvedPreview?.itemId) {
+                record.copy(previewItemId = resolvedPreview?.itemId)
             } else {
                 record
             }
-            if (!normalizedRecord.dismissed) {
+            var didRestoreDismissed = false
+            if (updated.isAlwaysOn && updated.dismissed) {
+                val previousDismissedCount = updated.dismissedUncheckedCount
+                if (previousDismissedCount != null && currentUncheckedCount > previousDismissedCount) {
+                    updated = updated.copy(dismissed = false, dismissedUncheckedCount = null)
+                    didRestoreDismissed = true
+                } else if (previousDismissedCount == null || currentUncheckedCount < previousDismissedCount) {
+                    updated = updated.copy(dismissedUncheckedCount = currentUncheckedCount)
+                }
+            }
+            if (updated != record) {
+                stateStore.writeSessions(
+                    current.map { item -> if (item.sessionKey == checklistKey) updated else item },
+                )
+            }
+            if (!updated.dismissed) {
                 val progressBarStyle = stateStore.readChecklistProgressBarStyle(checklistId)
                 renderPort.render(
                     snapshot = buildChecklistSnapshot(
-                        record = normalizedRecord,
+                        record = updated,
                         progress = progress,
                         nowMillis = now,
                         accentArgb = accentArgb,
                         progressBarStyle = progressBarStyle,
-                        isSilentUpdate = isSilentUpdate,
+                        isSilentUpdate = isSilentUpdate && !didRestoreDismissed,
                     ),
                     mode = mode,
                 )
@@ -1082,20 +1213,53 @@ class LiveSessionCoordinatorEngine(
         silentUpdates: Boolean = false,
     ) {
         val current = stateStore.readSessions()
-        if (current.isEmpty()) return
+        val alwaysOnSchedules = dataSource.getEnabledAlwaysOnLiveSchedules()
+            .filter { LiveSessionWindowMath.isAlwaysOnLiveReminder(it) }
+        if (current.isEmpty() && alwaysOnSchedules.isEmpty()) return
 
         val now = clock()
         val mode = stateStore.readChannelMode()
         val accentArgb = stateStore.readAccentArgb()
-        val retained = ArrayList<ActiveLiveSessionRecord>(current.size)
+        val alwaysOnByKey = LinkedHashMap<String, ReminderEntity>(alwaysOnSchedules.size)
+        for (schedule in alwaysOnSchedules) {
+            val key = ActiveLiveSessionRecord.sessionKeyFor(
+                checklistId = schedule.checklistId,
+                itemId = schedule.itemId,
+            )
+            alwaysOnByKey[key] = schedule
+        }
+        val retained = ArrayList<ActiveLiveSessionRecord>(current.size + alwaysOnByKey.size)
+        val handledKeys = HashSet<String>(current.size + alwaysOnByKey.size)
         var stateChanged = false
 
         for (record in current) {
+            val matchingAlwaysOn = alwaysOnByKey[record.sessionKey]
             val itemId = record.itemId?.takeIf { it > 0L }
+
+            if (record.isAlwaysOn && matchingAlwaysOn == null) {
+                stateChanged = true
+                handledKeys.add(record.sessionKey)
+                if (itemId != null) {
+                    undoTimerPort.cancelUndoFinalize(itemId)
+                    alarmPort.cancelItemEndAlarm(itemId)
+                    alarmPort.cancelItemExpiringWarnAlarm(itemId)
+                    renderPort.cancelItem(itemId)
+                } else {
+                    alarmPort.cancelEndAlarm(record.checklistId)
+                    alarmPort.cancelExpiringWarnAlarm(record.checklistId)
+                    renderPort.cancel(record.checklistId)
+                }
+                continue
+            }
+
             if (itemId != null) {
                 val itemState = dataSource.getItemState(itemId)
-                if (now >= record.endAtMillis || itemState == null || itemState.isArchived) {
+                val isExpired = !record.isAlwaysOn && now >= record.endAtMillis
+                if (isExpired || itemState == null || itemState.isArchived) {
                     stateChanged = true
+                    if (!isExpired || matchingAlwaysOn == null) {
+                        handledKeys.add(record.sessionKey)
+                    }
                     undoTimerPort.cancelUndoFinalize(itemId)
                     alarmPort.cancelItemEndAlarm(itemId)
                     alarmPort.cancelItemExpiringWarnAlarm(itemId)
@@ -1103,8 +1267,21 @@ class LiveSessionCoordinatorEngine(
                     continue
                 }
 
+                handledKeys.add(record.sessionKey)
+                val syncedEmoji = if (record.isAlwaysOn && matchingAlwaysOn != null) {
+                    EmojiIconRenderer.sanitizeSingleEmoji(matchingAlwaysOn.liveIconEmoji)
+                } else {
+                    record.iconEmoji
+                }
+                var workingRecord = if (syncedEmoji != record.iconEmoji) {
+                    stateChanged = true
+                    record.copy(iconEmoji = syncedEmoji)
+                } else {
+                    record
+                }
+
                 if (itemState.isChecked) {
-                    val pendingAt = record.pendingCloseAtMillis
+                    val pendingAt = workingRecord.pendingCloseAtMillis
                     if (pendingAt == null || now >= pendingAt) {
                         stateChanged = true
                         undoTimerPort.cancelUndoFinalize(itemId)
@@ -1114,21 +1291,23 @@ class LiveSessionCoordinatorEngine(
                         continue
                     }
 
-                    retained.add(record)
+                    retained.add(workingRecord)
                     if (rescheduleAlarms) {
-                        val fallbackAt = minOf(
-                            record.endAtMillis,
-                            pendingAt + (UNDO_FALLBACK_ALARM_DELAY_MS - UNDO_CLOSE_DELAY_MS),
-                        )
+                        val undoFallbackDelay = UNDO_FALLBACK_ALARM_DELAY_MS - UNDO_CLOSE_DELAY_MS
+                        val fallbackAt = if (workingRecord.isAlwaysOn) {
+                            pendingAt + undoFallbackDelay
+                        } else {
+                            minOf(workingRecord.endAtMillis, pendingAt + undoFallbackDelay)
+                        }
                         if (fallbackAt > now) {
-                            alarmPort.scheduleItemEndAlarm(record.checklistId, itemId, fallbackAt)
+                            alarmPort.scheduleItemEndAlarm(workingRecord.checklistId, itemId, fallbackAt)
                         }
                         alarmPort.cancelItemExpiringWarnAlarm(itemId)
                     }
-                    if (!record.dismissed) {
+                    if (!workingRecord.dismissed) {
                         renderPort.render(
                             snapshot = buildItemSnapshot(
-                                record = record,
+                                record = workingRecord,
                                 itemState = itemState,
                                 nowMillis = now,
                                 accentArgb = accentArgb,
@@ -1142,13 +1321,24 @@ class LiveSessionCoordinatorEngine(
                 }
 
                 // Item is unchecked.
-                if (record.pendingCloseAtMillis != null) {
+                var didRestoreDismissed = false
+                if (workingRecord.isAlwaysOn && workingRecord.dismissed && rescheduleAlarms) {
+                    workingRecord = workingRecord.copy(dismissed = false)
+                    stateChanged = true
+                    didRestoreDismissed = true
+                }
+                if (workingRecord.pendingCloseAtMillis != null) {
                     undoTimerPort.cancelUndoFinalize(itemId)
-                    val restored = record.copy(pendingCloseAtMillis = null)
+                    val restored = workingRecord.copy(pendingCloseAtMillis = null)
                     retained.add(restored)
                     stateChanged = true
-                    alarmPort.scheduleItemEndAlarm(restored.checklistId, itemId, restored.endAtMillis)
-                    syncExpiringWarnAlarm(record = restored, nowMillis = now)
+                    if (restored.isAlwaysOn) {
+                        alarmPort.cancelItemEndAlarm(itemId)
+                        alarmPort.cancelItemExpiringWarnAlarm(itemId)
+                    } else {
+                        alarmPort.scheduleItemEndAlarm(restored.checklistId, itemId, restored.endAtMillis)
+                        syncExpiringWarnAlarm(record = restored, nowMillis = now)
+                    }
                     if (!restored.dismissed) {
                         renderPort.render(
                             snapshot = buildItemSnapshot(
@@ -1157,26 +1347,31 @@ class LiveSessionCoordinatorEngine(
                                 nowMillis = now,
                                 accentArgb = accentArgb,
                                 isPendingCloseUndo = false,
-                                isSilentUpdate = silentUpdates,
+                                isSilentUpdate = silentUpdates && !didRestoreDismissed,
                             ),
                             mode = mode,
                         )
                     }
                 } else {
-                    retained.add(record)
+                    retained.add(workingRecord)
                     if (rescheduleAlarms) {
-                        alarmPort.scheduleItemEndAlarm(record.checklistId, itemId, record.endAtMillis)
-                        syncExpiringWarnAlarm(record = record, nowMillis = now)
+                        if (workingRecord.isAlwaysOn) {
+                            alarmPort.cancelItemEndAlarm(itemId)
+                            alarmPort.cancelItemExpiringWarnAlarm(itemId)
+                        } else {
+                            alarmPort.scheduleItemEndAlarm(workingRecord.checklistId, itemId, workingRecord.endAtMillis)
+                            syncExpiringWarnAlarm(record = workingRecord, nowMillis = now)
+                        }
                     }
-                    if (!record.dismissed) {
+                    if (!workingRecord.dismissed) {
                         renderPort.render(
                             snapshot = buildItemSnapshot(
-                                record = record,
+                                record = workingRecord,
                                 itemState = itemState,
                                 nowMillis = now,
                                 accentArgb = accentArgb,
                                 isPendingCloseUndo = false,
-                                isSilentUpdate = silentUpdates,
+                                isSilentUpdate = silentUpdates && !didRestoreDismissed,
                             ),
                             mode = mode,
                         )
@@ -1186,35 +1381,151 @@ class LiveSessionCoordinatorEngine(
             }
 
             val progress = dataSource.getChecklistProgress(record.checklistId)
-            val shouldClose = now >= record.endAtMillis ||
+            val isExpired = !record.isAlwaysOn && now >= record.endAtMillis
+            val shouldClose = isExpired ||
                 progress == null ||
                 progress.isAllChecked
 
             if (shouldClose) {
                 stateChanged = true
+                if (!isExpired || matchingAlwaysOn == null) {
+                    handledKeys.add(record.sessionKey)
+                }
                 alarmPort.cancelEndAlarm(record.checklistId)
                 alarmPort.cancelExpiringWarnAlarm(record.checklistId)
                 renderPort.cancel(record.checklistId)
                 continue
             }
 
-            val resolvedPreview = resolvePreviewItem(progress.resolvedUncheckedItems, record.previewItemId)
-            val normalizedRecord = if (record.previewItemId != resolvedPreview?.itemId) {
-                stateChanged = true
-                record.copy(previewItemId = resolvedPreview?.itemId)
+            handledKeys.add(record.sessionKey)
+            val syncedEmoji = if (record.isAlwaysOn && matchingAlwaysOn != null) {
+                EmojiIconRenderer.sanitizeSingleEmoji(matchingAlwaysOn.liveIconEmoji)
             } else {
-                record
+                record.iconEmoji
+            }
+            val resolvedPreview = resolvePreviewItem(progress.resolvedUncheckedItems, record.previewItemId)
+            val currentUncheckedCount = resolveUncheckedCount(progress)
+            var normalizedRecord = record
+            if (normalizedRecord.iconEmoji != syncedEmoji) {
+                normalizedRecord = normalizedRecord.copy(iconEmoji = syncedEmoji)
+                stateChanged = true
+            }
+            if (normalizedRecord.previewItemId != resolvedPreview?.itemId) {
+                normalizedRecord = normalizedRecord.copy(previewItemId = resolvedPreview?.itemId)
+                stateChanged = true
+            }
+            var didRestoreDismissed = false
+            if (normalizedRecord.isAlwaysOn && normalizedRecord.dismissed) {
+                val previousDismissedCount = normalizedRecord.dismissedUncheckedCount
+                val shouldRestore = rescheduleAlarms ||
+                    (previousDismissedCount != null && currentUncheckedCount > previousDismissedCount)
+                if (shouldRestore) {
+                    normalizedRecord = normalizedRecord.copy(
+                        dismissed = false,
+                        dismissedUncheckedCount = null,
+                    )
+                    stateChanged = true
+                    didRestoreDismissed = true
+                } else if (previousDismissedCount == null || currentUncheckedCount < previousDismissedCount) {
+                    normalizedRecord = normalizedRecord.copy(
+                        dismissedUncheckedCount = currentUncheckedCount,
+                    )
+                    stateChanged = true
+                }
             }
             retained.add(normalizedRecord)
             if (rescheduleAlarms) {
-                alarmPort.scheduleEndAlarm(normalizedRecord.checklistId, normalizedRecord.endAtMillis)
-                syncExpiringWarnAlarm(record = normalizedRecord, nowMillis = now)
+                if (normalizedRecord.isAlwaysOn) {
+                    alarmPort.cancelEndAlarm(normalizedRecord.checklistId)
+                    alarmPort.cancelExpiringWarnAlarm(normalizedRecord.checklistId)
+                } else {
+                    alarmPort.scheduleEndAlarm(normalizedRecord.checklistId, normalizedRecord.endAtMillis)
+                    syncExpiringWarnAlarm(record = normalizedRecord, nowMillis = now)
+                }
             }
             if (!normalizedRecord.dismissed) {
                 val progressBarStyle = stateStore.readChecklistProgressBarStyle(normalizedRecord.checklistId)
                 renderPort.render(
                     snapshot = buildChecklistSnapshot(
                         record = normalizedRecord,
+                        progress = progress,
+                        nowMillis = now,
+                        accentArgb = accentArgb,
+                        progressBarStyle = progressBarStyle,
+                        isSilentUpdate = silentUpdates && !didRestoreDismissed,
+                    ),
+                    mode = mode,
+                )
+            }
+        }
+
+        // Reconcile enabled 24hr always-on schedules that currently have no active session
+        // (e.g. item unchecked or auto-restored after 4s close, checklist reset, or boot restore).
+        for ((key, schedule) in alwaysOnByKey) {
+            if (key in handledKeys) continue
+            val sanitizedEmoji = EmojiIconRenderer.sanitizeSingleEmoji(schedule.liveIconEmoji)
+            val scheduleItemId = schedule.itemId?.takeIf { it > 0L }
+            if (scheduleItemId != null) {
+                val itemState = dataSource.getItemState(scheduleItemId)
+                if (itemState == null || itemState.isArchived || itemState.isChecked) {
+                    continue
+                }
+                val resolvedChecklistId = itemState.checklistId.takeIf { it > 0L } ?: schedule.checklistId
+                val newRecord = ActiveLiveSessionRecord(
+                    checklistId = resolvedChecklistId,
+                    startAtMillis = now,
+                    endAtMillis = 0L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = false,
+                    itemId = scheduleItemId,
+                    iconEmoji = sanitizedEmoji,
+                    pendingCloseAtMillis = null,
+                    previewItemId = null,
+                    isAlwaysOn = true,
+                    dismissedUncheckedCount = null,
+                )
+                retained.add(newRecord)
+                stateChanged = true
+                alarmPort.cancelItemEndAlarm(scheduleItemId)
+                alarmPort.cancelItemExpiringWarnAlarm(scheduleItemId)
+                renderPort.render(
+                    snapshot = buildItemSnapshot(
+                        record = newRecord,
+                        itemState = itemState,
+                        nowMillis = now,
+                        accentArgb = accentArgb,
+                        isPendingCloseUndo = false,
+                        isSilentUpdate = silentUpdates,
+                    ),
+                    mode = mode,
+                )
+            } else {
+                val progress = dataSource.getChecklistProgress(schedule.checklistId)
+                if (progress == null || progress.isAllChecked) {
+                    continue
+                }
+                val initialPreviewItemId = progress.resolvedUncheckedItems.firstOrNull()?.id
+                val newRecord = ActiveLiveSessionRecord(
+                    checklistId = schedule.checklistId,
+                    startAtMillis = now,
+                    endAtMillis = 0L,
+                    source = LiveSessionSource.SCHEDULED,
+                    dismissed = false,
+                    itemId = null,
+                    iconEmoji = sanitizedEmoji,
+                    pendingCloseAtMillis = null,
+                    previewItemId = initialPreviewItemId,
+                    isAlwaysOn = true,
+                    dismissedUncheckedCount = null,
+                )
+                retained.add(newRecord)
+                stateChanged = true
+                alarmPort.cancelEndAlarm(schedule.checklistId)
+                alarmPort.cancelExpiringWarnAlarm(schedule.checklistId)
+                val progressBarStyle = stateStore.readChecklistProgressBarStyle(schedule.checklistId)
+                renderPort.render(
+                    snapshot = buildChecklistSnapshot(
+                        record = newRecord,
                         progress = progress,
                         nowMillis = now,
                         accentArgb = accentArgb,
@@ -1231,6 +1542,14 @@ class LiveSessionCoordinatorEngine(
         }
     }
 
+    private fun resolveUncheckedCount(progress: LiveChecklistProgress): Int {
+        return if (progress.resolvedUncheckedItems.isNotEmpty()) {
+            progress.resolvedUncheckedItems.size
+        } else {
+            (progress.totalCount - progress.checkedCount).coerceAtLeast(0)
+        }
+    }
+
     private fun buildChecklistSnapshot(
         record: ActiveLiveSessionRecord,
         progress: LiveChecklistProgress,
@@ -1239,17 +1558,21 @@ class LiveSessionCoordinatorEngine(
         progressBarStyle: LiveProgressBarStyle = LiveProgressBarStyle.CONTINUOUS,
         isSilentUpdate: Boolean = false,
     ): LiveSessionRenderSnapshot {
-        val remainingMillis = (record.endAtMillis - nowMillis).coerceAtLeast(0L)
-        val remainingMinutes = ((remainingMillis + MILLIS_PER_MINUTE - 1L) / MILLIS_PER_MINUTE)
-            .coerceAtLeast(1L)
-        val isExpiringSoon = remainingMillis in 1L..EXPIRING_WARN_LEAD_MILLIS
+        val remainingMillis = if (record.isAlwaysOn) {
+            0L
+        } else {
+            (record.endAtMillis - nowMillis).coerceAtLeast(0L)
+        }
+        val remainingMinutes = if (record.isAlwaysOn) {
+            0L
+        } else {
+            ((remainingMillis + MILLIS_PER_MINUTE - 1L) / MILLIS_PER_MINUTE)
+                .coerceAtLeast(1L)
+        }
+        val isExpiringSoon = !record.isAlwaysOn && remainingMillis in 1L..EXPIRING_WARN_LEAD_MILLIS
         val uncheckedItems = progress.resolvedUncheckedItems
         val resolvedPreview = resolvePreviewItem(uncheckedItems, record.previewItemId)
-        val uncheckedCount = if (uncheckedItems.isNotEmpty()) {
-            uncheckedItems.size
-        } else {
-            (progress.totalCount - progress.checkedCount).coerceAtLeast(0)
-        }
+        val uncheckedCount = resolveUncheckedCount(progress)
         return LiveSessionRenderSnapshot(
             checklistId = progress.checklistId,
             title = progress.title,
@@ -1272,6 +1595,7 @@ class LiveSessionCoordinatorEngine(
             progressBarStyle = progressBarStyle,
             isExpiringSoon = isExpiringSoon,
             isSilentUpdate = isSilentUpdate,
+            isAlwaysOn = record.isAlwaysOn,
         )
     }
 
@@ -1283,10 +1607,20 @@ class LiveSessionCoordinatorEngine(
         isPendingCloseUndo: Boolean,
         isSilentUpdate: Boolean = false,
     ): LiveSessionRenderSnapshot {
-        val remainingMillis = (record.endAtMillis - nowMillis).coerceAtLeast(0L)
-        val remainingMinutes = ((remainingMillis + MILLIS_PER_MINUTE - 1L) / MILLIS_PER_MINUTE)
-            .coerceAtLeast(1L)
-        val isExpiringSoon = !isPendingCloseUndo && remainingMillis in 1L..EXPIRING_WARN_LEAD_MILLIS
+        val remainingMillis = if (record.isAlwaysOn) {
+            0L
+        } else {
+            (record.endAtMillis - nowMillis).coerceAtLeast(0L)
+        }
+        val remainingMinutes = if (record.isAlwaysOn) {
+            0L
+        } else {
+            ((remainingMillis + MILLIS_PER_MINUTE - 1L) / MILLIS_PER_MINUTE)
+                .coerceAtLeast(1L)
+        }
+        val isExpiringSoon = !record.isAlwaysOn &&
+            !isPendingCloseUndo &&
+            remainingMillis in 1L..EXPIRING_WARN_LEAD_MILLIS
         return LiveSessionRenderSnapshot(
             checklistId = itemState.checklistId,
             title = itemState.itemLabel,
@@ -1302,6 +1636,7 @@ class LiveSessionCoordinatorEngine(
             subtitle = itemState.checklistTitle.takeIf { it.isNotBlank() },
             isExpiringSoon = isExpiringSoon,
             isSilentUpdate = isSilentUpdate || isPendingCloseUndo,
+            isAlwaysOn = record.isAlwaysOn,
         )
     }
 
@@ -1320,7 +1655,7 @@ class LiveSessionCoordinatorEngine(
  */
 object LiveSessionCoordinator {
 
-    const val DEFAULT_MANUAL_DURATION_MINUTES = 60L
+    const val DEFAULT_MANUAL_DURATION_MINUTES = 120L
     const val SYNC_DEBOUNCE_MS = 45L
     const val UNDO_CLOSE_DELAY_MS = LiveSessionCoordinatorEngine.UNDO_CLOSE_DELAY_MS
     const val UNDO_FALLBACK_ALARM_DELAY_MS = LiveSessionCoordinatorEngine.UNDO_FALLBACK_ALARM_DELAY_MS
@@ -1360,6 +1695,19 @@ object LiveSessionCoordinator {
         return createEngine(context).startManualSession(
             checklistId = checklistId,
             durationMinutes = durationMinutes,
+            itemId = itemId,
+            iconEmoji = iconEmoji,
+        )
+    }
+
+    suspend fun startAlwaysOnSession(
+        context: Context,
+        checklistId: Long,
+        itemId: Long? = null,
+        iconEmoji: String? = null,
+    ): LiveSessionStartStatus {
+        return createEngine(context).startAlwaysOnSession(
+            checklistId = checklistId,
             itemId = itemId,
             iconEmoji = iconEmoji,
         )
@@ -1576,6 +1924,12 @@ private class AndroidLiveSessionDataSource(
         )
         repository.setItemChecked(itemId = itemId, isChecked = isChecked)
         return true
+    }
+
+    override suspend fun getEnabledAlwaysOnLiveSchedules(): List<ReminderEntity> {
+        val reminderDao = AppDatabase.getInstance(appContext).reminderDao()
+        return reminderDao.getEnabledReminders()
+            .filter { LiveSessionWindowMath.isAlwaysOnLiveReminder(it) }
     }
 }
 

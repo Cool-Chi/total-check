@@ -157,6 +157,8 @@ data class ActiveLiveSessionRecord(
     val iconEmoji: String? = null,
     val pendingCloseAtMillis: Long? = null,
     val previewItemId: Long? = null,
+    val isAlwaysOn: Boolean = false,
+    val dismissedUncheckedCount: Int? = null,
 ) {
     val isItemSession: Boolean
         get() = itemId != null && itemId > 0L
@@ -179,7 +181,10 @@ data class ActiveLiveSessionRecord(
             if (records.isEmpty()) return EMPTY_JSON
             val deduped = LinkedHashMap<String, ActiveLiveSessionRecord>(records.size)
             for (record in records) {
-                if (record.checklistId <= 0L || record.startAtMillis < 0L || record.endAtMillis <= record.startAtMillis) {
+                if (record.checklistId <= 0L || record.startAtMillis < 0L) {
+                    continue
+                }
+                if (!record.isAlwaysOn && record.endAtMillis <= record.startAtMillis) {
                     continue
                 }
                 val validItemId = record.itemId
@@ -187,6 +192,7 @@ data class ActiveLiveSessionRecord(
                     continue
                 }
                 val normalized = record.copy(
+                    endAtMillis = if (record.isAlwaysOn) 0L else record.endAtMillis,
                     iconEmoji = record.iconEmoji?.trim()?.takeIf { it.isNotEmpty() },
                     pendingCloseAtMillis = if (validItemId != null) {
                         record.pendingCloseAtMillis?.takeIf { it > 0L }
@@ -195,6 +201,11 @@ data class ActiveLiveSessionRecord(
                     },
                     previewItemId = if (validItemId == null) {
                         record.previewItemId?.takeIf { it > 0L }
+                    } else {
+                        null
+                    },
+                    dismissedUncheckedCount = if (record.isAlwaysOn && record.dismissed && validItemId == null) {
+                        record.dismissedUncheckedCount?.takeIf { it >= 0 }
                     } else {
                         null
                     },
@@ -234,6 +245,13 @@ data class ActiveLiveSessionRecord(
                     sb.append(",\"previewItemId\":")
                     sb.append(record.previewItemId)
                 }
+                if (record.isAlwaysOn) {
+                    sb.append(",\"isAlwaysOn\":true")
+                }
+                if (record.dismissedUncheckedCount != null) {
+                    sb.append(",\"dismissedUncheckedCount\":")
+                    sb.append(record.dismissedUncheckedCount)
+                }
                 sb.append('}')
             }
             sb.append(']')
@@ -252,7 +270,20 @@ data class ActiveLiveSessionRecord(
                 val map = entry as? Map<*, *> ?: continue
                 val checklistId = (map["checklistId"] as? Long)?.takeIf { it > 0L } ?: continue
                 val startAtMillis = (map["startAtMillis"] as? Long)?.takeIf { it >= 0L } ?: continue
-                val endAtMillis = (map["endAtMillis"] as? Long)?.takeIf { it > startAtMillis } ?: continue
+                val isAlwaysOn = when (val rawAlwaysOn = map["isAlwaysOn"]) {
+                    is Boolean -> rawAlwaysOn
+                    null -> false
+                    else -> continue
+                }
+                val endAtMillis = if (isAlwaysOn) {
+                    when (val rawEnd = map["endAtMillis"]) {
+                        null -> 0L
+                        is Long -> if (rawEnd >= 0L) 0L else continue
+                        else -> continue
+                    }
+                } else {
+                    (map["endAtMillis"] as? Long)?.takeIf { it > startAtMillis } ?: continue
+                }
                 val source = LiveSessionSource.fromStorageCodeOrNull(map["source"] as? String) ?: continue
                 val dismissed = when (val rawDismissed = map["dismissed"]) {
                     is Boolean -> rawDismissed
@@ -279,6 +310,15 @@ data class ActiveLiveSessionRecord(
                     is Long -> if (itemId == null) rawPreviewItemId.takeIf { it > 0L } else null
                     else -> continue
                 }
+                val dismissedUncheckedCount = when (val rawCount = map["dismissedUncheckedCount"]) {
+                    null -> null
+                    is Long -> if (isAlwaysOn && dismissed && itemId == null && rawCount in 0L..Int.MAX_VALUE.toLong()) {
+                        rawCount.toInt()
+                    } else {
+                        null
+                    }
+                    else -> continue
+                }
                 val record = ActiveLiveSessionRecord(
                     checklistId = checklistId,
                     startAtMillis = startAtMillis,
@@ -289,6 +329,8 @@ data class ActiveLiveSessionRecord(
                     iconEmoji = iconEmoji,
                     pendingCloseAtMillis = pendingCloseAtMillis,
                     previewItemId = previewItemId,
+                    isAlwaysOn = isAlwaysOn,
+                    dismissedUncheckedCount = dismissedUncheckedCount,
                 )
                 deduped[record.sessionKey] = record
             }

@@ -582,7 +582,7 @@ class MainViewModelAndStateTest {
                 vm.startManualLiveSession(3L) { startedOutcome = it }
                 runCurrent()
                 assertEquals(ManualLiveSessionStartOutcome.Started, startedOutcome)
-                assertEquals(listOf(3L to 60L), livePort.startedSessions)
+                assertEquals(listOf(3L to 120L), livePort.startedSessions)
             }
         } finally {
             Dispatchers.resetMain()
