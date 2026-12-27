@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [v1.2.5] - 2026-12-27
+
+> 實機體驗與發版管線收尾: 根治 3D 時間滾輪連滑驟停與離手即停並以非重組 Ref 鎖定未停穩確認讀值, 優化超級島單項目臨期左側中性灰膠囊加時鈕與 `✓`/`↶` 深色玻璃邊框圓鈕, 修復清單鈴鐺波弧狀態誤判, 並強化 CI Release 排隊與草稿發版流程.
+
+### 修復與體驗改善
+- **根治 3D 時間滾輪 (`UI-43`) 手勢狀態機, 慣性物理與未停按確認回退**:
+  - 移除 `Animatable` / `MutatorMutex` 搶鎖掛起與事件迴圈空窗, 改採單一 `awaitEachGesture` 手勢迴圈搭配同步 `mutableFloatStateOf` 與 `AnimationState` 慣性衰減物理 (`friction` `1.2f` / `0.9f`, 最低慣性門檻 `0.9f` ticks/s, 完整納入 `addPointerInputChange` 高更新率歷史樣本), 阻斷外層 `verticalScroll` 搶手勢並徹底消除連滑驟停與離手即停 (`ADR-014`, `ADR-019`).
+  - 維持拖曳與慣性期間 100% 零 Recomposition, 新增非重組即時刻度回呼 `onLiveTickChanged` 並於 `ReminderModalContent` 以純 Kotlin `ReminderLiveWheelTimeRef` 承接開始與即時動態結束時間共 4 顆滾輪讀值, 確保滑動未完全停穩時直接點擊確定儲存仍精準鎖定當下整數刻度.
+- **單項目臨期左側中性灰膠囊加時鈕與 `✓`/`↶` 圓形邊框背景**:
+  - 確認 HyperOS 3 頂層 `actions` 由左至右排列, 於單項目臨期展開態依序配置左側純文字無圖示 `HyperAction` (`type = 2`, 沿用 `+30 分` / `+30m` 多語系字串, 不透明純中性系統灰 `#3E3E40` 配亮白文字 `#FFFFFF`) 與右側主勾選 (`✓`) 圓鈕, 呈現緊湊並排之 `[+30 分] [✓]` 版面並清理無用舊圓形加時繪製碼 (`ADR-016`, `ADR-017`).
+  - 為 `✓` (已備, 含清單與單項目) 與 `↶` (復原反悔) 圓鈕改採透明系統圓底 (`#00000000`) 搭配 `96x96` Bitmap 自繪深色毛玻璃半透明填色與 `0x59FFFFFF` 抗鋸齒細圓形邊框, 提升深色超級島展開態層次與辨識度.
+- **修復清單通知按鈕 (`UI-16`) 波弧圖示誤顯與殘留欄位清理**:
+  - 收斂清單級 `UI-16` 僅依清單自身啟用中提醒之 `liveUpdateEnabled` 判定是否顯示 `Icons.Rounded.NotificationsActive` (不再受單項目即時動態聯動影響), 新增 `selectChecklistLevelReminder` 優先挑選啟用中 `KIND_REMINDER` 避免停用歷史列干擾 (`ADR-011`).
+  - 補齊 `ReminderRepository.handleReminderLongPress` 長按停用清單提醒與 `ReminderModalContent` 關閉提醒儲存時同步清除 `liveUpdateEnabled = false` 與 `liveIconEmoji = ""`, 防止舊殘留旗標再次觸發誤判.
+
+### 工程品質與發版流程
+- **CI Release 草稿與併發排隊強化**: 於 `.github/workflows/release.yml` 頂層新增 `concurrency` (`group: release-pipeline`, `cancel-in-progress: false`) 防止多 Tag 同時推送造成發布順序競態, 並將 `gh release create` 改為 `--draft` 草稿模式待人工核對後發布.
+- **純 JVM 單元測試補強**: 擴充 `TactileDrumWheelMathTest`, `HyperIslandLayoutAndIconMathTest`, `LiveSessionCoordinatorTest`, `InfoCardSettingsAndBellResolverTest`, `ReminderBellResolverTest`, `ReminderLiveEmojiInputTest` 與 `ChecklistRepositoryTest` 覆蓋無鎖滾輪物理, 非重組 Ref 同步, `[+30m][✓]` 動作順序與玻璃邊框幾何參數, 以及 `UI-16` 鈴鐺隔離與殘留欄位清理契約 (累計 22 suites / 219 tests 全過, `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.4] - 2026-12-27
 
 > 體驗修復與互動強化 Part 3: 修正超級島清單展開態文字截斷與垂直偏移, 並將單項目臨期加時按鈕縮小為精緻次要小圓鈕以突出主要勾選操作.
@@ -133,7 +152,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.4...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.5...HEAD
+[v1.2.5]: https://github.com/Cool-Chi/total-check/compare/v1.2.4...v1.2.5
 [v1.2.4]: https://github.com/Cool-Chi/total-check/compare/v1.2.3...v1.2.4
 [v1.2.3]: https://github.com/Cool-Chi/total-check/compare/v1.2.2...v1.2.3
 [v1.2.2]: https://github.com/Cool-Chi/total-check/compare/v1.2.1...v1.2.2
