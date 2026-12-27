@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [v1.2.3] - 2026-12-27
+
+> 體驗修復與互動強化 Part 2: 資訊卡設定面板獨立第 5 張「即時通知」卡片, 並將啟用即時通知之清單與單項目鈴鐺升級為動態波弧實心鈴鐺以強化視覺辨識.
+
+### 新增與體驗改善
+- **資訊卡設定面板獨立第 5 張「即時通知」設定卡片 (`UI-22d`, #2)**:
+  - 將設定面板輪播由 4 張擴充為 5 張 (`SETTINGS_CARD_COUNT = 5`), 保留既有 0~3 索引不變並新增 `clampSettingsCardIndex` 確保第 5 張卡片可正確記憶與還原頁碼.
+  - 自顯示文字卡 (`UI-22c`) 拆出即時通知區塊為獨立卡片 (`settings_card_live_update`, 遵守 `ADR-008` 無右上副標), 完整承接活躍倒數 (`tnum`), 60 分鐘手動啟停按鈕 (含通知權限請求) 與進度條樣式選擇; 同步擴充頂部指示條 (`UI-20`) 為 5 顆圖示並調整寬度至 `188.dp` 維持與關閉鈕安全距 (`ADR-006`, `ADR-007`), 三語系補齊 `info_settings_card_live_update_title` (551 鍵 0 差集).
+- **啟用即時通知之鈴鐺改為動態波弧實心圖示 (`UI-16`, `UI-28`, #4)**:
+  - 清單級 `UI-16` 透傳 `hasAnyLiveItemReminder` 與清單提醒 `liveUpdateEnabled`, 單項目級 `UI-28` 透傳 `hasLiveUpdate`; 維持暫停略過態 (`NotificationsPaused`) 最高優先, 啟用即時通知顯示 `NotificationsActive`, 一般提醒維持 `Notifications`, 未設定維持 `NotificationsNone`, 嚴守 `ADR-011` 絕不計入自動復原 (`KIND_AUTO_RESTORE`) 與 Guard 3 全語意 Token 著色.
+
+### 文件與工程品質
+- **元件清冊與純 JVM 單元測試補強**: 更新 `docs/COMPONENTS.md` 補錄 `UI-22d` 正式編號 (現役元件 57 項) 並對齊 `UI-16`, `UI-19`, `UI-20`, `UI-22c`, `UI-28` 契約描述; 新增 `InfoCardSettingsAndBellResolverTest` 與 `ReminderBellResolverTest` 驗證 5 卡頁碼夾限, 鈴鐺狀態優先序與 `ADR-011` 隔離規則 (累計 21 suites / 193 tests 全過, `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.2] - 2026-12-27
 
 > 體驗修復與互動強化 Part 1: 根治 3D 時間滾輪偶發驟停與回彈競態, 單項目已備狀態複用時間徽章顯示下次自動復原時間, 並將各清單篩選狀態改為依清單獨立記憶.
@@ -104,7 +118,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.3...HEAD
+[v1.2.3]: https://github.com/Cool-Chi/total-check/compare/v1.2.2...v1.2.3
 [v1.2.2]: https://github.com/Cool-Chi/total-check/compare/v1.2.1...v1.2.2
 [v1.2.1]: https://github.com/Cool-Chi/total-check/compare/v1.2.0...v1.2.1
 [v1.2.0]: https://github.com/Cool-Chi/total-check/compare/v1.1.0...v1.2.0

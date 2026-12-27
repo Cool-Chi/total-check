@@ -7,10 +7,10 @@
 | :--- | :--- |
 | **專案名稱** | TotalCheck (繁中顯示: **隨身清點板**) |
 | **Application ID** | `com.example.totalcheck` |
-| **目前版本** | `v1.2.2` (`versionCode = 10202`) |
-| **當前階段** | `v1.2.2` 正式封版完成 (`v1.2` Patch Part 1: #5 3D 時間滾輪競態根治, #6 單項目已備顯示自動復原時間, #7 各清單篩選狀態獨立) |
+| **目前版本** | `v1.2.3` (`versionCode = 10203`) |
+| **當前階段** | `v1.2.3` 正式封版完成 (`v1.2` Patch Part 2: #2 資訊卡第 5 張「即時通知」設定卡 `UI-22d`, #4 啟用即時通知之清單／單項目動態波弧實心鈴鐺) |
 | **工具鏈與建置** | AGP `9.0.1`, Kotlin Compose `2.3.20`, KSP `2.3.6`, Compose BOM `2026.03.01`, Room `2.8.5`, DataStore `1.3.0`, `hyperisland_kit` `0.4.5` (核准純離線套件), JVM 17, `minSdk 26` / `targetSdk 36` / `compileSdk 36`, Release R8 + ShrinkResources, `app/compose_stability.conf` |
-| **現行實測基準** | `.kt` 208 支 (`main` 186 / `test` 21 / `androidTest` 1); 單元測試 19 suites / 176 tests (0 failures, 含真實 SQLite Room Migration `v1->v7`, `ChecklistDao`, file-backed DataStore, 單項目／清單即時動態, 滾輪模運算／觸覺防誤震, 自動復原時間徽章優先序與多清單獨立篩選測試); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `v7` `exportSchema = true` (`app/schemas/`); 三語系 550 鍵 (`547 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 56 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
+| **現行實測基準** | `.kt` 210 支 (`main` 186 / `test` 23 / `androidTest` 1); 單元測試 21 suites / 193 tests (0 failures, 含真實 SQLite Room Migration `v1->v7`, `ChecklistDao`, file-backed DataStore, 單項目／清單即時動態, 滾輪模運算／觸覺防誤震, 自動復原時間徽章優先序, 多清單獨立篩選, 5 卡頁碼夾限與動態波弧鈴鐺優先序測試); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `v7` `exportSchema = true` (`app/schemas/`); 三語系 551 鍵 (`548 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 57 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
 | **最後更新** | 2026-12-27 |
 
 ---
@@ -43,6 +43,7 @@
 | **v1.2.0** | `v1.2.0` | 雙軌即時動態通知與常駐快速新增 (Phase 0~4): Room `v6`, 三層策略降級渲染器, 清單時段視窗 (`UI-42`), 60 分鐘手動上島 (`UI-22c`), `UI-51` 與 `UI-52` | 已完成 | `V1_2_SPEC.md` (僅本機歸檔) |
 | **v1.2.1** | `v1.2.1` | 單項目即時動態, 清單三段式互動與臨期延長 30 分鐘 (Phase 1~4.5): Room `v7` (`liveIconEmoji`), 自訂 Emoji 與離線圖示繪製, 單項目右側圓鈕與 4 秒反悔態, 清單預覽游標與三鍵互動, `UI-22c` 進度樣式切換, 臨期靜默預警與守門/邊界測試加固 | 已完成 | 無 |
 | **v1.2.2** | `v1.2.2` | 體驗修復與互動強化 Part 1 (#5/#6/#7): 3D 時間滾輪 (`UI-43`) 世代令牌與同模值觸覺防誤震根治驟停與回彈, 單項目已備複用 `UI-27` 顯示自動復原時間, 各清單篩選狀態依 `checklistId` 純記憶體獨立隔離 | 已完成 | 無 |
+| **v1.2.3** | `v1.2.3` | 體驗修復與互動強化 Part 2 (#2/#4): 資訊卡設定面板獨立第 5 張「即時通知」設定卡 (`UI-22d`) 與 5 段頂部指示條 (`UI-20`), 清單 (`UI-16`) 與單項目 (`UI-28`) 啟用即時通知改顯示動態波弧實心鈴鐺 | 已完成 | 無 |
 
 > 已完成里程碑 (`v1.1.0` Phase 1~9, `v1.2.0` Phase 0~4) 之詳細 Checklist 與檔案快照僅留本機歸檔 (`docs/archive/PROJECT_STATE_ARCHIVE.md`, 未入版控); 各版變更與測試規模見 `CHANGELOG.md` (歷史見 `docs/archive/CHANGELOG_ARCHIVE.md`).
 
