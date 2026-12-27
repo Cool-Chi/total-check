@@ -1039,10 +1039,10 @@ class LiveSessionCoordinatorTest {
                 isPendingCloseUndo = false,
             )
             assertEquals("#00000000", circleStyle.actionBgColorHex)
-            assertEquals(normalizedBg, circleStyle.circleFillArgb)
-            assertEquals(ThemeColorMath.formatHex(normalizedBg), circleStyle.circleFillHex)
+            assertEquals(0xFF3E3E40.toInt(), circleStyle.circleFillArgb)
+            assertEquals("#3E3E40", circleStyle.circleFillHex)
             assertEquals(0x59FFFFFF, circleStyle.circleBorderArgb)
-            assertEquals(offWhiteStrokeArgb, circleStyle.iconStrokeArgb)
+            assertEquals(0xFFF2F4F7.toInt(), circleStyle.iconStrokeArgb)
 
             val actionColors = HyperIslandLiveRenderer.resolveItemActionColors(
                 accentArgb = accent,
@@ -1079,10 +1079,10 @@ class LiveSessionCoordinatorTest {
             isPendingCloseUndo = true,
         )
         assertEquals("#00000000", undoCircle.actionBgColorHex)
-        assertEquals(0xFF4B5563.toInt(), undoCircle.circleFillArgb)
-        assertEquals("#4B5563", undoCircle.circleFillHex)
+        assertEquals(0xFF3E3E40.toInt(), undoCircle.circleFillArgb)
+        assertEquals("#3E3E40", undoCircle.circleFillHex)
         assertEquals(0x59FFFFFF, undoCircle.circleBorderArgb)
-        assertEquals(offWhiteStrokeArgb, undoCircle.iconStrokeArgb)
+        assertEquals(0xFFF2F4F7.toInt(), undoCircle.iconStrokeArgb)
         assertTrue(
             ThemeColorMath.contrastRatio(
                 undoCircle.iconStrokeArgb,
@@ -1835,7 +1835,7 @@ class LiveSessionCoordinatorTest {
         assertEquals(40, HyperIslandLiveRenderer.resolveIslandProgressPercent(checklistSnapshot))
         assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(checklistSnapshot))
 
-        // Expiring single-item primary done circle action uses transparent system bg + normalized amber self-drawn fill with WCAG >= 4.5
+        // Single-item normal and expiring primary done circle actions share unified neutral dark gray fill with WCAG >= 4.5
         val normalCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
             accentArgb = 0xFF38BDF8.toInt(),
             isPendingCloseUndo = false,
@@ -1846,13 +1846,13 @@ class LiveSessionCoordinatorTest {
             isPendingCloseUndo = false,
             isExpiringSoon = true,
         )
-        val expectedAmberHex = ThemeColorMath.formatHex(
-            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0xFFD97706.toInt()),
-        )
         assertEquals("#00000000", normalCircle.actionBgColorHex)
+        assertEquals(0xFF3E3E40.toInt(), normalCircle.circleFillArgb)
+        assertEquals("#3E3E40", normalCircle.circleFillHex)
         assertEquals("#00000000", expiringCircle.actionBgColorHex)
-        assertEquals(expectedAmberHex, expiringCircle.circleFillHex)
-        assertFalse(normalCircle.circleFillHex == expiringCircle.circleFillHex)
+        assertEquals(0xFF3E3E40.toInt(), expiringCircle.circleFillArgb)
+        assertEquals("#3E3E40", expiringCircle.circleFillHex)
+        assertEquals(normalCircle, expiringCircle)
         assertEquals(0x59FFFFFF, expiringCircle.circleBorderArgb)
         assertEquals(0xFFF2F4F7.toInt(), expiringCircle.iconStrokeArgb)
         assertTrue(

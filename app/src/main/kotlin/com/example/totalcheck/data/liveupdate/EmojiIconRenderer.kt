@@ -16,6 +16,11 @@ internal data class CircleBadgeGeometry(
     val fillRadiusPx: Float,
     val borderStrokeWidthPx: Float,
     val borderStrokeRadiusPx: Float,
+    val innerContentRadiusPx: Float,
+    val glyphOriginPx: Float,
+    val glyphSpanPx: Float,
+    val checkStrokeWidthPx: Float,
+    val undoStrokeWidthPx: Float,
 )
 
 /**
@@ -34,7 +39,7 @@ object EmojiIconRenderer {
     private const val GLYPH_TEXT_SIZE_RATIO = 0.76f
     private const val CHECK_STROKE_WIDTH_RATIO = 0.11f
     private const val UNDO_STROKE_WIDTH_RATIO = 0.105f
-    private const val CIRCLE_EDGE_INSET_RATIO = 0.03f
+    private const val CIRCLE_EDGE_INSET_RATIO = 0.09f
     private const val CIRCLE_BORDER_WIDTH_RATIO = 0.035f
     private const val FORWARD_DOT_OUTER_GLOW_ALPHA = 0x4D
     private const val FORWARD_DOT_MID_GLOW_ALPHA = 0x8C
@@ -42,8 +47,8 @@ object EmojiIconRenderer {
 
     /**
      * 純 Kotlin 圓形動作鈕畫布幾何計算:
-     * 保留抗鋸齒安全邊距 (3% 畫布尺寸) 避免系統圓形遮罩裁切,
-     * 並讓細邊框描邊外緣精準貼齊圓底外半徑, 避免深色毛玻璃邊緣漏色或鋸齒破綻.
+     * 保留 9% 外圈透明留白以兼顧抗鋸齒裁切與相鄰膠囊按鈕間距,
+     * 讓細邊框描邊外緣精準貼齊圓底外半徑, 並依內縮圓形直徑等比計算內部符號畫框與筆畫線寬.
      */
     internal fun computeCircleBadgeGeometry(sizePx: Int = DEFAULT_SIZE_PX): CircleBadgeGeometry {
         val safeSize = sizePx.coerceIn(MIN_SIZE_PX, MAX_SIZE_PX).toFloat()
@@ -52,6 +57,11 @@ object EmojiIconRenderer {
         val outerRadius = (center - edgeInset).coerceAtLeast(1f)
         val borderStrokeWidth = (safeSize * CIRCLE_BORDER_WIDTH_RATIO).coerceAtLeast(1f)
         val borderStrokeRadius = (outerRadius - borderStrokeWidth / 2f).coerceAtLeast(0.5f)
+        val innerContentRadius = (outerRadius - borderStrokeWidth).coerceAtLeast(0.5f)
+        val glyphSpan = (outerRadius * 2f).coerceAtLeast(1f)
+        val glyphOrigin = center - glyphSpan / 2f
+        val checkStrokeWidth = glyphSpan * CHECK_STROKE_WIDTH_RATIO
+        val undoStrokeWidth = glyphSpan * UNDO_STROKE_WIDTH_RATIO
         return CircleBadgeGeometry(
             centerPx = center,
             edgeInsetPx = edgeInset,
@@ -59,6 +69,11 @@ object EmojiIconRenderer {
             fillRadiusPx = outerRadius,
             borderStrokeWidthPx = borderStrokeWidth,
             borderStrokeRadiusPx = borderStrokeRadius,
+            innerContentRadiusPx = innerContentRadius,
+            glyphOriginPx = glyphOrigin,
+            glyphSpanPx = glyphSpan,
+            checkStrokeWidthPx = checkStrokeWidth,
+            undoStrokeWidthPx = undoStrokeWidth,
         )
     }
 
@@ -183,18 +198,22 @@ object EmojiIconRenderer {
                 backgroundColorArgb = backgroundColorArgb,
                 borderColorArgb = borderColorArgb,
             )
-            val s = safeSize.toFloat()
+            val hasCircleBadge = backgroundColorArgb != null || borderColorArgb != null
+            val geometry = if (hasCircleBadge) computeCircleBadgeGeometry(safeSize) else null
+            val origin = geometry?.glyphOriginPx ?: 0f
+            val span = geometry?.glyphSpanPx ?: safeSize.toFloat()
+            val strokeWidthPx = geometry?.checkStrokeWidthPx ?: (span * CHECK_STROKE_WIDTH_RATIO)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = strokeColorArgb
                 style = Paint.Style.STROKE
-                strokeWidth = s * CHECK_STROKE_WIDTH_RATIO
+                strokeWidth = strokeWidthPx
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
             }
             val path = Path().apply {
-                moveTo(s * 0.25f, s * 0.53f)
-                lineTo(s * 0.43f, s * 0.71f)
-                lineTo(s * 0.76f, s * 0.33f)
+                moveTo(origin + span * 0.25f, origin + span * 0.53f)
+                lineTo(origin + span * 0.43f, origin + span * 0.71f)
+                lineTo(origin + span * 0.76f, origin + span * 0.33f)
             }
             canvas.drawPath(path, paint)
             bitmap
@@ -222,24 +241,33 @@ object EmojiIconRenderer {
                 backgroundColorArgb = backgroundColorArgb,
                 borderColorArgb = borderColorArgb,
             )
-            val s = safeSize.toFloat()
+            val hasCircleBadge = backgroundColorArgb != null || borderColorArgb != null
+            val geometry = if (hasCircleBadge) computeCircleBadgeGeometry(safeSize) else null
+            val origin = geometry?.glyphOriginPx ?: 0f
+            val span = geometry?.glyphSpanPx ?: safeSize.toFloat()
+            val strokeWidthPx = geometry?.undoStrokeWidthPx ?: (span * UNDO_STROKE_WIDTH_RATIO)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = strokeColorArgb
                 style = Paint.Style.STROKE
-                strokeWidth = s * UNDO_STROKE_WIDTH_RATIO
+                strokeWidth = strokeWidthPx
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
             }
-            val arcBounds = RectF(s * 0.22f, s * 0.38f, s * 0.72f, s * 0.88f)
+            val arcBounds = RectF(
+                origin + span * 0.22f,
+                origin + span * 0.38f,
+                origin + span * 0.72f,
+                origin + span * 0.88f,
+            )
             val arcPath = Path().apply {
                 arcTo(arcBounds, 15f, -150f, true)
             }
-            val tipX = s * 0.293f
-            val tipY = s * 0.453f
+            val tipX = origin + span * 0.293f
+            val tipY = origin + span * 0.453f
             val arrowHeadPath = Path().apply {
-                moveTo(tipX, s * 0.285f)
+                moveTo(tipX, origin + span * 0.285f)
                 lineTo(tipX, tipY)
-                lineTo(s * 0.461f, tipY)
+                lineTo(origin + span * 0.461f, tipY)
             }
             canvas.drawPath(arcPath, paint)
             canvas.drawPath(arrowHeadPath, paint)

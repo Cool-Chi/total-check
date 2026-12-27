@@ -55,13 +55,13 @@ internal data class HyperIslandSingleItemActionLayout(
 /**
  * 第一優先層 (小米 / HyperOS): 複用經實機驗證之 hyperisland_kit:0.4.5 焦點通知與進度環簽章 (ADR-016):
  * - 清單級模式採三段式互動版面: setBaseInfo(全寬預覽項標題 + 精簡清單名／進度列與截止時間, 移除 specialTitle 膠囊) +
- *   頂層右側勾選圓鈕 addAction(✓, 畫布自繪深色毛玻璃圓底與柔和半透明白細邊框並配透明 actionBgColor) +
+ *   頂層右側勾選圓鈕 addAction(✓, 畫布自繪中性深灰圓底 #3E3E40 與柔和半透明白細邊框並配透明 actionBgColor) +
  *   底部 addHiddenAction + setTextButtons (3 顆或 1 顆膠囊按鈕),
  *   移除 setHintInfo 且不呼叫 setProgressBar / setStepProgress.
- * - 單項目模式於非臨期態採純圖示瘦身膠囊搭配右側圓鈕 (✓ / ↶); 臨期 <= 30 分鐘且非反悔態時,
- *   大小島同步顯示柔和琥珀橘剩餘進度環, 頂層動作列依 HyperOS 3 由左至右規則先註冊純文字中性系統灰膠囊鈕
- *   (+30 分 / +30m, type = 2, #3E3E40, actions[0]) 再註冊主勾選圓鈕 (✓, actions[1]),
- *   使實機呈現 [+30 分] [✓], 不使用底部滿寬文字按鈕列.
+ * - 單項目模式於非臨期態採純圖示瘦身膠囊搭配右側中性深灰圓鈕 (✓ / ↶); 臨期 <= 30 分鐘且非反悔態時,
+ *   大小島同步顯示柔和琥珀橘剩餘進度環, 頂層動作列固定先註冊主勾選圓鈕 (✓, actions[0], 鎖定右側不動),
+ *   再追加純文字中性系統灰膠囊鈕 (+30 分 / +30m, type = 2, #3E3E40, actions[1], 浮現於左側),
+ *   不使用底部滿寬文字按鈕列.
  * - 所有靜默更新, 反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false).
  */
 class HyperIslandLiveRenderer : LiveSurfaceRenderer {
@@ -486,6 +486,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         internal const val GLASS_CIRCLE_BORDER_ARGB: Int = 0x59FFFFFF
         internal const val GLASS_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
         internal const val GLASS_ICON_STROKE_HEX = "#F2F4F7"
+        internal const val CIRCLE_ACTION_NEUTRAL_BG_ARGB: Int = 0xFF3E3E40.toInt()
         internal const val ITEM_EXTEND_CAPSULE_BG_HEX = "#3E3E40"
         internal const val UNDO_GLASS_BG_ARGB: Int = 0xFF4B5563.toInt()
         internal const val UNDO_GLASS_BG_HEX = "#4B5563"
@@ -666,11 +667,11 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 !snapshot.isPendingCloseUndo &&
                 hasExtendAction
             val topLevelActionOrder = buildList(2) {
-                if (showExtendCapsule) {
-                    add(HyperIslandSingleItemActionSlot.EXTEND_30M)
-                }
                 if (hasPrimaryAction) {
                     add(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE)
+                }
+                if (showExtendCapsule) {
+                    add(HyperIslandSingleItemActionSlot.EXTEND_30M)
                 }
             }
             return HyperIslandSingleItemActionLayout(
@@ -686,30 +687,16 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             )
         }
 
+        @Suppress("UNUSED_PARAMETER")
         internal fun resolveItemCircleActionStyle(
             accentArgb: Int,
             isPendingCloseUndo: Boolean,
             isExpiringSoon: Boolean = false,
         ): HyperIslandCircleActionStyle {
-            if (isPendingCloseUndo) {
-                return HyperIslandCircleActionStyle(
-                    actionBgColorHex = TRANSPARENT_ACTION_BG_HEX,
-                    circleFillArgb = UNDO_GLASS_BG_ARGB,
-                    circleFillHex = UNDO_GLASS_BG_HEX,
-                    circleBorderArgb = GLASS_CIRCLE_BORDER_ARGB,
-                    iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
-                )
-            }
-            val seedArgb = resolveEffectiveButtonSeedArgb(
-                accentArgb = accentArgb,
-                isExpiringSoon = isExpiringSoon,
-                isPendingCloseUndo = false,
-            )
-            val normalizedBg = normalizeDarkGlassButtonBgArgb(seedArgb)
             return HyperIslandCircleActionStyle(
                 actionBgColorHex = TRANSPARENT_ACTION_BG_HEX,
-                circleFillArgb = normalizedBg,
-                circleFillHex = ThemeColorMath.formatHex(normalizedBg),
+                circleFillArgb = CIRCLE_ACTION_NEUTRAL_BG_ARGB,
+                circleFillHex = ITEM_EXTEND_CAPSULE_BG_HEX,
                 circleBorderArgb = GLASS_CIRCLE_BORDER_ARGB,
                 iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
             )
