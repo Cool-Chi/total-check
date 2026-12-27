@@ -272,12 +272,13 @@ internal fun ReminderConfigBody(
                         .height(WHEEL_HEIGHT),
                     contentAlignment = Alignment.Center
                 ) {
+                    val wheelSessionKey = sessionKey * 2 + if (isAutoRestoreMode) 1 else 0
                     Row(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TactileDrumWheel(
-                            sessionKey = sessionKey,
+                            sessionKey = wheelSessionKey,
                             value = selectedHour,
                             rangeSize = 24,
                             contentDescription = stringResource(R.string.cd_reminder_hour_wheel),
@@ -298,7 +299,7 @@ internal fun ReminderConfigBody(
                                 .graphicsLayer { translationY = -2.dp.toPx() }
                         )
                         TactileDrumWheel(
-                            sessionKey = sessionKey,
+                            sessionKey = wheelSessionKey,
                             value = selectedMinute,
                             rangeSize = 60,
                             enableDualSpeed = true,

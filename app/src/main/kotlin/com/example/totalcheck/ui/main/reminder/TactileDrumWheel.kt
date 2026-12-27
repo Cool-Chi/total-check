@@ -67,6 +67,34 @@ private val WHEEL_CYLINDER_RADIUS = 104.dp
 private val FAST_STEP_VELOCITY_THRESHOLD = 950.dp
 private const val HAPTIC_DEBOUNCE_MS = 18L
 
+internal fun computeShortestModularDelta(
+    fromValue: Int,
+    toValue: Int,
+    rangeSize: Int,
+): Int {
+    if (rangeSize <= 0) return 0
+    val normalizedFrom = Math.floorMod(fromValue, rangeSize)
+    val normalizedTo = Math.floorMod(toValue, rangeSize)
+    var delta = normalizedTo - normalizedFrom
+    val half = rangeSize / 2
+    if (delta > half) delta -= rangeSize
+    if (delta < -half) delta += rangeSize
+    return delta
+}
+
+internal fun shouldEmitWheelTickHaptic(
+    lastVibratedTick: Int,
+    currentTickInt: Int,
+    rangeSize: Int,
+    requiredStep: Int,
+): Boolean {
+    if (rangeSize <= 0 || currentTickInt == lastVibratedTick) return false
+    if (Math.floorMod(currentTickInt, rangeSize) == Math.floorMod(lastVibratedTick, rangeSize)) {
+        return false
+    }
+    return abs(currentTickInt - lastVibratedTick) >= requiredStep.coerceAtLeast(1)
+}
+
 /**
  * 零重組 3D 時間滾輪（UI-43）：
  * - 以 TextMeasurer 預先量測 2 位數字，所有旋轉、縮放、淡化皆下沉至 graphicsLayer 與 drawBehind。
@@ -132,12 +160,13 @@ internal fun TactileDrumWheel(
     val cylinderRadiusPx = with(density) { WHEEL_CYLINDER_RADIUS.toPx() }
     val fastThresholdPxPerSec = with(density) { FAST_STEP_VELOCITY_THRESHOLD.toPx() }
     val fastTicksPerSecThreshold = fastThresholdPxPerSec / rowStepPx
-    val continuousTick = remember(sessionKey) { Animatable(value.toFloat()) }
+    val normalizedInitial = Math.floorMod(value, rangeSize)
+    val continuousTick = remember(sessionKey) { Animatable(normalizedInitial.toFloat()) }
     var isDraggingOrFlinging by remember(sessionKey) { mutableStateOf(false) }
     var isFastStepMode by remember(sessionKey) { mutableStateOf(false) }
-    var lastSyncedValue by remember(sessionKey) { mutableIntStateOf(value) }
-    var logicalTargetTick by remember(sessionKey) { mutableFloatStateOf(value.toFloat()) }
-    var suppressHaptics by remember(sessionKey) { mutableStateOf(false) }
+    var lastSyncedValue by remember(sessionKey) { mutableIntStateOf(normalizedInitial) }
+    var logicalTargetTick by remember(sessionKey) { mutableFloatStateOf(normalizedInitial.toFloat()) }
+    var activeAnimGen by remember(sessionKey) { mutableIntStateOf(0) }
     var animJob by remember(sessionKey) { mutableStateOf<Job?>(null) }
 
     val currentOnValueSettled by rememberUpdatedState(onValueSettled)
@@ -152,27 +181,32 @@ internal fun TactileDrumWheel(
         )
     }
 
-    DisposableEffect(Unit) {
-        onDispose { animJob?.cancel() }
+    DisposableEffect(sessionKey) {
+        onDispose {
+            activeAnimGen++
+            animJob?.cancel()
+            animJob = null
+        }
     }
 
     // Debounced graded gear haptic feedback:
     // - Fast 5x mode on minute wheel: clicks every 5 ticks moved (preserving starting remainder)
     // - Slow 1x mode / hour wheel: clicks on every integer tick
-    LaunchedEffect(continuousTick, enableDualSpeed, fastTicksPerSecThreshold) {
+    // - Modular-equivalent snap jumps (e.g. 60 -> 0) never emit duplicate haptics
+    LaunchedEffect(continuousTick, rangeSize, enableDualSpeed, fastTicksPerSecThreshold) {
         var lastVibratedTick = round(continuousTick.value).toInt()
         var lastHapticMs = 0L
         snapshotFlow { round(continuousTick.value).toInt() }.collect { currentTickInt ->
-            if (suppressHaptics) {
-                lastVibratedTick = currentTickInt
-                return@collect
-            }
             if (currentTickInt != lastVibratedTick) {
+                if (Math.floorMod(currentTickInt, rangeSize) == Math.floorMod(lastVibratedTick, rangeSize)) {
+                    lastVibratedTick = currentTickInt
+                    return@collect
+                }
                 val currentSpeedTicks = abs(continuousTick.velocity)
                 val isFastStride = enableDualSpeed && isFastStepMode &&
                     (currentSpeedTicks == 0f || currentSpeedTicks >= fastTicksPerSecThreshold * 2.0f)
                 val requiredStep = if (isFastStride) 5 else 1
-                if (abs(currentTickInt - lastVibratedTick) >= requiredStep) {
+                if (shouldEmitWheelTickHaptic(lastVibratedTick, currentTickInt, rangeSize, requiredStep)) {
                     val nowMs = SystemClock.uptimeMillis()
                     if (nowMs - lastHapticMs >= HAPTIC_DEBOUNCE_MS) {
                         tactileHaptics.performWheelTick()
@@ -186,18 +220,17 @@ internal fun TactileDrumWheel(
 
     // Sync external target updates (e.g. +15m, +1h, +4h, Now, or 4-digit direct commit).
     // Computes shortest modular delta from lastSyncedValue so rapid multi-taps accumulate monotonically.
-    LaunchedEffect(value, isReducedMotion) {
+    LaunchedEffect(sessionKey, value, isReducedMotion) {
         if (isDraggingOrFlinging) return@LaunchedEffect
         val normalizedTarget = Math.floorMod(value, rangeSize)
-        if (normalizedTarget == lastSyncedValue &&
-            abs(continuousTick.value - round(continuousTick.value)) < 0.01f
-        ) {
+        if (normalizedTarget == lastSyncedValue) {
             return@LaunchedEffect
         }
-        var delta = normalizedTarget - lastSyncedValue
-        val half = rangeSize / 2
-        if (delta > half) delta -= rangeSize
-        if (delta < -half) delta += rangeSize
+        val delta = computeShortestModularDelta(
+            fromValue = lastSyncedValue,
+            toValue = normalizedTarget,
+            rangeSize = rangeSize,
+        )
 
         // If external change jumped straight without intermediate frames, anchor logicalTargetTick safely
         if (abs(logicalTargetTick - continuousTick.value) > rangeSize * 1.5f) {
@@ -208,11 +241,10 @@ internal fun TactileDrumWheel(
         isFastStepMode = false
 
         animJob?.cancel()
+        val myGen = ++activeAnimGen
         if (isReducedMotion) {
-            suppressHaptics = true
             continuousTick.snapTo(normalizedTarget.toFloat())
             logicalTargetTick = normalizedTarget.toFloat()
-            suppressHaptics = false
         } else {
             val targetSnapshot = logicalTargetTick
             animJob = scope.launch {
@@ -224,12 +256,12 @@ internal fun TactileDrumWheel(
                         visibilityThreshold = 0.002f
                     )
                 )
-                val settledMod = Math.floorMod(round(continuousTick.value).toInt(), rangeSize)
-                if (abs(continuousTick.value - settledMod) > 0.5f) {
-                    suppressHaptics = true
-                    continuousTick.snapTo(settledMod.toFloat())
-                    logicalTargetTick = settledMod.toFloat()
-                    suppressHaptics = false
+                if (activeAnimGen == myGen) {
+                    val settledMod = Math.floorMod(round(continuousTick.value).toInt(), rangeSize)
+                    if (abs(continuousTick.value - settledMod) > 0.5f) {
+                        continuousTick.snapTo(settledMod.toFloat())
+                        logicalTargetTick = settledMod.toFloat()
+                    }
                 }
             }
         }
@@ -245,20 +277,23 @@ internal fun TactileDrumWheel(
                 this.contentDescription = contentDescription
                 this.stateDescription = stateDesc
             }
-            .pointerInput(rangeSize, isReducedMotion, enableDualSpeed) {
+            .pointerInput(sessionKey, rangeSize, isReducedMotion, enableDualSpeed) {
                 val slop = viewConfig.touchSlop
                 while (currentCoroutineContext().isActive) {
                     val down = awaitPointerEventScope {
                         awaitFirstDown(requireUnconsumed = false)
                     }
                     animJob?.cancel()
+                    val dragGen = ++activeAnimGen
                     isDraggingOrFlinging = true
                     isFastStepMode = false
+                    logicalTargetTick = continuousTick.value
 
                     val velocityTracker = VelocityTracker()
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
                     var totalDragPx = 0f
                     var exceededSlop = false
+                    var pointerCancelled = false
                     var lastY = down.position.y
                     var lastUptimeMs = down.uptimeMillis
                     var emaSpeedPxPerSec = 0f
@@ -269,9 +304,21 @@ internal fun TactileDrumWheel(
                             val change = awaitPointerEventScope {
                                 val event = awaitPointerEvent(PointerEventPass.Main)
                                 val matched = event.changes.firstOrNull { it.id == down.id }
-                                matched?.consume()
+                                if (matched != null && matched.pressed) {
+                                    val stepDy = matched.position.y - lastY
+                                    if (!exceededSlop && totalDragPx + abs(stepDy) > slop) {
+                                        exceededSlop = true
+                                    }
+                                    if (exceededSlop) {
+                                        matched.consume()
+                                    }
+                                }
                                 matched
-                            } ?: break
+                            }
+                            if (change == null) {
+                                pointerCancelled = true
+                                break
+                            }
                             if (!change.pressed) {
                                 break
                             }
@@ -280,9 +327,6 @@ internal fun TactileDrumWheel(
                             lastY = change.position.y
                             lastUptimeMs = change.uptimeMillis
                             totalDragPx += abs(dy)
-                            if (totalDragPx > slop) {
-                                exceededSlop = true
-                            }
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
                             if (exceededSlop) {
                                 val instSpeed = abs(dy) * 1000f / dtMs
@@ -297,20 +341,40 @@ internal fun TactileDrumWheel(
                             }
                         }
                     } catch (ce: CancellationException) {
-                        isFastStepMode = false
-                        isDraggingOrFlinging = false
+                        if (activeAnimGen == dragGen) {
+                            isFastStepMode = false
+                            isDraggingOrFlinging = false
+                        }
                         throw ce
                     }
 
-                    if (!exceededSlop) {
+                    if (pointerCancelled) {
+                        val settledMod = Math.floorMod(round(continuousTick.value).toInt(), rangeSize)
+                        continuousTick.snapTo(settledMod.toFloat())
+                        lastSyncedValue = settledMod
+                        logicalTargetTick = settledMod.toFloat()
+                        currentOnValueSettled(settledMod)
+                        if (activeAnimGen == dragGen) {
+                            isFastStepMode = false
+                            isDraggingOrFlinging = false
+                        }
+                    } else if (!exceededSlop) {
                         isFastStepMode = false
                         val relY = down.position.y - (size.height * 0.5f)
                         if (abs(relY) <= rowStepPx * 0.72f) {
-                            isDraggingOrFlinging = false
+                            val settledMod = Math.floorMod(round(continuousTick.value).toInt(), rangeSize)
+                            continuousTick.snapTo(settledMod.toFloat())
+                            lastSyncedValue = settledMod
+                            logicalTargetTick = settledMod.toFloat()
+                            currentOnValueSettled(settledMod)
+                            if (activeAnimGen == dragGen) {
+                                isDraggingOrFlinging = false
+                            }
                             currentOnCenterTap()
                         } else {
                             val rowDelta = (relY / rowStepPx).roundToInt().coerceIn(-2, 2)
                             val targetTick = round(continuousTick.value) + rowDelta
+                            val myGen = ++activeAnimGen
                             animJob = scope.launch {
                                 try {
                                     if (isReducedMotion) {
@@ -325,18 +389,21 @@ internal fun TactileDrumWheel(
                                             )
                                         )
                                     }
-                                    val settledMod = Math.floorMod(
-                                        round(continuousTick.value).toInt(),
-                                        rangeSize
-                                    )
-                                    suppressHaptics = true
-                                    continuousTick.snapTo(settledMod.toFloat())
-                                    suppressHaptics = false
-                                    lastSyncedValue = settledMod
-                                    logicalTargetTick = settledMod.toFloat()
-                                    currentOnValueSettled(settledMod)
+                                    if (activeAnimGen == myGen) {
+                                        val settledMod = Math.floorMod(
+                                            round(continuousTick.value).toInt(),
+                                            rangeSize
+                                        )
+                                        continuousTick.snapTo(settledMod.toFloat())
+                                        lastSyncedValue = settledMod
+                                        logicalTargetTick = settledMod.toFloat()
+                                        currentOnValueSettled(settledMod)
+                                    }
                                 } finally {
-                                    isDraggingOrFlinging = false
+                                    if (activeAnimGen == myGen) {
+                                        isFastStepMode = false
+                                        isDraggingOrFlinging = false
+                                    }
                                 }
                             }
                         }
@@ -349,6 +416,7 @@ internal fun TactileDrumWheel(
                         val maxVelocityTicks = if (isFastFling) 120f else 55f
                         val velocityTicksPerSec = ((releaseVelocityYPx / rowStepPx) * speedMultiplier)
                             .coerceIn(-maxVelocityTicks, maxVelocityTicks)
+                        val myGen = ++activeAnimGen
                         animJob = scope.launch {
                             try {
                                 if (isReducedMotion) {
@@ -376,19 +444,21 @@ internal fun TactileDrumWheel(
                                         )
                                     )
                                 }
-                                val settledMod = Math.floorMod(
-                                    round(continuousTick.value).toInt(),
-                                    rangeSize
-                                )
-                                suppressHaptics = true
-                                continuousTick.snapTo(settledMod.toFloat())
-                                suppressHaptics = false
-                                lastSyncedValue = settledMod
-                                logicalTargetTick = settledMod.toFloat()
-                                currentOnValueSettled(settledMod)
+                                if (activeAnimGen == myGen) {
+                                    val settledMod = Math.floorMod(
+                                        round(continuousTick.value).toInt(),
+                                        rangeSize
+                                    )
+                                    continuousTick.snapTo(settledMod.toFloat())
+                                    lastSyncedValue = settledMod
+                                    logicalTargetTick = settledMod.toFloat()
+                                    currentOnValueSettled(settledMod)
+                                }
                             } finally {
-                                isFastStepMode = false
-                                isDraggingOrFlinging = false
+                                if (activeAnimGen == myGen) {
+                                    isFastStepMode = false
+                                    isDraggingOrFlinging = false
+                                }
                             }
                         }
                     }
