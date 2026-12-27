@@ -23,7 +23,7 @@
 | UI-09 | 頁籤改名輸入框 | `app/src/main/kotlin/com/example/totalcheck/ui/main/tabbar/ExpandingTabAuxSlots.kt` | 雙擊已選中清單頁籤後原地展開之行內輸入框與確認鍵 | ADR-005 |
 | UI-10 | 頁籤新增鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/tabbar/ExpandingChecklistTabBar.kt` | 釘選於清單頁籤列最右側圓形新增鈕, 點擊開啟新增清單彈窗 | 無 |
 
-## 3. 清單資訊卡與資訊卡設定面板 (UI-11~UI-22c)
+## 3. 清單資訊卡與資訊卡設定面板 (UI-11~UI-22d)
 
 | UI 編號 | 正式名稱 | 程式碼路徑 | 一句話行為契約 | 相關 ADR 或 Guard |
 | :--- | :--- | :--- | :--- | :--- |
@@ -32,15 +32,16 @@
 | UI-13 | 資訊卡進度條 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ProgressSummaryContent.kt` | 資訊卡中段具過衝回彈動效之水平進度條 | 無 |
 | UI-14 | 資訊卡重置鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/MorphingResetCloseButton.kt` | 右上角重置膠囊鈕, 隨面板展開同步變形為關閉鈕且按壓層置前 | ADR-009 |
 | UI-15 | 資訊卡篩選鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ProgressSummaryContent.kt` | 左下圓鈕, 短按切換只看未帶, 長按開標籤篩選並替換標籤圖示 | ADR-010 |
-| UI-16 | 資訊卡提醒鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ProgressSummaryContent.kt` | 清單提醒時藍亮, 僅項目提醒時維持中性底色並轉實心鈴鐺 | ADR-011 |
+| UI-16 | 資訊卡提醒鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ProgressSummaryContent.kt` | 清單提醒時藍亮, 僅項目提醒時維持中性底色; 略過優先顯示暫停鈴鐺, 啟用即時通知轉動態波弧實心鈴鐺 | ADR-011 |
 | UI-17 | 資訊卡編輯鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ProgressSummaryContent.kt` | 短按開啟清單改名彈窗 (UI-40), 長按開啟自訂色彩彈窗 (UI-47d) | ADR-009 |
 | UI-18 | 資訊卡刪除鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ProgressSummaryContent.kt` | 右下最右側垃圾桶圓鈕, 點擊開啟清單刪除彈窗 | 無 |
-| UI-19 | 資訊卡設定面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/InfoCardSettingsPanel.kt` | 4 卡循環聚焦輪播面板, 視覺焦點與 settledPage 解耦且無副標 | ADR-006, ADR-007, ADR-008 |
-| UI-20 | 設定面板頂部標題列 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/LiquidSettingsPageIndicator.kt` | 頂部三層零重組液態圖示與圓點指示條, 與關閉鈕同軸齊平 | ADR-007 |
+| UI-19 | 資訊卡設定面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/InfoCardSettingsPanel.kt` | 5 卡循環聚焦輪播面板, 視覺焦點與 settledPage 解耦且無副標 | ADR-006, ADR-007, ADR-008 |
+| UI-20 | 設定面板頂部標題列 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/LiquidSettingsPageIndicator.kt` | 頂部 5 段三層零重組液態圖示與圓點指示條, 與關閉鈕同軸齊平 | ADR-007 |
 | UI-21 | 設定面板標籤管理區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/TagScopeSettingsCard.kt` | 清單空心標籤管理與原地再編輯, 儲存同步全清單項目與小工具 | ADR-010 |
 | UI-22 | 設定面板封存區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ArchivedItemsSettingsCard.kt` | 當前清單封存項目列表, 支援單項還原與永久刪除 | 無 |
 | UI-22b | 設定面板匯入匯出區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ImportExportSettingsCard.kt` | 單清單剪貼簿智慧匯入 (純文字/JSON) 與複製或儲存 JSON | 無 |
-| UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 手動啟動臨時即時動態, 各清單即時動態進度樣式 (連續進度條/分段定位條), 語意文案範本與三區即時迷你示意表單 | ADR-016 |
+| UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 清單語意文案範本與三區即時迷你示意表單, 支援單鍵恢復預設 | ADR-008 |
+| UI-22d | 設定面板即時通知區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistLiveUpdateSection.kt` | 手動啟停 60 分鐘即時動態 (含通知權限請求) 與各清單即時進度樣式 (連續進度條/分段定位條) | ADR-008, ADR-016, ADR-019 |
 
 ## 4. 項目堆疊列表與項目卡片 (UI-23~UI-34)
 
@@ -51,7 +52,7 @@
 | UI-25 | 項目狀態指示條 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleCheckItemRow.kt` | 項目卡片左側垂直色條, 啟用自動復原時同步轉為 primary 藍色 | ADR-011 |
 | UI-26 | 項目名稱 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleCheckItemRow.kt` | 項目主文字, 已勾選淡化加刪除線, 行內編輯切為 BasicTextField | ADR-005 |
 | UI-27 | 項目提醒時間 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleCheckItemSubComponents.kt` | 狀態窗左側純視覺雙行等寬提醒標記, 停用獨立點擊以防誤觸 | ADR-011 |
-| UI-28 | 項目狀態窗-提醒面 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleItemStatusFlipWindow.kt` | 狀態膠囊正面, 短按設提醒, 長按快設循環, 左右滑 3D 翻轉 | ADR-011 |
+| UI-28 | 項目狀態窗-提醒面 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleItemStatusFlipWindow.kt` | 狀態膠囊正面, 略過優先顯示暫停鈴鐺, 啟用即時通知轉動態波弧實心鈴鐺; 短按設提醒, 長按快設循環, 左右滑 3D 翻轉 | ADR-011 |
 | UI-29 | 項目狀態窗-標籤面 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleItemStatusFlipWindow.kt` | 狀態膠囊背面顯示最多 2 標籤圖示, 短按開標籤窗, 長按快切 | ADR-010 |
 | UI-30 | 項目編輯鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleCheckItemRow.kt` | 項目右側鉛筆鈕, 點擊鎖定置中聚焦並進入行內編輯模式 | ADR-005 |
 | UI-31 | 項目拖曳手把 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/CapsuleCheckItemRow.kt` | 最右側六點手把, 支援上下懸浮拖曳排序與左滑移至清單底部 | ADR-014 |
