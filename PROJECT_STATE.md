@@ -7,11 +7,11 @@
 | :--- | :--- |
 | **專案名稱** | TotalCheck (繁中顯示: **隨身清點板**) |
 | **Application ID** | `com.example.totalcheck` |
-| **目前版本** | `v1.2.5` (`versionCode = 10205`) |
-| **當前階段** | `v1.2.5` 正式封版完成 (實機驗收收尾: 3D 時間滾輪 `UI-43` 無鎖單手勢與衰減物理根治並以非重組純 Kotlin Ref 即時鎖定讀值, 單項目臨期左側中性灰膠囊加時鈕 `#3E3E40` 與 `✓`/`↶` 深色玻璃邊框圓鈕, 清單 `UI-16` 波弧鈴鐺嚴格隔離與殘留欄位清理, 以及 Release Workflow 排隊與草稿發版強化) |
+| **目前版本** | `v1.2.6` (`versionCode = 10206`) |
+| **當前階段** | `v1.2.6` 正式封版完成 (超級島展開態與通知欄焦點卡片全面升級為日/夜間原生 `RemoteViews` DIY 模式, 單項目與清單上半部文字與 `64dp×34dp` 等寬中性深灰純文字膠囊按鈕統一對齊, 臨期 `+30 分` 固定浮現於 `已備` 左側, 清單下半部改採等寬圓角 Chevron 切換鈕與 7 格滑動視窗純定位條並於剩餘 <= 1 項自動收合, 並自 `UI-22d` 移除進度樣式切換 UI 保留底層向後相容) |
 | **工具鏈與建置** | AGP `9.0.1`, Kotlin Compose `2.3.20`, KSP `2.3.6`, Compose BOM `2026.03.01`, Room `2.8.5`, DataStore `1.3.0`, `hyperisland_kit` `0.4.5` (核准純離線套件), JVM 17, `minSdk 26` / `targetSdk 36` / `compileSdk 36`, Release R8 + ShrinkResources, `app/compose_stability.conf` |
-| **現行實測基準** | `.kt` 211 支 (`main` 186 / `test` 24 / `androidTest` 1); 單元測試 22 suites / 219 tests (0 failures, 含真實 SQLite Room Migration `v1->v7`, `ChecklistDao`, file-backed DataStore, 單項目／清單即時動態與超級島左側膠囊／玻璃邊框圓鈕契約, 滾輪無鎖單手勢物理／非重組 Ref 同步／觸覺防誤震, 自動復原時間徽章優先序, 多清單獨立篩選, 5 卡頁碼夾限與 `UI-16`/`UI-28` 動態波弧鈴鐺隔離及舊殘留欄位清理測試); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `v7` `exportSchema = true` (`app/schemas/`); 三語系 551 鍵 (`548 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 57 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
-| **最後更新** | 2026-12-27 |
+| **現行實測基準** | `.kt` 214 支 (`main` 187 / `test` 26 / `androidTest` 1); 單元測試 24 suites / 227 tests (0 failures, 含真實 SQLite Room Migration `v1->v7`, `ChecklistDao`, file-backed DataStore, 超級島日/夜間原生 `RemoteViews` DIY 展開卡片、7 格滑動視窗純定位條、`64dp×34dp` 等寬膠囊與 Robolectric `miui.focus.*` extras 合併契約, 滾輪無鎖單手勢物理／非重組 Ref 同步, 自動復原時間徽章優先序, 多清單獨立篩選, `UI-16`/`UI-28` 動態波弧鈴鐺隔離與 `UI-22d` 簡化向後相容測試); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `v7` `exportSchema = true` (`app/schemas/`); 三語系 548 鍵 (`545 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 57 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
+| **最後更新** | 2026-12-28 |
 
 ---
 
@@ -46,6 +46,7 @@
 | **v1.2.3** | `v1.2.3` | 體驗修復與互動強化 Part 2 (#2/#4): 資訊卡設定面板獨立第 5 張「即時通知」設定卡 (`UI-22d`) 與 5 段頂部指示條 (`UI-20`), 清單 (`UI-16`) 與單項目 (`UI-28`) 啟用即時通知改顯示動態波弧實心鈴鐺 | 已完成 | 無 |
 | **v1.2.4** | `v1.2.4` | 體驗修復與互動強化 Part 3 (#1/#3): 超級島清單展開態移除 `specialTitle` 釋放標題全寬並修正 Emoji 垂直居中, 單項目臨期 `+30m` 按鈕改採透明系統圓底與內縮柔和自繪小圓鈕 | 已完成 | 無 |
 | **v1.2.5** | `v1.2.5` | 實機體驗與發版管線收尾: 3D 時間滾輪 (`UI-43`) 改寫無鎖單手勢狀態機與自然慣性衰減物理, 並以非重組純 Kotlin Ref 即時鎖定未停穩確認讀值; 單項目臨期改採左側中性系統灰純文字膠囊 (`#3E3E40`) 與右側 `✓`/`↶` 深色玻璃細邊框圓鈕; 修復清單鈴鐺 (`UI-16`) 誤顯波弧並清理關閉提醒後之殘留欄位; 強化 `.github/workflows/release.yml` 併發排隊與草稿發版流程 | 已完成 | 無 |
+| **v1.2.6** | `v1.2.6` | 超級島展開態原生 `RemoteViews` DIY 重構與 `UI-22d` 簡化: 建立日/夜間焦點卡片版面 (`live_island_card_dark/light.xml`) 與 `64dp×34dp` 等寬中性深灰純文字膠囊, 單項目與清單上半部副標全面對齊且臨期 `+30 分` 固定浮現於 `已備` 左側, 清單下半部改採等寬圓角 Chevron 切換鈕與 7 格滑動視窗純定位條並於剩餘 <= 1 項自動收合, 自 `UI-22d` 移除進度樣式切換 UI (保留 DataStore 與 JSON 備份向後相容) 並同步治理文件 | 已完成 | 無 |
 
 > 已完成里程碑 (`v1.1.0` Phase 1~9, `v1.2.0` Phase 0~4) 之詳細 Checklist 與檔案快照僅留本機歸檔 (`docs/archive/PROJECT_STATE_ARCHIVE.md`, 未入版控); 各版變更與測試規模見 `CHANGELOG.md` (歷史見 `docs/archive/CHANGELOG_ARCHIVE.md`).
 

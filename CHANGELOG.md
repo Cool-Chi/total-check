@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [v1.2.6] - 2026-12-28
+
+> 超級島展開態與通知欄焦點卡片原生 `RemoteViews` DIY 重構, 統一單項目與清單等寬中性灰膠囊互動規格, 導入 7 格滑動視窗純定位條並簡化 `UI-22d` 即時通知設定卡.
+
+### 新增與體驗改善
+- **超級島展開態與通知欄焦點卡片升級為原生 `RemoteViews` DIY 模式**:
+  - 新增深/淺雙色靜態卡片版面 (`live_island_card_dark.xml` / `live_island_card_light.xml`) 與向量圖示資源, 透過 `setCustomRemoteView`, `setCustomNightRemoteView`, `setCustomIslandExpandRemoteView` 與 `buildCustomExtras()` 完整合併 `miui.focus.*` 參數與圖片資源, 依日/夜間卡片自動適配高對比文字顏色, 同時完整保留既有小島, 未展開大島與 Android 16 / 傳統通知降級鏈 (`ADR-016`).
+  - 單項目與清單上半部結構與文字規格 100% 對齊: 副標統一精簡為 `<精簡清單名> · 至 HH:mm` (全狀態固定柔和字色不做臨期變色), 徹底移除清單字元進度條並根治佇列超過 5 項時省略時間或圖示的問題.
+  - 全面移除舊正圓圖示鈕, 改採 `64dp×34dp` 等寬中性深灰 (`#3E3E40`) 純文字膠囊與亮白字體 (中英文皆單行置中不折行), 右側固定 `已備` (單項目點完 4 秒切換為 `復原`), 臨期剩餘 <= 30 分鐘時於 `已備` 左側按需浮現 `+30 分` 膠囊 (兩鈕留 `8dp` 間距, 右側主鈕位置固定不動).
+- **清單下半部 7 格滑動視窗純定位條與圓角 Chevron 切換鈕**:
+  - 新增 `LiveLocatorBarRenderer` 以透明高解析 `Bitmap` 自繪無文字純定位條 (僅對應剩餘待辦佇列, 當前預覽項採純白加寬高亮膠囊, 超過 7 項自動啟用 7 格滑動視窗並於邊緣縮點提示方向), 兩側搭配與上半部等寬 (`64dp×34dp`) 之圓角平滑向左/向右 Chevron 膠囊切換鈕, 當剩餘待辦 <= 1 項或單項目態時整排自動 `View.GONE` 收合.
+- **簡化 `UI-22d` 即時通知設定卡並保留向後相容**:
+  - 移除 `UI-22d` 中不再使用之「連續進度條 / 分段定位條」樣式切換 UI 與 3 筆對應三語系字串 (各語系收斂為 548 鍵 0 差集), 同時完整保留 `UserPreferencesRepository` DataStore 鍵與 JSON 備份欄位以維持舊備份檔讀取與還原向後相容.
+
+### 文件與工程品質
+- **治理文件同步與測試補強**: 同步更新 `docs/COMPONENTS.md`, `docs/ARCHITECTURE.md`, `docs/DATA_CONTRACTS.md` 與 `docs/decisions/ADR-016.md`; 新增 `LiveLocatorBarRendererTest` 與 Robolectric `HyperIslandCustomCardExtrasTest` 驗證 7 格滑動視窗數學, 四顆等寬 `64dp×34dp` 膠囊規格與 `miui.focus.*` extras 合併契約 (累計 24 suites / 227 tests 全過, `assembleDebugAndroidTest` 與 `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.5] - 2026-12-27
 
 > 實機體驗與發版管線收尾: 根治 3D 時間滾輪連滑驟停與離手即停並以非重組 Ref 鎖定未停穩確認讀值, 優化超級島單項目臨期左側中性灰膠囊加時鈕與 `✓`/`↶` 深色玻璃邊框圓鈕, 修復清單鈴鐺波弧狀態誤判, 並強化 CI Release 排隊與草稿發版流程.
@@ -152,7 +169,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.5...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.6...HEAD
+[v1.2.6]: https://github.com/Cool-Chi/total-check/compare/v1.2.5...v1.2.6
 [v1.2.5]: https://github.com/Cool-Chi/total-check/compare/v1.2.4...v1.2.5
 [v1.2.4]: https://github.com/Cool-Chi/total-check/compare/v1.2.3...v1.2.4
 [v1.2.3]: https://github.com/Cool-Chi/total-check/compare/v1.2.2...v1.2.3
