@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -185,27 +186,77 @@ internal fun CapsuleItemEditActionToolbar(
     }
 }
 
+internal enum class ItemTimeBadgeKind {
+    REMINDER,
+    AUTO_RESTORE,
+}
+
+internal data class ResolvedItemTimeBadge(
+    val schedule: ReminderEntity,
+    val kind: ItemTimeBadgeKind,
+    val isSkippedOnce: Boolean,
+)
+
 /**
- * UI-27 項目提醒時間（位於狀態窗左側，onSurfaceVariant 中性色；純視覺資訊顯示，不攔截點擊事件以避免誤觸；
- * 指定日期與週期提醒皆採置中上下兩行排列，略過一次時於上行附加精簡略過前綴並整體淡化）。
+ * UI-27 單一槽位顯示優先序純判定：
+ * 1. 啟用中之 KIND_REMINDER 優先（支援略過一次標示）；
+ * 2. 無啟用中提醒、項目已備且具啟用中 KIND_AUTO_RESTORE 時補位顯示自動復原時間（不套用略過一次）；
+ * 3. 其餘回傳 null（遵守 ADR-011 零疊加徽章、靜默復原不點亮鈴鐺）。
+ */
+internal fun resolveItemTimeBadge(
+    activeItemReminder: ReminderEntity?,
+    activeItemAutoRestore: ReminderEntity?,
+    isChecked: Boolean,
+    isReminderSkippedOnce: Boolean,
+): ResolvedItemTimeBadge? {
+    val enabledReminder = activeItemReminder?.takeIf { it.isEnabled }
+    if (enabledReminder != null) {
+        return ResolvedItemTimeBadge(
+            schedule = enabledReminder,
+            kind = ItemTimeBadgeKind.REMINDER,
+            isSkippedOnce = isReminderSkippedOnce,
+        )
+    }
+    val enabledAutoRestore = activeItemAutoRestore?.takeIf { it.isEnabled }
+    if (isChecked && enabledAutoRestore != null) {
+        return ResolvedItemTimeBadge(
+            schedule = enabledAutoRestore,
+            kind = ItemTimeBadgeKind.AUTO_RESTORE,
+            isSkippedOnce = false,
+        )
+    }
+    return null
+}
+
+/**
+ * UI-27 項目提醒時間（位於狀態窗左側；純視覺資訊顯示，不攔截點擊事件以避免誤觸；
+ * 一般提醒採 onSurfaceVariant 中性色並支援略過前綴，已備態自動復原補位採 primary 語意色搭配 Restore 微小圖示）。
  */
 @Composable
 internal fun CapsuleItemReminderTimeBadge(
     itemId: Long,
     activeItemReminder: ReminderEntity,
     isSkippedOnce: Boolean,
+    isAutoRestore: Boolean = false,
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
+    val effectiveSkippedOnce = !isAutoRestore && isSkippedOnce
     val maskedRepeat = activeItemReminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
     val specificDateEpochDay = activeItemReminder.targetDateEpochDay
     val isSpecificDateBadge = maskedRepeat == 0 && specificDateEpochDay != null
     val isRecurringBadge = maskedRepeat != 0
-    val reminderTimeColor = if (isSkippedOnce) {
-        colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
-    } else {
-        colorScheme.onSurfaceVariant
+    val reminderTimeColor = when {
+        isAutoRestore -> colorScheme.primary
+        effectiveSkippedOnce -> colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+        else -> colorScheme.onSurfaceVariant
     }
+    val topLineColor = if (isAutoRestore) {
+        reminderTimeColor.copy(alpha = 0.90f)
+    } else {
+        reminderTimeColor.copy(alpha = reminderTimeColor.alpha * 0.78f)
+    }
+    val timeFontWeight = if (isAutoRestore) FontWeight.SemiBold else FontWeight.Medium
 
     Row(
         verticalAlignment = Alignment.CenterVertically
@@ -222,7 +273,7 @@ internal fun CapsuleItemReminderTimeBadge(
                     ReminderFormatter.formatDateTabLabel(specificDateEpochDay)
                 } else {
                     val rawRepeatLabel = ReminderFormatter.formatRepeatSummary(context, maskedRepeat)
-                    if (isSkippedOnce) {
+                    if (effectiveSkippedOnce) {
                         stringResource(R.string.reminder_badge_skipped_prefix, rawRepeatLabel)
                     } else {
                         rawRepeatLabel
@@ -243,24 +294,37 @@ internal fun CapsuleItemReminderTimeBadge(
                             fontFeatureSettings = "tnum"
                         ),
                         fontWeight = FontWeight.Normal,
-                        color = reminderTimeColor.copy(alpha = reminderTimeColor.alpha * 0.78f),
+                        color = topLineColor,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 88.dp)
                     )
-                    Text(
-                        text = timeLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            lineHeight = 13.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        fontWeight = FontWeight.Medium,
-                        color = reminderTimeColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isAutoRestore) {
+                            Icon(
+                                imageVector = Icons.Rounded.Restore,
+                                contentDescription = null,
+                                tint = reminderTimeColor,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                        }
+                        Text(
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                lineHeight = 13.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = timeFontWeight,
+                            color = reminderTimeColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             } else {
                 val rawBadgeText = ReminderFormatter.formatCompactBadge(
@@ -270,22 +334,35 @@ internal fun CapsuleItemReminderTimeBadge(
                     repeatDaysBitmask = activeItemReminder.repeatDaysBitmask,
                     targetDateEpochDay = activeItemReminder.targetDateEpochDay
                 )
-                val badgeText = if (isSkippedOnce) {
+                val badgeText = if (effectiveSkippedOnce) {
                     stringResource(R.string.reminder_badge_skipped_prefix, rawBadgeText)
                 } else {
                     rawBadgeText
                 }
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
-                    fontWeight = FontWeight.Medium,
-                    color = reminderTimeColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isAutoRestore) {
+                        Icon(
+                            imageVector = Icons.Rounded.Restore,
+                            contentDescription = null,
+                            tint = reminderTimeColor,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = timeFontWeight,
+                        color = reminderTimeColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

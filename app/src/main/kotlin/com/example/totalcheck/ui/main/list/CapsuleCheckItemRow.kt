@@ -80,7 +80,8 @@ import com.example.totalcheck.ui.theme.LocalReducedMotion
 private class EditSizeTransitionTracker(var lastIsEditing: Boolean)
 private class ReminderRenderCache(
     var reminder: ReminderEntity? = null,
-    var skippedOnce: Boolean = false
+    var skippedOnce: Boolean = false,
+    var isAutoRestore: Boolean = false,
 )
 
 /**
@@ -96,7 +97,7 @@ fun CapsuleCheckItemRow(
     isDimmedByOtherEdit: Boolean = false,
     editFocusProgressProvider: () -> Float = { 0f },
     isFloatingDragged: Boolean = false,
-    hasAutoRestore: Boolean = false,
+    activeItemAutoRestore: ReminderEntity? = null,
     displayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig(),
     tagPool: ImmutableList<TagDefinition> = ImmutableList(emptyList()),
     activeItemReminder: ReminderEntity? = null,
@@ -191,6 +192,8 @@ fun CapsuleCheckItemRow(
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 380f),
         label = "capsulePressScale"
     )
+    val activeAutoRestore = activeItemAutoRestore?.takeIf { it.isEnabled }
+    val hasAutoRestore = activeAutoRestore != null
     val uncheckedContainerColor = colorScheme.surfaceContainerHigh
     val checkedContainerColor = colorScheme.surfaceContainerLow
     val uncheckedBorderColor = when {
@@ -227,11 +230,18 @@ fun CapsuleCheckItemRow(
     val hasActiveReminder = activeItemReminder != null && activeItemReminder.isEnabled
     val isSkippedOnce = hasActiveReminder &&
         ReminderScheduler.isPeriodicReminderSkipped(activeItemReminder)
+    val resolvedTimeBadge = resolveItemTimeBadge(
+        activeItemReminder = activeItemReminder,
+        activeItemAutoRestore = activeAutoRestore,
+        isChecked = visualChecked,
+        isReminderSkippedOnce = isSkippedOnce,
+    )
     val reminderRenderCache = remember(item.id) { ReminderRenderCache() }
     SideEffect {
-        if (hasActiveReminder && activeItemReminder != null) {
-            reminderRenderCache.reminder = activeItemReminder
-            reminderRenderCache.skippedOnce = isSkippedOnce
+        if (resolvedTimeBadge != null) {
+            reminderRenderCache.reminder = resolvedTimeBadge.schedule
+            reminderRenderCache.skippedOnce = resolvedTimeBadge.isSkippedOnce
+            reminderRenderCache.isAutoRestore = resolvedTimeBadge.kind == ItemTimeBadgeKind.AUTO_RESTORE
         }
     }
     val reminderEnterTransition = remember(isReducedMotion) {
@@ -477,17 +487,23 @@ fun CapsuleCheckItemRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     AnimatedVisibility(
-                        visible = hasActiveReminder,
+                        visible = resolvedTimeBadge != null,
                         enter = reminderEnterTransition,
                         exit = reminderExitTransition
                     ) {
-                        val badgeReminder = if (hasActiveReminder) activeItemReminder else reminderRenderCache.reminder
-                        val badgeSkippedOnce = if (hasActiveReminder) isSkippedOnce else reminderRenderCache.skippedOnce
+                        val badgeReminder = resolvedTimeBadge?.schedule ?: reminderRenderCache.reminder
+                        val badgeSkippedOnce = resolvedTimeBadge?.isSkippedOnce ?: reminderRenderCache.skippedOnce
+                        val badgeIsAutoRestore = if (resolvedTimeBadge != null) {
+                            resolvedTimeBadge.kind == ItemTimeBadgeKind.AUTO_RESTORE
+                        } else {
+                            reminderRenderCache.isAutoRestore
+                        }
                         if (badgeReminder != null) {
                             CapsuleItemReminderTimeBadge(
                                 itemId = item.id,
                                 activeItemReminder = badgeReminder,
-                                isSkippedOnce = badgeSkippedOnce
+                                isSkippedOnce = badgeSkippedOnce,
+                                isAutoRestore = badgeIsAutoRestore
                             )
                         }
                     }

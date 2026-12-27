@@ -260,7 +260,7 @@ internal fun ChecklistPageItemSlot(
         isEditing = editingItemId == itemId,
         isDimmedByOtherEdit = editingItemId != null && editingItemId != itemId,
         editFocusProgressProvider = editFocusProgressProvider,
-        hasAutoRestore = itemAutoRestore?.isEnabled == true,
+        activeItemAutoRestore = itemAutoRestore,
         displayConfig = displayConfig,
         tagPool = stableMergedAvailableTags,
         activeItemReminder = itemReminder,

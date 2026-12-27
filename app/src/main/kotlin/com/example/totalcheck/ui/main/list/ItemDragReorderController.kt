@@ -541,7 +541,7 @@ internal fun FloatingDraggedItemOverlay(
             onToggle = {},
             isEditing = false,
             isFloatingDragged = !controller.isSettlingDrop,
-            hasAutoRestore = itemAutoRestoresById.map[draggedItem.id]?.isEnabled == true,
+            activeItemAutoRestore = itemAutoRestoresById.map[draggedItem.id],
             displayConfig = displayConfig,
             tagPool = mergedAvailableTags,
             activeItemReminder = itemRemindersById.map[draggedItem.id],
