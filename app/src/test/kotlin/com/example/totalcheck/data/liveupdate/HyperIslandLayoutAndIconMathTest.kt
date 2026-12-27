@@ -1,16 +1,18 @@
 package com.example.totalcheck.data.liveupdate
 
 import com.example.totalcheck.data.preferences.LiveProgressBarStyle
-import kotlin.math.hypot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 純 JVM 單元測試：驗證超級島清單展開態排版契約 (#1) 與單項目臨期縮小型加時小圓鈕契約 (#3)，
- * 所有預期值皆以規格字面值斷言（遵守 ADR-016 / ADR-017 與靜態分層守門）。
+ * 純 JVM 單元測試: 驗證超級島清單展開態排版契約、單項目臨期雙頂層動作順序契約
+ * (actions[0] = EXTEND_30M, actions[1] = PRIMARY_TOGGLE) 與圓形動作鈕背景／邊框幾何色碼契約,
+ * 所有預期值皆以規格字面值斷言 (遵守 ADR-016 / ADR-017 與靜態分層守門).
  */
 class HyperIslandLayoutAndIconMathTest {
 
@@ -145,59 +147,201 @@ class HyperIslandLayoutAndIconMathTest {
     }
 
     @Test
-    fun resolveItemExtendCircleActionStyle_usesTransparentSystemBackgroundAndLightStroke() {
-        val style = HyperIslandLiveRenderer.resolveItemExtendCircleActionStyle()
+    fun resolveItemExpiringExtendCapsuleColors_usesOpaqueNeutralSystemGrayAndPureWhiteText() {
+        val colors = HyperIslandLiveRenderer.resolveItemExpiringExtendCapsuleColors()
 
-        assertEquals("#00000000", style.actionBgColorHex)
-        assertEquals(0xFFF2F4F7.toInt(), style.iconStrokeArgb)
+        assertEquals("#3E3E40", colors.bgColor)
+        assertEquals("#3E3E40", colors.bgColorDark)
+        assertEquals("#FFFFFF", colors.titleColor)
+        assertEquals("#FFFFFF", colors.titleColorDark)
+        assertNotEquals("#4B5563", colors.bgColor)
+        assertNotEquals("#4B5563", colors.bgColorDark)
+        assertNotEquals("#2EFFFFFF", colors.bgColorDark)
     }
 
     @Test
-    fun resolveItemCircleActionStyle_primaryExpiringCheckButton_keepsNonTransparentAmberBackground() {
+    fun resolveSingleItemActionLayout_expiringItemUsesTwoTopLevelActionsAndZeroTextButtons() {
+        val snapshot = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = 42L,
+            title = "攜帶護照與登機證",
+            checkedCount = 0,
+            totalCount = 1,
+            startAtMillis = 1_000_000L,
+            endAtMillis = 2_800_000L,
+            remainingMinutes = 18L,
+            isExpiringSoon = true,
+            isPendingCloseUndo = false,
+        )
+
+        val layout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
+            snapshot = snapshot,
+            hasPrimaryAction = true,
+            hasExtendAction = true,
+        )
+
+        assertEquals(2, layout.topLevelActionCount)
+        assertEquals(0, layout.textButtonCount)
+        assertTrue(layout.showExtendCapsule)
+        assertEquals(
+            listOf(
+                HyperIslandSingleItemActionSlot.EXTEND_30M,
+                HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE,
+            ),
+            layout.topLevelActionOrder,
+        )
+        val capsuleColors = layout.extendCapsuleColors
+        assertNotNull(capsuleColors)
+        assertEquals("#3E3E40", capsuleColors!!.bgColor)
+        assertEquals("#3E3E40", capsuleColors.bgColorDark)
+        assertEquals("#FFFFFF", capsuleColors.titleColor)
+        assertEquals("#FFFFFF", capsuleColors.titleColorDark)
+
+        val extendOnlyLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
+            snapshot = snapshot,
+            hasPrimaryAction = false,
+            hasExtendAction = true,
+        )
+        assertEquals(1, extendOnlyLayout.topLevelActionCount)
+        assertEquals(0, extendOnlyLayout.textButtonCount)
+        assertTrue(extendOnlyLayout.showExtendCapsule)
+        assertEquals(
+            listOf(HyperIslandSingleItemActionSlot.EXTEND_30M),
+            extendOnlyLayout.topLevelActionOrder,
+        )
+    }
+
+    @Test
+    fun resolveSingleItemActionLayout_nonExpiringUndoOrMissingExtend_usesSingleTopActionAndZeroTextButtons() {
+        val nonExpiring = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = 42L,
+            title = "攜帶護照與登機證",
+            checkedCount = 0,
+            totalCount = 1,
+            startAtMillis = 1_000_000L,
+            endAtMillis = 5_000_000L,
+            remainingMinutes = 45L,
+            isExpiringSoon = false,
+            isPendingCloseUndo = false,
+        )
+        val nonExpiringLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
+            snapshot = nonExpiring,
+            hasPrimaryAction = true,
+            hasExtendAction = true,
+        )
+        assertEquals(1, nonExpiringLayout.topLevelActionCount)
+        assertEquals(0, nonExpiringLayout.textButtonCount)
+        assertFalse(nonExpiringLayout.showExtendCapsule)
+        assertNull(nonExpiringLayout.extendCapsuleColors)
+        assertEquals(
+            listOf(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE),
+            nonExpiringLayout.topLevelActionOrder,
+        )
+
+        val undoExpiring = nonExpiring.copy(
+            remainingMinutes = 10L,
+            isExpiringSoon = true,
+            isPendingCloseUndo = true,
+        )
+        val undoLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
+            snapshot = undoExpiring,
+            hasPrimaryAction = true,
+            hasExtendAction = true,
+        )
+        assertEquals(1, undoLayout.topLevelActionCount)
+        assertEquals(0, undoLayout.textButtonCount)
+        assertFalse(undoLayout.showExtendCapsule)
+        assertNull(undoLayout.extendCapsuleColors)
+        assertEquals(
+            listOf(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE),
+            undoLayout.topLevelActionOrder,
+        )
+
+        val missingExtend = nonExpiring.copy(
+            remainingMinutes = 10L,
+            isExpiringSoon = true,
+            isPendingCloseUndo = false,
+        )
+        val missingExtendLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
+            snapshot = missingExtend,
+            hasPrimaryAction = true,
+            hasExtendAction = false,
+        )
+        assertEquals(1, missingExtendLayout.topLevelActionCount)
+        assertEquals(0, missingExtendLayout.textButtonCount)
+        assertFalse(missingExtendLayout.showExtendCapsule)
+        assertNull(missingExtendLayout.extendCapsuleColors)
+        assertEquals(
+            listOf(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE),
+            missingExtendLayout.topLevelActionOrder,
+        )
+
+        val noActionsLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
+            snapshot = missingExtend,
+            hasPrimaryAction = false,
+            hasExtendAction = false,
+        )
+        assertEquals(0, noActionsLayout.topLevelActionCount)
+        assertEquals(0, noActionsLayout.textButtonCount)
+        assertFalse(noActionsLayout.showExtendCapsule)
+        assertNull(noActionsLayout.extendCapsuleColors)
+        assertEquals(emptyList<HyperIslandSingleItemActionSlot>(), noActionsLayout.topLevelActionOrder)
+    }
+
+    @Test
+    fun resolveItemCircleActionStyle_primaryExpiringCheckButton_usesTransparentSystemBgWithAmberGlassFillAndSoftWhiteBorder() {
         val primaryStyle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
             accentArgb = 0xFF2563EB.toInt(),
             isPendingCloseUndo = false,
             isExpiringSoon = true,
         )
 
-        assertNotEquals("#00000000", primaryStyle.actionBgColorHex)
-        assertEquals(7, primaryStyle.actionBgColorHex.length)
-        assertTrue(primaryStyle.actionBgColorHex.startsWith("#"))
+        assertEquals("#00000000", primaryStyle.actionBgColorHex)
+        assertNotEquals("#00000000", primaryStyle.circleFillHex)
+        assertEquals(7, primaryStyle.circleFillHex.length)
+        assertTrue(primaryStyle.circleFillHex.startsWith("#"))
+        assertEquals(0xFF, (primaryStyle.circleFillArgb ushr 24) and 0xFF)
+        assertEquals(0x59FFFFFF, primaryStyle.circleBorderArgb)
         assertEquals(0xFFF2F4F7.toInt(), primaryStyle.iconStrokeArgb)
     }
 
     @Test
-    fun computeExtend30mButtonGeometry_keepsCompactCircleRadiusAndInnerIconStrictlyInsideCircle() {
-        val geometry = EmojiIconRenderer.computeExtend30mButtonGeometry(sizePx = 96)
+    fun resolveItemCircleActionStyle_undoButton_usesDarkNeutralGlassFillAndSoftWhiteBorderWithTransparentSystemBg() {
+        val undoStyle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
+            accentArgb = 0xFF2563EB.toInt(),
+            isPendingCloseUndo = true,
+            isExpiringSoon = true,
+        )
 
-        assertEquals(96.0f, geometry.canvasSizePx, 0.001f)
-        assertEquals(48.0f, geometry.centerPx, 0.001f)
-        assertEquals(32.64f, geometry.bgRadiusPx, 0.01f)
+        assertEquals("#00000000", undoStyle.actionBgColorHex)
+        assertEquals("#4B5563", undoStyle.circleFillHex)
+        assertEquals(0xFF4B5563.toInt(), undoStyle.circleFillArgb)
+        assertEquals(0x59FFFFFF, undoStyle.circleBorderArgb)
+        assertEquals(0xFFF2F4F7.toInt(), undoStyle.iconStrokeArgb)
+    }
 
-        val outerTransparentRatio =
-            (geometry.canvasSizePx - geometry.bgRadiusPx * 2f) / geometry.canvasSizePx
-        assertTrue(outerTransparentRatio >= 0.30f)
+    @Test
+    fun computeCircleBadgeGeometry_preservesAntiAliasSafetyInsetAndFlushBorderStroke() {
+        val g96 = EmojiIconRenderer.computeCircleBadgeGeometry(96)
 
-        val halfStroke = geometry.strokeWidthPx / 2f
-        val clockCenterOffset = hypot(
-            (geometry.clockCenterPx - geometry.centerPx).toDouble(),
-            (geometry.clockCenterPx - geometry.centerPx).toDouble(),
-        ).toFloat()
-        val clockOuterReach = clockCenterOffset + geometry.clockRadiusPx + halfStroke
-        assertTrue(clockOuterReach < geometry.bgRadiusPx)
+        assertEquals(48.0f, g96.centerPx, 0.001f)
+        assertEquals(2.88f, g96.edgeInsetPx, 0.001f)
+        assertEquals(45.12f, g96.outerRadiusPx, 0.001f)
+        assertEquals(45.12f, g96.fillRadiusPx, 0.001f)
+        assertEquals(3.36f, g96.borderStrokeWidthPx, 0.001f)
+        assertEquals(43.44f, g96.borderStrokeRadiusPx, 0.001f)
+        assertEquals(g96.outerRadiusPx, g96.borderStrokeRadiusPx + g96.borderStrokeWidthPx / 2f, 0.001f)
+        assertTrue(g96.outerRadiusPx < g96.centerPx)
 
-        val plusRightTipDist = hypot(
-            ((geometry.plusCenterPx + geometry.plusArmLengthPx) - geometry.centerPx).toDouble(),
-            (geometry.plusCenterPx - geometry.centerPx).toDouble(),
-        ).toFloat() + halfStroke
-        val plusBottomTipDist = hypot(
-            (geometry.plusCenterPx - geometry.centerPx).toDouble(),
-            ((geometry.plusCenterPx + geometry.plusArmLengthPx) - geometry.centerPx).toDouble(),
-        ).toFloat() + halfStroke
-        assertTrue(plusRightTipDist < geometry.bgRadiusPx)
-        assertTrue(plusBottomTipDist < geometry.bgRadiusPx)
+        val clampedSmall = EmojiIconRenderer.computeCircleBadgeGeometry(12)
+        assertEquals(12.0f, clampedSmall.centerPx, 0.001f)
+        assertEquals(1.0f, clampedSmall.borderStrokeWidthPx, 0.001f)
+        assertTrue(clampedSmall.outerRadiusPx < clampedSmall.centerPx)
 
-        assertEquals(24.0f, EmojiIconRenderer.computeExtend30mButtonGeometry(sizePx = 8).canvasSizePx, 0.001f)
-        assertEquals(256.0f, EmojiIconRenderer.computeExtend30mButtonGeometry(sizePx = 512).canvasSizePx, 0.001f)
+        val clampedLarge = EmojiIconRenderer.computeCircleBadgeGeometry(512)
+        assertEquals(128.0f, clampedLarge.centerPx, 0.001f)
+        assertEquals(7.68f, clampedLarge.edgeInsetPx, 0.001f)
+        assertEquals(120.32f, clampedLarge.outerRadiusPx, 0.001f)
     }
 }

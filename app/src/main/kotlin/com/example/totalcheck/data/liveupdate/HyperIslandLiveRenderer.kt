@@ -21,6 +21,9 @@ internal data class HyperIslandActionColors(
 
 internal data class HyperIslandCircleActionStyle(
     val actionBgColorHex: String,
+    val circleFillArgb: Int,
+    val circleFillHex: String,
+    val circleBorderArgb: Int,
     val iconStrokeArgb: Int,
 )
 
@@ -36,15 +39,30 @@ internal data class HyperIslandChecklistBaseInfo(
     val content: String,
 )
 
+internal enum class HyperIslandSingleItemActionSlot {
+    PRIMARY_TOGGLE,
+    EXTEND_30M,
+}
+
+internal data class HyperIslandSingleItemActionLayout(
+    val topLevelActionCount: Int,
+    val textButtonCount: Int,
+    val showExtendCapsule: Boolean,
+    val extendCapsuleColors: HyperIslandActionColors?,
+    val topLevelActionOrder: List<HyperIslandSingleItemActionSlot>,
+)
+
 /**
- * 第一優先層（小米 / HyperOS）：複用經實機驗證之 hyperisland_kit:0.4.5 焦點通知與進度環簽章：
- * - 清單級模式採三段式互動版面：setBaseInfo(全寬預覽項標題 + 精簡清單名／進度列與截止時間，移除 specialTitle 膠囊) +
- *   頂層右側勾選圓鈕 addAction(✓) + 底部 addHiddenAction + setTextButtons（3 顆或 1 顆膠囊按鈕），
- *   移除 setHintInfo 且不呼叫 setProgressBar / setStepProgress。
- * - 單項目模式於非臨期態採純圖示瘦身膠囊搭配右側圓鈕（✓ / ↶）；臨期 <= 30 分鐘且非反悔態時，
- *   大小島同步顯示柔和琥珀橘剩餘進度環，右側先加入透明系統圓底搭配內縮自繪小圓的時鐘加時鈕（左），
- *   再加入琥珀橘主勾選圓鈕（右）。
- * - 所有靜默更新、反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false)。
+ * 第一優先層 (小米 / HyperOS): 複用經實機驗證之 hyperisland_kit:0.4.5 焦點通知與進度環簽章 (ADR-016):
+ * - 清單級模式採三段式互動版面: setBaseInfo(全寬預覽項標題 + 精簡清單名／進度列與截止時間, 移除 specialTitle 膠囊) +
+ *   頂層右側勾選圓鈕 addAction(✓, 畫布自繪深色毛玻璃圓底與柔和半透明白細邊框並配透明 actionBgColor) +
+ *   底部 addHiddenAction + setTextButtons (3 顆或 1 顆膠囊按鈕),
+ *   移除 setHintInfo 且不呼叫 setProgressBar / setStepProgress.
+ * - 單項目模式於非臨期態採純圖示瘦身膠囊搭配右側圓鈕 (✓ / ↶); 臨期 <= 30 分鐘且非反悔態時,
+ *   大小島同步顯示柔和琥珀橘剩餘進度環, 頂層動作列依 HyperOS 3 由左至右規則先註冊純文字中性系統灰膠囊鈕
+ *   (+30 分 / +30m, type = 2, #3E3E40, actions[0]) 再註冊主勾選圓鈕 (✓, actions[1]),
+ *   使實機呈現 [+30 分] [✓], 不使用底部滿寬文字按鈕列.
+ * - 所有靜默更新, 反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false).
  */
 class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
@@ -252,7 +270,11 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                         accentArgb = effectiveButtonSeedArgb,
                         isPendingCloseUndo = false,
                     )
-                    val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(circleStyle.iconStrokeArgb)
+                    val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(
+                        strokeColorArgb = circleStyle.iconStrokeArgb,
+                        backgroundColorArgb = circleStyle.circleFillArgb,
+                        borderColorArgb = circleStyle.circleBorderArgb,
+                    )
                     if (checkBitmap != null) {
                         val doneCircleAction = HyperAction(
                             key = HYPER_ISLAND_CHECKLIST_DONE_ACTION_KEY,
@@ -266,43 +288,32 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                     }
                 }
             } else {
-                hyperIslandBuilder.setBaseInfo(
-                    title = displayTitle,
-                    content = displayContent,
-                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                val singleItemLayout = resolveSingleItemActionLayout(
+                    snapshot = snapshot,
+                    hasPrimaryAction = itemActionPendingIntent != null && itemActionLabel != null,
+                    hasExtendAction = extend30mPendingIntent != null,
                 )
-
-                if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
-                    val extendStyle = resolveItemExtendCircleActionStyle()
-                    val extendBitmap = EmojiIconRenderer.createExtend30mIconBitmap(
-                        strokeColorArgb = extendStyle.iconStrokeArgb,
-                    )
-                    if (extendBitmap != null) {
-                        val extendCircleAction = HyperAction(
-                            key = HYPER_ISLAND_ITEM_EXTEND_KEY,
-                            title = extend30mLabel,
-                            bitmap = extendBitmap,
-                            pendingIntent = extend30mPendingIntent,
-                            actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
-                            actionBgColor = extendStyle.actionBgColorHex,
-                        )
-                        hyperIslandBuilder.addAction(extendCircleAction)
-                    }
-                }
-
-                if (itemActionPendingIntent != null && itemActionLabel != null) {
+                val itemAction = if (itemActionPendingIntent != null && itemActionLabel != null) {
                     val circleStyle = resolveItemCircleActionStyle(
                         accentArgb = snapshot.accentArgb,
                         isPendingCloseUndo = snapshot.isPendingCloseUndo,
                         isExpiringSoon = snapshot.isExpiringSoon,
                     )
                     val actionBitmap = if (snapshot.isPendingCloseUndo) {
-                        EmojiIconRenderer.renderUndoIconBitmap(circleStyle.iconStrokeArgb)
+                        EmojiIconRenderer.renderUndoIconBitmap(
+                            strokeColorArgb = circleStyle.iconStrokeArgb,
+                            backgroundColorArgb = circleStyle.circleFillArgb,
+                            borderColorArgb = circleStyle.circleBorderArgb,
+                        )
                     } else {
-                        EmojiIconRenderer.renderCheckIconBitmap(circleStyle.iconStrokeArgb)
+                        EmojiIconRenderer.renderCheckIconBitmap(
+                            strokeColorArgb = circleStyle.iconStrokeArgb,
+                            backgroundColorArgb = circleStyle.circleFillArgb,
+                            borderColorArgb = circleStyle.circleBorderArgb,
+                        )
                     }
                     if (actionBitmap != null) {
-                        val itemAction = HyperAction(
+                        HyperAction(
                             key = HYPER_ISLAND_ITEM_ACTION_KEY,
                             title = itemActionLabel,
                             bitmap = actionBitmap,
@@ -310,7 +321,49 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                             actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
                             actionBgColor = circleStyle.actionBgColorHex,
                         )
-                        hyperIslandBuilder.addAction(itemAction)
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+                val extendCapsuleAction = if (
+                    singleItemLayout.showExtendCapsule &&
+                    extend30mPendingIntent != null &&
+                    singleItemLayout.extendCapsuleColors != null
+                ) {
+                    val extendColors = singleItemLayout.extendCapsuleColors
+                    HyperAction(
+                        key = HYPER_ISLAND_ITEM_EXTEND_KEY,
+                        title = extend30mLabel,
+                        pendingIntent = extend30mPendingIntent,
+                        actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
+                        bgColor = extendColors.bgColor,
+                        bgColorDark = extendColors.bgColorDark,
+                        titleColor = extendColors.titleColor,
+                        titleColorDark = extendColors.titleColorDark,
+                    )
+                } else {
+                    null
+                }
+                hyperIslandBuilder.setBaseInfo(
+                    title = displayTitle,
+                    content = displayContent,
+                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                )
+
+                for (slot in singleItemLayout.topLevelActionOrder) {
+                    when (slot) {
+                        HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE -> {
+                            if (itemAction != null) {
+                                hyperIslandBuilder.addAction(itemAction)
+                            }
+                        }
+                        HyperIslandSingleItemActionSlot.EXTEND_30M -> {
+                            if (extendCapsuleAction != null) {
+                                hyperIslandBuilder.addAction(extendCapsuleAction)
+                            }
+                        }
                     }
                 }
             }
@@ -429,9 +482,11 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         private const val CONTRAST_LIGHT_TEXT_HEX = "#FFFFFF"
         private const val CONTRAST_DARK_TEXT_HEX = "#111111"
 
+        internal const val TRANSPARENT_ACTION_BG_HEX = "#00000000"
+        internal const val GLASS_CIRCLE_BORDER_ARGB: Int = 0x59FFFFFF
         internal const val GLASS_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
         internal const val GLASS_ICON_STROKE_HEX = "#F2F4F7"
-        internal const val TRANSPARENT_ACTION_BG_HEX = "#00000000"
+        internal const val ITEM_EXTEND_CAPSULE_BG_HEX = "#3E3E40"
         internal const val UNDO_GLASS_BG_ARGB: Int = 0xFF4B5563.toInt()
         internal const val UNDO_GLASS_BG_HEX = "#4B5563"
         internal const val EXPIRING_AMBER_ACCENT_ARGB: Int = 0xFFF59E0B.toInt()
@@ -591,10 +646,43 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             )
         }
 
-        internal fun resolveItemExtendCircleActionStyle(): HyperIslandCircleActionStyle {
-            return HyperIslandCircleActionStyle(
-                actionBgColorHex = TRANSPARENT_ACTION_BG_HEX,
-                iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
+        internal fun resolveItemExpiringExtendCapsuleColors(): HyperIslandActionColors {
+            return HyperIslandActionColors(
+                bgColor = ITEM_EXTEND_CAPSULE_BG_HEX,
+                bgColorDark = ITEM_EXTEND_CAPSULE_BG_HEX,
+                titleColor = CONTRAST_LIGHT_TEXT_HEX,
+                titleColorDark = CONTRAST_LIGHT_TEXT_HEX,
+            )
+        }
+
+        internal fun resolveSingleItemActionLayout(
+            snapshot: LiveSessionRenderSnapshot,
+            hasPrimaryAction: Boolean,
+            hasExtendAction: Boolean,
+        ): HyperIslandSingleItemActionLayout {
+            val showExtendCapsule =
+                snapshot.isItemSession &&
+                snapshot.isExpiringSoon &&
+                !snapshot.isPendingCloseUndo &&
+                hasExtendAction
+            val topLevelActionOrder = buildList(2) {
+                if (showExtendCapsule) {
+                    add(HyperIslandSingleItemActionSlot.EXTEND_30M)
+                }
+                if (hasPrimaryAction) {
+                    add(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE)
+                }
+            }
+            return HyperIslandSingleItemActionLayout(
+                topLevelActionCount = topLevelActionOrder.size,
+                textButtonCount = 0,
+                showExtendCapsule = showExtendCapsule,
+                extendCapsuleColors = if (showExtendCapsule) {
+                    resolveItemExpiringExtendCapsuleColors()
+                } else {
+                    null
+                },
+                topLevelActionOrder = topLevelActionOrder,
             )
         }
 
@@ -605,7 +693,10 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         ): HyperIslandCircleActionStyle {
             if (isPendingCloseUndo) {
                 return HyperIslandCircleActionStyle(
-                    actionBgColorHex = UNDO_GLASS_BG_HEX,
+                    actionBgColorHex = TRANSPARENT_ACTION_BG_HEX,
+                    circleFillArgb = UNDO_GLASS_BG_ARGB,
+                    circleFillHex = UNDO_GLASS_BG_HEX,
+                    circleBorderArgb = GLASS_CIRCLE_BORDER_ARGB,
                     iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
                 )
             }
@@ -616,7 +707,10 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             )
             val normalizedBg = normalizeDarkGlassButtonBgArgb(seedArgb)
             return HyperIslandCircleActionStyle(
-                actionBgColorHex = ThemeColorMath.formatHex(normalizedBg),
+                actionBgColorHex = TRANSPARENT_ACTION_BG_HEX,
+                circleFillArgb = normalizedBg,
+                circleFillHex = ThemeColorMath.formatHex(normalizedBg),
+                circleBorderArgb = GLASS_CIRCLE_BORDER_ARGB,
                 iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
             )
         }

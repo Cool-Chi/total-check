@@ -706,7 +706,11 @@ object LiveUpdatePocTester {
                 accentArgb = HYPER_ISLAND_EXP_F_BLUE_ARGB,
                 isPendingCloseUndo = false,
             )
-            val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(circleStyle.iconStrokeArgb)
+            val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(
+                strokeColorArgb = circleStyle.iconStrokeArgb,
+                backgroundColorArgb = circleStyle.circleFillArgb,
+                borderColorArgb = circleStyle.circleBorderArgb,
+            )
             val capsuleColors = HyperIslandLiveRenderer.resolveItemActionColors(
                 accentArgb = HYPER_ISLAND_EXP_F_BLUE_ARGB,
                 isPendingCloseUndo = true,
@@ -884,7 +888,11 @@ object LiveUpdatePocTester {
                 accentArgb = HYPER_ISLAND_EXP_G_AMBER_ARGB,
                 isPendingCloseUndo = false,
             )
-            val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(circleStyle.iconStrokeArgb)
+            val checkBitmap = EmojiIconRenderer.renderCheckIconBitmap(
+                strokeColorArgb = circleStyle.iconStrokeArgb,
+                backgroundColorArgb = circleStyle.circleFillArgb,
+                borderColorArgb = circleStyle.circleBorderArgb,
+            )
             val hintAction = if (checkBitmap != null) {
                 HyperAction(
                     key = HYPER_ISLAND_POC_G_HINT_KEY,
