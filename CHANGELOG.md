@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [v1.2.4] - 2026-12-27
+
+> 體驗修復與互動強化 Part 3: 修正超級島清單展開態文字截斷與垂直偏移, 並將單項目臨期加時按鈕縮小為精緻次要小圓鈕以突出主要勾選操作.
+
+### 修復與體驗改善
+- **清單即時動態展開態標題全寬與垂直置中 (#1)**:
+  - 移除清單展開態 `setBaseInfo` 同行擠壓寬度且抬高盒高的 `specialTitle` 膠囊參數, 讓當前預覽項目名稱獨佔完整水平寬度並與左側圖示及右側勾選圓鈕垂直居中對齊.
+  - 精簡內文副標格式與繁中步進提示 (`live_checklist_step_indicator` 精簡為 `%1$d/%2$d`), 自然整合受限長度之清單名稱 (超過 8 字元自動以省略號截斷) 與精簡進度/結束時間, 並同步維持 Android 16 與傳統進行中通知降級渲染語意一致 (`ADR-016`).
+  - 修正左側 Emoji 圖示渲染改採 `Paint.getTextBounds` 實際字形邊界計算垂直居中基線 (空邊界安全回退 `fontMetrics`), 消除非對稱 Emoji 上下偏移.
+- **縮小單項目臨期加時 (`+30m`) 按鈕視覺層級 (#3)**:
+  - 臨期加時動作改採透明系統圓底 (`#00000000`), 並於 `96x96` 畫布內自繪半徑 `0.34f` 之柔和半透明小圓底與等比縮小時鐘加號圖示, 在維持完整觸控熱區下呈現精緻次要臨時鈕, 不與右側主要勾選圓鈕搶焦 (`ADR-017`).
+
+### 測試與工程品質
+- **純 JVM 單元測試補強**: 新增 `HyperIslandLayoutAndIconMathTest` (9 項) 並更新 `LiveSessionCoordinatorTest`, 驗證展開態無 `specialTitle`, 精簡清單名稱與進度副標, Emoji 垂直居中基線數學, 臨期加時透明系統圓底色與內縮幾何收斂 (累計 22 suites / 202 tests 全過, `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.3] - 2026-12-27
 
 > 體驗修復與互動強化 Part 2: 資訊卡設定面板獨立第 5 張「即時通知」卡片, 並將啟用即時通知之清單與單項目鈴鐺升級為動態波弧實心鈴鐺以強化視覺辨識.
@@ -118,7 +133,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.3...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.4...HEAD
+[v1.2.4]: https://github.com/Cool-Chi/total-check/compare/v1.2.3...v1.2.4
 [v1.2.3]: https://github.com/Cool-Chi/total-check/compare/v1.2.2...v1.2.3
 [v1.2.2]: https://github.com/Cool-Chi/total-check/compare/v1.2.1...v1.2.2
 [v1.2.1]: https://github.com/Cool-Chi/total-check/compare/v1.2.0...v1.2.1
