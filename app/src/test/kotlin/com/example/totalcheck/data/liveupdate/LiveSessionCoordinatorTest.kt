@@ -1666,14 +1666,14 @@ class LiveSessionCoordinatorTest {
 
         // STEP_LOCATOR progress line (ZH & EN)
         assertEquals(
-            "○●○○ 第 2/4 項 · 至 22:30",
+            "○●○○ 2/4 · 至 22:30",
             LiveChecklistVisualFormatter.formatChecklistProgressLine(
                 style = LiveProgressBarStyle.STEP_LOCATOR,
                 checkedCount = 1,
                 totalCount = 5,
                 previewIndex = 1,
                 uncheckedCount = 4,
-                stepIndicatorText = "第 2/4 項",
+                stepIndicatorText = "2/4",
                 untilCompactText = "至 22:30",
             ),
         )

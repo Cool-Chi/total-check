@@ -30,13 +30,20 @@ internal data class HyperIslandFloatConfig(
     val reopen: Boolean,
 )
 
+internal data class HyperIslandChecklistBaseInfo(
+    val title: String,
+    val specialTitle: String?,
+    val content: String,
+)
+
 /**
  * 第一優先層（小米 / HyperOS）：複用經實機驗證之 hyperisland_kit:0.4.5 焦點通知與進度環簽章：
- * - 清單級模式採三段式互動版面：setBaseInfo(預覽項標題 + 清單名膠囊 + 風格進度列與截止時間) +
+ * - 清單級模式採三段式互動版面：setBaseInfo(全寬預覽項標題 + 精簡清單名／進度列與截止時間，移除 specialTitle 膠囊) +
  *   頂層右側勾選圓鈕 addAction(✓) + 底部 addHiddenAction + setTextButtons（3 顆或 1 顆膠囊按鈕），
  *   移除 setHintInfo 且不呼叫 setProgressBar / setStepProgress。
  * - 單項目模式於非臨期態採純圖示瘦身膠囊搭配右側圓鈕（✓ / ↶）；臨期 <= 30 分鐘且非反悔態時，
- *   大小島同步顯示柔和琥珀橘剩餘進度環，右側先加入中性深灰時鐘加時圓鈕（左）再加入琥珀橘勾選圓鈕（右）。
+ *   大小島同步顯示柔和琥珀橘剩餘進度環，右側先加入透明系統圓底搭配內縮自繪小圓的時鐘加時鈕（左），
+ *   再加入琥珀橘主勾選圓鈕（右）。
  * - 所有靜默更新、反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false)。
  */
 class HyperIslandLiveRenderer : LiveSurfaceRenderer {
@@ -226,13 +233,14 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                     hyperIslandBuilder.addHiddenAction(button)
                 }
 
+                val checklistBaseInfo = resolveChecklistBaseInfo(
+                    displayTitle = displayTitle,
+                    displayContent = displayContent,
+                )
                 hyperIslandBuilder.setBaseInfo(
-                    title = displayTitle,
-                    specialTitle = snapshot.title,
-                    content = displayContent,
+                    title = checklistBaseInfo.title,
+                    content = checklistBaseInfo.content,
                     pictureKey = HYPER_ISLAND_PIC_KEY,
-                    colorSpecialBg = SPECIAL_TITLE_BG_HEX,
-                    colorSpecialTitle = GLASS_ICON_STROKE_HEX,
                 )
 
                 if (textButtons.isNotEmpty()) {
@@ -265,7 +273,10 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 )
 
                 if (snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
-                    val extendBitmap = EmojiIconRenderer.createExtend30mIconBitmap(GLASS_ICON_STROKE_ARGB)
+                    val extendStyle = resolveItemExtendCircleActionStyle()
+                    val extendBitmap = EmojiIconRenderer.createExtend30mIconBitmap(
+                        strokeColorArgb = extendStyle.iconStrokeArgb,
+                    )
                     if (extendBitmap != null) {
                         val extendCircleAction = HyperAction(
                             key = HYPER_ISLAND_ITEM_EXTEND_KEY,
@@ -273,7 +284,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                             bitmap = extendBitmap,
                             pendingIntent = extend30mPendingIntent,
                             actionIntentType = ACTION_INTENT_TYPE_BROADCAST,
-                            actionBgColor = UNDO_GLASS_BG_HEX,
+                            actionBgColor = extendStyle.actionBgColorHex,
                         )
                         hyperIslandBuilder.addAction(extendCircleAction)
                     }
@@ -420,7 +431,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
 
         internal const val GLASS_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
         internal const val GLASS_ICON_STROKE_HEX = "#F2F4F7"
-        internal const val SPECIAL_TITLE_BG_HEX = "#33FFFFFF"
+        internal const val TRANSPARENT_ACTION_BG_HEX = "#00000000"
         internal const val UNDO_GLASS_BG_ARGB: Int = 0xFF4B5563.toInt()
         internal const val UNDO_GLASS_BG_HEX = "#4B5563"
         internal const val EXPIRING_AMBER_ACCENT_ARGB: Int = 0xFFF59E0B.toInt()
@@ -566,6 +577,24 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 enableFloat = !suppressFloat,
                 islandFirstFloat = !suppressFloat,
                 reopen = false,
+            )
+        }
+
+        internal fun resolveChecklistBaseInfo(
+            displayTitle: String,
+            displayContent: String,
+        ): HyperIslandChecklistBaseInfo {
+            return HyperIslandChecklistBaseInfo(
+                title = displayTitle,
+                specialTitle = null,
+                content = displayContent,
+            )
+        }
+
+        internal fun resolveItemExtendCircleActionStyle(): HyperIslandCircleActionStyle {
+            return HyperIslandCircleActionStyle(
+                actionBgColorHex = TRANSPARENT_ACTION_BG_HEX,
+                iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
             )
         }
 

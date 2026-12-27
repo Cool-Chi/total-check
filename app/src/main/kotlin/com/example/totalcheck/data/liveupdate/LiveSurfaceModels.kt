@@ -121,10 +121,25 @@ object LiveChecklistVisualFormatter {
 
     const val DEFAULT_CONTINUOUS_SLOTS = 5
     const val DEFAULT_MAX_VISIBLE_DOTS = 6
+    internal const val MAX_COMPACT_CHECKLIST_TITLE_CHARS = 8
     private const val BLOCK_FILLED = '▓'
     private const val BLOCK_EMPTY = '░'
     private const val DOT_CURRENT = '●'
     private const val DOT_OTHER = '○'
+    private const val ELLIPSIS_CHAR = '…'
+
+    internal fun compactChecklistTitle(
+        rawTitle: String?,
+        maxChars: Int = MAX_COMPACT_CHECKLIST_TITLE_CHARS,
+    ): String? {
+        val cleaned = rawTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val safeMax = maxChars.coerceAtLeast(2)
+        return if (cleaned.length <= safeMax) {
+            cleaned
+        } else {
+            cleaned.take(safeMax - 1) + ELLIPSIS_CHAR
+        }
+    }
 
     fun formatContinuousBar(
         checkedCount: Int,
@@ -185,9 +200,11 @@ object LiveChecklistVisualFormatter {
         uncheckedCount: Int,
         stepIndicatorText: String?,
         untilCompactText: String,
+        checklistTitle: String? = null,
     ): String {
-        if (totalCount <= 0) return untilCompactText
-        return when (style) {
+        val titlePrefix = compactChecklistTitle(checklistTitle)?.let { "$it · " }.orEmpty()
+        if (totalCount <= 0) return "$titlePrefix$untilCompactText"
+        val progressBody = when (style) {
             LiveProgressBarStyle.CONTINUOUS -> {
                 val bar = formatContinuousBar(checkedCount = checkedCount, totalCount = totalCount)
                 val safeChecked = checkedCount.coerceIn(0, totalCount)
@@ -212,6 +229,7 @@ object LiveChecklistVisualFormatter {
                 }
             }
         }
+        return "$titlePrefix$progressBody"
     }
 }
 
@@ -653,6 +671,10 @@ internal object LiveSessionSurfaceHelper {
         } else {
             null
         }
+        val compactTitle = snapshot.title.trim().takeIf { title ->
+            val previewTitle = snapshot.resolvedPreviewItemTitle?.trim()
+            previewTitle != null && title.isNotEmpty() && title != previewTitle
+        }
         return LiveChecklistVisualFormatter.formatChecklistProgressLine(
             style = snapshot.progressBarStyle,
             checkedCount = snapshot.safeCheckedCount,
@@ -661,6 +683,7 @@ internal object LiveSessionSurfaceHelper {
             uncheckedCount = snapshot.safeUncheckedCount,
             stepIndicatorText = stepIndicator,
             untilCompactText = untilCompact,
+            checklistTitle = compactTitle,
         )
     }
 
