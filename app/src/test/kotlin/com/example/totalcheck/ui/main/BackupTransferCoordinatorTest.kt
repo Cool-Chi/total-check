@@ -106,11 +106,11 @@ class BackupTransferCoordinatorTest {
             preferences = prefs,
             tagPool = prefs.tagPoolFlow,
             checklistTagPools = prefs.checklistTagPoolsFlow,
-            selectedChecklistIdProvider = { 1L },
-            sharingStarted = SharingStarted.Eagerly,
         )
-        tagFilterCoordinator.selectFilterTag("重要")
-        assertEquals(setOf("重要"), tagFilterCoordinator.filterState.value.selectedTags)
+        tagFilterCoordinator.selectFilterTag("重要", checklistId = 1L)
+        tagFilterCoordinator.toggleFilterUncheckedOnly(2L)
+        assertEquals(setOf("重要"), tagFilterCoordinator.filterStateFor(1L).selectedTags)
+        assertEquals(true, tagFilterCoordinator.filterStateFor(2L).showUncheckedOnly)
 
         val payload = samplePayload()
         repo.onImportAppBackupOverwrite = { p, _ ->
@@ -176,8 +176,8 @@ class BackupTransferCoordinatorTest {
         assertEquals(1, outcome.archivedItemCount)
         assertEquals(1, outcome.globalTagCount)
 
-        // Filter state cleared and checklist tag pool/display config mapped to new DB checklistId=42
-        assertTrue(tagFilterCoordinator.filterState.value.selectedTags.isEmpty())
+        // Filter state map cleared and checklist tag pool/display config mapped to new DB checklistId=42
+        assertEquals(emptyMap<Long, ChecklistFilterState>(), tagFilterCoordinator.filterStatesByChecklist.value)
         assertEquals(listOf(42L), scrolledIds)
         assertEquals(1, restoredThemes.size)
         assertFalse(restoredThemes.first().isDarkMode)
@@ -210,10 +210,9 @@ class BackupTransferCoordinatorTest {
             preferences = prefs,
             tagPool = prefs.tagPoolFlow,
             checklistTagPools = prefs.checklistTagPoolsFlow,
-            selectedChecklistIdProvider = { 1L },
-            sharingStarted = SharingStarted.Eagerly,
         )
-        tagFilterCoordinator.selectFilterTag("重要")
+        tagFilterCoordinator.selectFilterTag("重要", checklistId = 1L)
+        tagFilterCoordinator.toggleFilterUncheckedOnly(2L)
 
         val payload = samplePayload()
         repo.onImportAppBackupOverwrite = { p, _ ->
@@ -268,7 +267,8 @@ class BackupTransferCoordinatorTest {
         assertFalse(themeRestored)
         assertFalse(scrolled)
         assertEquals(0, widgetPort.dataChangeCount)
-        assertEquals(setOf("重要"), tagFilterCoordinator.filterState.value.selectedTags)
+        assertEquals(setOf("重要"), tagFilterCoordinator.filterStateFor(1L).selectedTags)
+        assertEquals(true, tagFilterCoordinator.filterStateFor(2L).showUncheckedOnly)
         store.closeAndJoin()
     }
 

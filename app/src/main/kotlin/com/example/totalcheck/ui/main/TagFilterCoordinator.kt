@@ -7,11 +7,8 @@ import com.example.totalcheck.data.model.TagScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -20,7 +17,7 @@ data class DeletedTagSnapshot(
     val checklistId: Long?,
     val poolIndex: Int,
     val previousTagsByItemId: Map<Long, String>,
-    val wasActiveFilterTag: Boolean,
+    val affectedFilterChecklistIds: Set<Long> = emptySet(),
 )
 
 sealed interface QuickTagToggleResult {
@@ -47,68 +44,74 @@ internal class TagFilterCoordinator(
     private val preferences: MainPreferencesPort,
     private val tagPool: StateFlow<List<TagDefinition>>,
     private val checklistTagPools: StateFlow<Map<Long, List<TagDefinition>>>,
-    private val selectedChecklistIdProvider: () -> Long?,
-    sharingStarted: SharingStarted = SharingStarted.WhileSubscribed(5_000),
 ) {
     private val lastAddedTagTokenByChecklist = HashMap<Long, String>()
 
-    private val _filterState = MutableStateFlow(ChecklistFilterState())
-    val filterState: StateFlow<ChecklistFilterState> = _filterState.asStateFlow()
+    private val _filterStatesByChecklist =
+        MutableStateFlow<Map<Long, ChecklistFilterState>>(emptyMap())
+    val filterStatesByChecklist: StateFlow<Map<Long, ChecklistFilterState>> =
+        _filterStatesByChecklist.asStateFlow()
 
-    val showUncheckedOnly: StateFlow<Boolean> = _filterState
-        .map { it.showUncheckedOnly }
-        .stateIn(
-            scope = scope,
-            started = sharingStarted,
-            initialValue = false,
-        )
+    fun filterStateFor(checklistId: Long): ChecklistFilterState =
+        _filterStatesByChecklist.value[checklistId] ?: ChecklistFilterState()
 
-    fun clearForeignChecklistTagFilter(activeChecklistId: Long) {
-        _filterState.update { current ->
-            val ownerId = current.selectedTagChecklistId
-            if (ownerId != null && ownerId != activeChecklistId) {
-                val remaining = current.selectedTags.filterNotTo(LinkedHashSet()) {
-                    TagCatalog.isChecklistTagToken(it)
-                }
-                current.copy(
-                    selectedTags = remaining,
-                    selectedTagChecklistId = null,
-                )
+    private fun updateChecklistFilter(
+        checklistId: Long,
+        transform: (ChecklistFilterState) -> ChecklistFilterState,
+    ) {
+        if (checklistId <= 0L) return
+        _filterStatesByChecklist.update { currentMap ->
+            val prev = currentMap[checklistId] ?: ChecklistFilterState()
+            val next = transform(prev)
+            if (next == ChecklistFilterState()) {
+                if (checklistId in currentMap) currentMap - checklistId else currentMap
+            } else if (next == prev && checklistId in currentMap) {
+                currentMap
             } else {
-                current
+                currentMap + (checklistId to next)
             }
         }
     }
 
     fun onChecklistDeleted(checklistId: Long) {
         lastAddedTagTokenByChecklist.remove(checklistId)
+        _filterStatesByChecklist.update { currentMap ->
+            if (checklistId in currentMap) currentMap - checklistId else currentMap
+        }
     }
 
     fun clearAllForOverwrite() {
-        _filterState.value = ChecklistFilterState()
+        _filterStatesByChecklist.value = emptyMap()
         lastAddedTagTokenByChecklist.clear()
     }
 
-    fun toggleFilterUncheckedOnly() {
-        _filterState.update { it.copy(showUncheckedOnly = !it.showUncheckedOnly) }
+    fun toggleFilterUncheckedOnly(checklistId: Long) {
+        updateChecklistFilter(checklistId) { it.copy(showUncheckedOnly = !it.showUncheckedOnly) }
     }
 
-    fun updateCategoryFilter(categories: Set<String>) {
-        _filterState.update { it.copy(selectedCategories = categories) }
+    fun updateCategoryFilter(checklistId: Long, categories: Set<String>) {
+        updateChecklistFilter(checklistId) { it.copy(selectedCategories = categories) }
     }
 
-    fun updateTagFilter(tags: Set<String>) {
-        _filterState.update { it.copy(selectedTags = tags) }
+    fun updateTagFilter(checklistId: Long, tags: Set<String>) {
+        updateChecklistFilter(checklistId) { current ->
+            val hasChecklistTag = tags.any { TagCatalog.isChecklistTagToken(it) }
+            current.copy(
+                selectedTags = tags,
+                selectedTagChecklistId = if (hasChecklistTag) checklistId else null,
+            )
+        }
     }
 
-    fun selectFilterTag(tagToken: String?, checklistId: Long? = null) {
+    fun selectFilterTag(tagToken: String?, checklistId: Long) {
+        if (checklistId <= 0L) return
         val clean = tagToken?.let { TagCatalog.sanitizeTagToken(it) }?.takeIf { it.isNotEmpty() }
         val scopedChecklistId = if (clean != null && TagCatalog.isChecklistTagToken(clean)) {
-            checklistId ?: selectedChecklistIdProvider()
+            checklistId
         } else {
             null
         }
-        _filterState.update { current ->
+        updateChecklistFilter(checklistId) { current ->
             current.copy(
                 selectedTags = if (clean == null) emptySet() else setOf(clean),
                 selectedTagChecklistId = scopedChecklistId,
@@ -116,12 +119,15 @@ internal class TagFilterCoordinator(
         }
     }
 
-    fun updateSearchQueryFilter(query: String) {
-        _filterState.update { it.copy(searchQuery = query) }
+    fun updateSearchQueryFilter(checklistId: Long, query: String) {
+        updateChecklistFilter(checklistId) { it.copy(searchQuery = query) }
     }
 
-    fun clearAllFilters() {
-        _filterState.value = ChecklistFilterState()
+    fun clearAllFilters(checklistId: Long) {
+        if (checklistId <= 0L) return
+        _filterStatesByChecklist.update { currentMap ->
+            if (checklistId in currentMap) currentMap - checklistId else currentMap
+        }
     }
 
     fun createTagInPool(
@@ -188,21 +194,29 @@ internal class TagFilterCoordinator(
         val newToken = TagCatalog.encodeTagToken(cleanNewName, scope)
 
         val seq = overlayStore.nextMutationSeq()
-        var isFilterAffected = false
+        val affectedFilterChecklistIds = LinkedHashSet<Long>()
         val affectedLastAddedKeys = ArrayList<Long>()
         val optimisticUpdated = LinkedHashMap<Long, String>()
 
         if (oldToken != newToken) {
-            val activeFilter = _filterState.value
-            isFilterAffected = oldToken in activeFilter.selectedTags &&
-                (targetChecklistId == null || activeFilter.selectedTagChecklistId == targetChecklistId)
-            if (isFilterAffected) {
-                _filterState.update { current ->
-                    val nextTags = current.selectedTags
-                        .map { token -> if (token == oldToken) newToken else token }
-                        .toSet()
-                    current.copy(selectedTags = nextTags)
+            _filterStatesByChecklist.update { currentMap ->
+                affectedFilterChecklistIds.clear()
+                var changed = false
+                val updated = LinkedHashMap<Long, ChecklistFilterState>(currentMap.size)
+                for ((cid, state) in currentMap) {
+                    val matchesScope = targetChecklistId == null || cid == targetChecklistId
+                    if (matchesScope && oldToken in state.selectedTags) {
+                        affectedFilterChecklistIds.add(cid)
+                        val nextTags = state.selectedTags
+                            .map { token -> if (token == oldToken) newToken else token }
+                            .toSet()
+                        updated[cid] = state.copy(selectedTags = nextTags)
+                        changed = true
+                    } else {
+                        updated[cid] = state
+                    }
                 }
+                if (changed) updated else currentMap
             }
 
             if (targetChecklistId != null) {
@@ -235,18 +249,25 @@ internal class TagFilterCoordinator(
         }
 
         fun rollbackOptimisticTagRename() {
-            if (isFilterAffected) {
-                _filterState.update { current ->
-                    if (newToken in current.selectedTags &&
-                        (targetChecklistId == null || current.selectedTagChecklistId == targetChecklistId)
-                    ) {
-                        val reverted = current.selectedTags
-                            .map { token -> if (token == newToken) oldToken else token }
-                            .toSet()
-                        current.copy(selectedTags = reverted)
-                    } else {
-                        current
+            if (affectedFilterChecklistIds.isNotEmpty()) {
+                _filterStatesByChecklist.update { currentMap ->
+                    var changed = false
+                    val reverted = LinkedHashMap<Long, ChecklistFilterState>(currentMap.size)
+                    for ((cid, state) in currentMap) {
+                        if (cid in affectedFilterChecklistIds && newToken in state.selectedTags) {
+                            val revertedTags = state.selectedTags
+                                .map { token -> if (token == newToken) oldToken else token }
+                                .toSet()
+                            val nextState = state.copy(selectedTags = revertedTags)
+                            if (nextState != ChecklistFilterState()) {
+                                reverted[cid] = nextState
+                            }
+                            changed = true
+                        } else {
+                            reverted[cid] = state
+                        }
                     }
+                    if (changed) reverted else currentMap
                 }
             }
             for (key in affectedLastAddedKeys) {
@@ -336,21 +357,33 @@ internal class TagFilterCoordinator(
         if (scope == TagScope.CHECKLIST && (targetChecklistId == null || targetChecklistId <= 0L)) return
 
         val targetToken = TagCatalog.encodeTagToken(cleanName, scope)
-        val prevFilterState = _filterState.value
-        val wasActiveFilterTag = targetToken in prevFilterState.selectedTags &&
-            (targetChecklistId == null || prevFilterState.selectedTagChecklistId == targetChecklistId)
-        if (wasActiveFilterTag) {
-            _filterState.update { current ->
-                val remaining = current.selectedTags - targetToken
-                current.copy(
-                    selectedTags = remaining,
-                    selectedTagChecklistId = if (remaining.none { TagCatalog.isChecklistTagToken(it) }) {
-                        null
-                    } else {
-                        current.selectedTagChecklistId
-                    },
-                )
+        val affectedFilterChecklistIds = LinkedHashSet<Long>()
+        _filterStatesByChecklist.update { currentMap ->
+            affectedFilterChecklistIds.clear()
+            var changed = false
+            val updated = LinkedHashMap<Long, ChecklistFilterState>(currentMap.size)
+            for ((cid, state) in currentMap) {
+                val matchesScope = targetChecklistId == null || cid == targetChecklistId
+                if (matchesScope && targetToken in state.selectedTags) {
+                    affectedFilterChecklistIds.add(cid)
+                    val remaining = state.selectedTags - targetToken
+                    val nextState = state.copy(
+                        selectedTags = remaining,
+                        selectedTagChecklistId = if (remaining.none { TagCatalog.isChecklistTagToken(it) }) {
+                            null
+                        } else {
+                            state.selectedTagChecklistId
+                        },
+                    )
+                    if (nextState != ChecklistFilterState()) {
+                        updated[cid] = nextState
+                    }
+                    changed = true
+                } else {
+                    updated[cid] = state
+                }
             }
+            if (changed) updated else currentMap
         }
 
         val removedLastAddedKeys = ArrayList<Long>()
@@ -400,8 +433,24 @@ internal class TagFilterCoordinator(
             if (opResult.isFailure) {
                 val error = opResult.exceptionOrNull()
                 if (error is CancellationException) throw error
-                if (wasActiveFilterTag) {
-                    _filterState.value = prevFilterState
+                if (affectedFilterChecklistIds.isNotEmpty()) {
+                    _filterStatesByChecklist.update { currentMap ->
+                        val restored = LinkedHashMap<Long, ChecklistFilterState>(currentMap)
+                        for (cid in affectedFilterChecklistIds) {
+                            val current = restored[cid] ?: ChecklistFilterState()
+                            val restoredTags = current.selectedTags + targetToken
+                            val restoredScopedChecklistId = if (TagCatalog.isChecklistTagToken(targetToken)) {
+                                targetChecklistId ?: cid
+                            } else {
+                                current.selectedTagChecklistId
+                            }
+                            restored[cid] = current.copy(
+                                selectedTags = restoredTags,
+                                selectedTagChecklistId = restoredScopedChecklistId,
+                            )
+                        }
+                        restored
+                    }
                 }
                 for (key in removedLastAddedKeys) {
                     lastAddedTagTokenByChecklist[key] = targetToken
@@ -418,7 +467,7 @@ internal class TagFilterCoordinator(
                     checklistId = targetChecklistId,
                     poolIndex = if (removedIndex >= 0) removedIndex else 0,
                     previousTagsByItemId = mergedPrev,
-                    wasActiveFilterTag = wasActiveFilterTag,
+                    affectedFilterChecklistIds = affectedFilterChecklistIds.toSet(),
                 )
             )
         }
@@ -426,14 +475,27 @@ internal class TagFilterCoordinator(
 
     fun restoreDeletedTag(snapshot: DeletedTagSnapshot) {
         val seq = overlayStore.nextMutationSeq()
-        val prevFilterState = _filterState.value
+        val restoredToken = snapshot.tag.storageToken
+        val previousFilterTagsByChecklist = LinkedHashMap<Long, Pair<Set<String>, Long?>>()
         overlayStore.applyOptimisticTags(snapshot.previousTagsByItemId, seq)
-        if (snapshot.wasActiveFilterTag) {
-            _filterState.update { current ->
-                current.copy(
-                    selectedTags = setOf(snapshot.tag.storageToken),
-                    selectedTagChecklistId = snapshot.checklistId,
-                )
+        if (snapshot.affectedFilterChecklistIds.isNotEmpty()) {
+            _filterStatesByChecklist.update { currentMap ->
+                previousFilterTagsByChecklist.clear()
+                val updated = LinkedHashMap<Long, ChecklistFilterState>(currentMap)
+                for (cid in snapshot.affectedFilterChecklistIds) {
+                    val current = updated[cid] ?: ChecklistFilterState()
+                    previousFilterTagsByChecklist[cid] = current.selectedTags to current.selectedTagChecklistId
+                    val nextScopedChecklistId = if (snapshot.tag.scope == TagScope.CHECKLIST) {
+                        snapshot.checklistId ?: cid
+                    } else {
+                        null
+                    }
+                    updated[cid] = current.copy(
+                        selectedTags = setOf(restoredToken),
+                        selectedTagChecklistId = nextScopedChecklistId,
+                    )
+                }
+                updated
             }
         }
         overlayStore.enqueueMutation {
@@ -452,8 +514,23 @@ internal class TagFilterCoordinator(
             if (result.isFailure) {
                 val error = result.exceptionOrNull()
                 if (error is CancellationException) throw error
-                if (snapshot.wasActiveFilterTag) {
-                    _filterState.value = prevFilterState
+                if (previousFilterTagsByChecklist.isNotEmpty()) {
+                    _filterStatesByChecklist.update { currentMap ->
+                        val reverted = LinkedHashMap<Long, ChecklistFilterState>(currentMap)
+                        for ((cid, prevPair) in previousFilterTagsByChecklist) {
+                            val current = reverted[cid] ?: ChecklistFilterState()
+                            val nextState = current.copy(
+                                selectedTags = prevPair.first,
+                                selectedTagChecklistId = prevPair.second,
+                            )
+                            if (nextState == ChecklistFilterState()) {
+                                reverted.remove(cid)
+                            } else {
+                                reverted[cid] = nextState
+                            }
+                        }
+                        reverted
+                    }
                 }
                 overlayStore.rollbackOptimisticTags(snapshot.previousTagsByItemId.keys, seq)
             } else {

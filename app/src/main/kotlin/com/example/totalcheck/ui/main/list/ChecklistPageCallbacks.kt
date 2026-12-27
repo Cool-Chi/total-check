@@ -138,9 +138,9 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             viewModel.resetChecklistDisplayConfig(checklistId)
         }
     }
-    val onToggleFilter = remember(viewModel) {
+    val onToggleFilter = remember(checklistId, viewModel) {
         {
-            viewModel.toggleFilterUncheckedOnly()
+            viewModel.toggleFilterUncheckedOnly(checklistId)
         }
     }
     val onLongClickFilter = remember(checklistId, tactileHaptics) {

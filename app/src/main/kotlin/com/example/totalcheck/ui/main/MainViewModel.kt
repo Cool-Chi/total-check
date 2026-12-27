@@ -111,11 +111,10 @@ class MainViewModel(
         preferences = preferences,
         tagPool = tagPool,
         checklistTagPools = checklistTagPools,
-        selectedChecklistIdProvider = { _selectedChecklistId.value },
     )
 
-    val filterState: StateFlow<ChecklistFilterState> = tagFilterCoordinator.filterState
-    val showUncheckedOnly: StateFlow<Boolean> = tagFilterCoordinator.showUncheckedOnly
+    val filterStatesByChecklist: StateFlow<Map<Long, ChecklistFilterState>> =
+        tagFilterCoordinator.filterStatesByChecklist
 
     private val _isStartupLoading = MutableStateFlow(true)
     val isStartupLoading: StateFlow<Boolean> = _isStartupLoading.asStateFlow()
@@ -204,14 +203,12 @@ class MainViewModel(
 
     fun selectChecklist(checklistId: Long) {
         _selectedChecklistId.value = checklistId
-        tagFilterCoordinator.clearForeignChecklistTagFilter(activeChecklistId = checklistId)
     }
 
     fun selectAndScrollToChecklist(checklistId: Long) {
         if (checklistId <= 0L) return
         _selectedChecklistId.value = checklistId
         _pendingScrollToChecklistId.value = checklistId
-        tagFilterCoordinator.clearForeignChecklistTagFilter(activeChecklistId = checklistId)
     }
 
     fun createChecklist(name: String) {
@@ -404,13 +401,18 @@ class MainViewModel(
 
     // ---- Tag & filter delegation ----
 
-    fun toggleFilterUncheckedOnly() = tagFilterCoordinator.toggleFilterUncheckedOnly()
-    fun updateCategoryFilter(categories: Set<String>) = tagFilterCoordinator.updateCategoryFilter(categories)
-    fun updateTagFilter(tags: Set<String>) = tagFilterCoordinator.updateTagFilter(tags)
-    fun selectFilterTag(tagToken: String?, checklistId: Long? = null) =
+    fun toggleFilterUncheckedOnly(checklistId: Long) =
+        tagFilterCoordinator.toggleFilterUncheckedOnly(checklistId)
+    fun updateCategoryFilter(checklistId: Long, categories: Set<String>) =
+        tagFilterCoordinator.updateCategoryFilter(checklistId, categories)
+    fun updateTagFilter(checklistId: Long, tags: Set<String>) =
+        tagFilterCoordinator.updateTagFilter(checklistId, tags)
+    fun selectFilterTag(tagToken: String?, checklistId: Long) =
         tagFilterCoordinator.selectFilterTag(tagToken, checklistId)
-    fun updateSearchQueryFilter(query: String) = tagFilterCoordinator.updateSearchQueryFilter(query)
-    fun clearAllFilters() = tagFilterCoordinator.clearAllFilters()
+    fun updateSearchQueryFilter(checklistId: Long, query: String) =
+        tagFilterCoordinator.updateSearchQueryFilter(checklistId, query)
+    fun clearAllFilters(checklistId: Long) =
+        tagFilterCoordinator.clearAllFilters(checklistId)
 
     fun createTagInPool(
         name: String,
@@ -490,16 +492,20 @@ class MainViewModel(
         checklistId: Long,
         reorderedVisibleIds: List<Long>,
         showUncheckedOnly: Boolean,
-    ) = overlayStore.reorderChecklistItems(
-        checklistId = checklistId,
-        reorderedVisibleIds = reorderedVisibleIds,
-        isFiltered = showUncheckedOnly || filterState.value.isActive,
-    )
+    ) {
+        val activeFilter = filterStatesByChecklist.value[checklistId] ?: ChecklistFilterState()
+        overlayStore.reorderChecklistItems(
+            checklistId = checklistId,
+            reorderedVisibleIds = reorderedVisibleIds,
+            isFiltered = showUncheckedOnly || activeFilter.isActiveForChecklist(checklistId),
+        )
+    }
 
     fun moveItemByStep(checklistId: Long, itemId: Long, delta: Int, showUncheckedOnly: Boolean) {
+        val activeFilter = filterStatesByChecklist.value[checklistId] ?: ChecklistFilterState()
         val visibleIds = resolveVisibleItemsForReorder(
             currentFullItems = itemsByChecklist.value[checklistId].orEmpty(),
-            activeFilter = filterState.value,
+            activeFilter = activeFilter,
             showUncheckedOnly = showUncheckedOnly,
         ).map { it.id }
         val nextIds = computeMovedByStepIds(visibleIds, itemId, delta) ?: return
@@ -507,9 +513,10 @@ class MainViewModel(
     }
 
     fun moveItemToBottom(checklistId: Long, itemId: Long, showUncheckedOnly: Boolean) {
+        val activeFilter = filterStatesByChecklist.value[checklistId] ?: ChecklistFilterState()
         val visibleIds = resolveVisibleItemsForReorder(
             currentFullItems = itemsByChecklist.value[checklistId].orEmpty(),
-            activeFilter = filterState.value,
+            activeFilter = activeFilter,
             showUncheckedOnly = showUncheckedOnly,
         ).map { it.id }
         val nextIds = computeMovedToBottomIds(visibleIds, itemId) ?: return

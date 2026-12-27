@@ -18,6 +18,7 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.LiveProgressBarStyle
+import com.example.totalcheck.ui.main.ChecklistFilterState
 import com.example.totalcheck.ui.main.ImmutableList
 import com.example.totalcheck.ui.main.ImmutableMap
 import com.example.totalcheck.ui.main.MainViewModel
@@ -46,7 +47,18 @@ internal fun ChecklistPageSlotHost(
     val itemsByChecklist by viewModel.itemsByChecklist.collectAsStateWithLifecycle()
     val archivedItemsByChecklist by viewModel.archivedItemsByChecklist.collectAsStateWithLifecycle()
     val reminderState by viewModel.reminderState.collectAsStateWithLifecycle()
-    val filterState by viewModel.filterState.collectAsStateWithLifecycle()
+    val filterStateFlow = remember(viewModel, checklist.id) {
+        viewModel.filterStatesByChecklist
+            .map { states -> states[checklist.id] ?: ChecklistFilterState() }
+            .distinctUntilChanged()
+    }
+    @SuppressLint("StateFlowValueCalledInComposition")
+    val initialFilterState = remember(viewModel, checklist.id) {
+        viewModel.filterStatesByChecklist.value[checklist.id] ?: ChecklistFilterState()
+    }
+    val filterState by filterStateFlow.collectAsStateWithLifecycle(
+        initialValue = initialFilterState
+    )
     val tagPool by viewModel.tagPool.collectAsStateWithLifecycle()
     val checklistTagPools by viewModel.checklistTagPools.collectAsStateWithLifecycle()
     val checklistDisplayConfigs by viewModel.checklistDisplayConfigs.collectAsStateWithLifecycle()

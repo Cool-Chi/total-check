@@ -566,8 +566,13 @@ private fun TotalCheckSkeletonHost(
     val density = LocalDensity.current
     val navBarInsets = WindowInsets.navigationBars
     val itemsByChecklist by viewModel.itemsByChecklist.collectAsStateWithLifecycle()
-    val showUncheckedOnly by viewModel.showUncheckedOnly.collectAsStateWithLifecycle()
+    val filterStatesByChecklist by viewModel.filterStatesByChecklist.collectAsStateWithLifecycle()
     val selectedChecklistId by viewModel.selectedChecklistId.collectAsStateWithLifecycle()
+    val activeSkeletonChecklistId = pendingScrollToChecklistId ?: selectedChecklistId
+    val resolvedSkeletonChecklistId = activeSkeletonChecklistId ?: checklists.firstOrNull()?.id
+    val showUncheckedOnly = resolvedSkeletonChecklistId
+        ?.let { filterStatesByChecklist[it]?.showUncheckedOnly }
+        ?: false
 
     val skeletonBottomPadDp = with(density) {
         (navBarInsets.getBottom(density).toFloat() + coordinator.quickBarBodyHeightHolder.value).toDp()
@@ -577,7 +582,7 @@ private fun TotalCheckSkeletonHost(
         checklists = checklists,
         itemsByChecklist = itemsByChecklist,
         showUncheckedOnly = showUncheckedOnly,
-        activeChecklistId = pendingScrollToChecklistId ?: selectedChecklistId,
+        activeChecklistId = activeSkeletonChecklistId,
         modifier = Modifier
             .fillMaxSize()
             .zIndex(10f)

@@ -203,12 +203,18 @@ class MainViewModelAndStateTest {
     fun tagFilterCoordinator_updateTagInPoolRollsBackWhenPreferencesRejectsOrThrows() = runTest(UnconfinedTestDispatcher()) {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val originalTag = TagDefinition("重要", "star", TagScope.GLOBAL)
-        val item = CheckItemEntity(id = 1L, checklistId = 1L, label = "Passport", tags = "重要")
+        val otherTag = TagDefinition("其他", "bolt", TagScope.GLOBAL)
+        val item1 = CheckItemEntity(id = 1L, checklistId = 1L, label = "Passport", tags = "重要")
+        val item2 = CheckItemEntity(id = 2L, checklistId = 2L, label = "Wallet", tags = "重要")
         val repo = FakeMainRepositoryPort(
-            initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Trip", sortOrder = 0)),
-            initialItems = listOf(item),
+            initialChecklists = listOf(
+                ChecklistEntity(id = 1L, name = "Trip", sortOrder = 0),
+                ChecklistEntity(id = 2L, name = "Work", sortOrder = 1),
+                ChecklistEntity(id = 3L, name = "Home", sortOrder = 2),
+            ),
+            initialItems = listOf(item1, item2),
         )
-        val prefs = FakeMainPreferencesPort(initialTags = listOf(originalTag))
+        val prefs = FakeMainPreferencesPort(initialTags = listOf(originalTag, otherTag))
         val store = OptimisticOverlayStore(backgroundScope, repo, dispatcher, SharingStarted.Eagerly)
         val coordinator = TagFilterCoordinator(
             scope = backgroundScope,
@@ -217,11 +223,11 @@ class MainViewModelAndStateTest {
             preferences = prefs,
             tagPool = prefs.tagPoolFlow,
             checklistTagPools = prefs.checklistTagPoolsFlow,
-            selectedChecklistIdProvider = { 1L },
-            sharingStarted = SharingStarted.Eagerly,
         )
         advanceUntilIdle()
-        coordinator.selectFilterTag("重要")
+        coordinator.selectFilterTag("重要", checklistId = 1L)
+        coordinator.selectFilterTag("重要", checklistId = 2L)
+        coordinator.selectFilterTag("其他", checklistId = 3L)
 
         // Case 1: Preferences returns false (race-condition duplicate) -> optimistic filter & item tags roll back
         prefs.onUpdateTagInPool = { _, _ -> false }
@@ -229,16 +235,20 @@ class MainViewModelAndStateTest {
         coordinator.updateTagInPool(originalTag, newName = "必帶", newIconKey = "bolt") { outcome1 = it }
         advanceUntilIdle()
         assertEquals(UpdateTagOutcome.DuplicateName, outcome1)
-        assertEquals(setOf("重要"), coordinator.filterState.value.selectedTags)
+        assertEquals(setOf("重要"), coordinator.filterStateFor(1L).selectedTags)
+        assertEquals(setOf("重要"), coordinator.filterStateFor(2L).selectedTags)
+        assertEquals(setOf("其他"), coordinator.filterStateFor(3L).selectedTags)
         assertEquals("重要", store.itemsByChecklist.value[1L]!!.first().tags)
 
-        // Case 2: Preferences throws IOException -> rolls back cleanly to NoChange
+        // Case 2: Preferences throws IllegalStateException -> rolls back cleanly to NoChange across affected lists
         prefs.onUpdateTagInPool = { _, _ -> throw IllegalStateException("datastore write failed") }
         var outcome2: UpdateTagOutcome? = null
         coordinator.updateTagInPool(originalTag, newName = "必帶", newIconKey = "bolt") { outcome2 = it }
         advanceUntilIdle()
         assertEquals(UpdateTagOutcome.NoChange, outcome2)
-        assertEquals(setOf("重要"), coordinator.filterState.value.selectedTags)
+        assertEquals(setOf("重要"), coordinator.filterStateFor(1L).selectedTags)
+        assertEquals(setOf("重要"), coordinator.filterStateFor(2L).selectedTags)
+        assertEquals(setOf("其他"), coordinator.filterStateFor(3L).selectedTags)
         assertEquals("重要", store.itemsByChecklist.value[1L]!!.first().tags)
         store.closeAndJoin()
     }
@@ -262,11 +272,9 @@ class MainViewModelAndStateTest {
             preferences = prefs,
             tagPool = prefs.tagPoolFlow,
             checklistTagPools = prefs.checklistTagPoolsFlow,
-            selectedChecklistIdProvider = { 1L },
-            sharingStarted = SharingStarted.Eagerly,
         )
         advanceUntilIdle()
-        coordinator.selectFilterTag("重要")
+        coordinator.selectFilterTag("重要", checklistId = 1L)
 
         var outcome: UpdateTagOutcome? = null
         coordinator.updateTagInPool(originalTag, newName = "核心", newIconKey = "bolt") { outcome = it }
@@ -275,7 +283,7 @@ class MainViewModelAndStateTest {
         assertEquals(UpdateTagOutcome.NoChange, outcome)
         // DataStore pool compensated back to original tag name and icon
         assertEquals(listOf(originalTag), prefs.tagPoolFlow.value)
-        assertEquals(setOf("重要"), coordinator.filterState.value.selectedTags)
+        assertEquals(setOf("重要"), coordinator.filterStateFor(1L).selectedTags)
         assertEquals("重要", store.itemsByChecklist.value[1L]!!.first().tags)
         store.closeAndJoin()
     }
@@ -302,8 +310,6 @@ class MainViewModelAndStateTest {
             preferences = prefs,
             tagPool = prefs.tagPoolFlow,
             checklistTagPools = prefs.checklistTagPoolsFlow,
-            selectedChecklistIdProvider = { 1L },
-            sharingStarted = SharingStarted.Eagerly,
         )
         advanceUntilIdle()
 
@@ -323,7 +329,7 @@ class MainViewModelAndStateTest {
         assertEquals(QuickTagToggleResult.Added(tagLocal), r2)
         advanceUntilIdle()
 
-        // When item already has MAX_TAGS_PER_ITEM (2) different tags, quickToggle reports LimitReached
+        // When item already has 2 different tags, quickToggle reports LimitReached
         val fullItem = repo.itemsFlow.value.first().copy(tags = "其他1,其他2")
         repo.itemsFlow.value = listOf(fullItem)
         advanceUntilIdle()
@@ -331,19 +337,21 @@ class MainViewModelAndStateTest {
         coordinator.quickToggleLastAddedTag(1L, fullItem) { r3 = it }
         assertEquals(QuickTagToggleResult.LimitReached, r3)
 
-        // Delete active filter tag and undo restore brings back both pool entry and active filter
+        // Delete active filter tag prunes default entry and undo restore brings back both pool entry and active filter
         repo.itemsFlow.value = listOf(item.copy(tags = "#list:電池"))
         advanceUntilIdle()
         coordinator.selectFilterTag("#list:電池", checklistId = 1L)
         var snapshot: DeletedTagSnapshot? = null
         coordinator.deleteTagFromPool(tagLocal, checklistId = 1L) { snapshot = it }
         advanceUntilIdle()
-        assertTrue(coordinator.filterState.value.selectedTags.isEmpty())
+        assertNull(coordinator.filterStatesByChecklist.value[1L])
+        assertEquals(setOf(1L), snapshot!!.affectedFilterChecklistIds)
         assertEquals("", repo.itemsFlow.value.first().tags)
 
         coordinator.restoreDeletedTag(snapshot!!)
         advanceUntilIdle()
-        assertEquals(setOf("#list:電池"), coordinator.filterState.value.selectedTags)
+        assertEquals(setOf("#list:電池"), coordinator.filterStateFor(1L).selectedTags)
+        assertEquals(1L, coordinator.filterStateFor(1L).selectedTagChecklistId)
         assertEquals("#list:電池", repo.itemsFlow.value.first().tags)
         store.closeAndJoin()
     }
@@ -449,7 +457,7 @@ class MainViewModelAndStateTest {
     }
 
     @Test
-    fun mainViewModel_deleteChecklistGuardsLastListSupportsUndoAndClearsForeignTagFilterOnSwitch() {
+    fun mainViewModel_deleteChecklistGuardsLastListSupportsUndoAndIsolatesPerChecklistFilters() {
         val dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
         try {
@@ -474,24 +482,35 @@ class MainViewModelAndStateTest {
                 )
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.checklists.collect() }
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.isStartupLoading.collect() }
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filterState.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filterStatesByChecklist.collect() }
                 advanceTimeBy(700L)
                 runCurrent()
 
-                // Selecting checklist 2 with a #list: filter, then switching to checklist 1 clears the foreign #list: tag
+                // Each checklist maintains independent filter state across tab switches
+                vm.toggleFilterUncheckedOnly(1L)
+                vm.selectFilterTag("重要", checklistId = 1L)
                 vm.selectChecklist(2L)
                 vm.selectFilterTag("#list:專屬", checklistId = 2L)
-                assertEquals(setOf("#list:專屬"), vm.filterState.value.selectedTags)
 
+                assertEquals(true, vm.filterStatesByChecklist.value[1L]?.showUncheckedOnly)
+                assertEquals(setOf("重要"), vm.filterStatesByChecklist.value[1L]?.selectedTags)
+                assertEquals(false, vm.filterStatesByChecklist.value[2L]?.showUncheckedOnly)
+                assertEquals(setOf("#list:專屬"), vm.filterStatesByChecklist.value[2L]?.selectedTags)
+
+                // Switching back to checklist 1 preserves checklist 2's independent filter
                 vm.selectChecklist(1L)
-                assertTrue(vm.filterState.value.selectedTags.isEmpty())
-                assertNull(vm.filterState.value.selectedTagChecklistId)
+                assertEquals(true, vm.filterStatesByChecklist.value[1L]?.showUncheckedOnly)
+                assertEquals(setOf("重要"), vm.filterStatesByChecklist.value[1L]?.selectedTags)
+                assertEquals(setOf("#list:專屬"), vm.filterStatesByChecklist.value[2L]?.selectedTags)
 
-                // Deleting list2 succeeds and captures preferences snapshot
+                // Deleting list2 prunes orphan filter key 2L while preserving list1 filter and capturing preferences snapshot
                 var undoSnapshot: DeletedChecklistUndoSnapshot? = null
                 vm.deleteChecklist(list2) { undoSnapshot = it }
                 runCurrent()
                 assertEquals(listOf(list1), repo.checklistsFlow.value)
+                assertNull(vm.filterStatesByChecklist.value[2L])
+                assertEquals(true, vm.filterStatesByChecklist.value[1L]?.showUncheckedOnly)
+                assertEquals(setOf("重要"), vm.filterStatesByChecklist.value[1L]?.selectedTags)
                 assertEquals(1, undoSnapshot!!.tagPool.size)
                 assertEquals("待買", undoSnapshot.displayConfig!!.uncheckedLabel)
 
@@ -502,10 +521,11 @@ class MainViewModelAndStateTest {
                 assertFalse(lastDeleted)
                 assertEquals(listOf(list1), repo.checklistsFlow.value)
 
-                // Undo restores checklist2 along with its tag pool and display config
+                // Undo restores checklist2 along with its tag pool and display config without resurrecting deleted filter key
                 vm.restoreChecklist(undoSnapshot)
                 runCurrent()
                 assertEquals(listOf(1L, 2L), repo.checklistsFlow.value.map { it.id })
+                assertNull(vm.filterStatesByChecklist.value[2L])
                 assertEquals(1, prefs.checklistTagPoolsFlow.value[2L]?.size)
                 assertEquals("待買", prefs.checklistDisplayConfigsFlow.value[2L]?.uncheckedLabel)
                 assertEquals(2L, vm.pendingScrollToChecklistId.value)
@@ -985,6 +1005,139 @@ class MainViewModelAndStateTest {
                 assertEquals(mapOf(1L to checklistSession), vm.liveUpdateState.value.activeSessionsByChecklistId)
                 // activeSessions exposes both checklist and single-item visible sessions (excluding dismissed)
                 assertEquals(listOf(checklistSession, itemSession), vm.liveUpdateState.value.activeSessions)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun tagFilterCoordinator_globalTagRenameAndDeleteRestoreSyncAcrossMultipleChecklistsAndPruneDefaults() = runTest(UnconfinedTestDispatcher()) {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val tagImportant = TagDefinition("重要", "star", TagScope.GLOBAL)
+        val tagOther = TagDefinition("其他", "bolt", TagScope.GLOBAL)
+        val repo = FakeMainRepositoryPort(
+            initialChecklists = listOf(
+                ChecklistEntity(id = 1L, name = "List1", sortOrder = 0),
+                ChecklistEntity(id = 2L, name = "List2", sortOrder = 1),
+                ChecklistEntity(id = 3L, name = "List3", sortOrder = 2),
+            ),
+            initialItems = listOf(
+                CheckItemEntity(id = 10L, checklistId = 1L, label = "Passport", tags = "重要"),
+                CheckItemEntity(id = 20L, checklistId = 2L, label = "Laptop", tags = "重要"),
+            ),
+        )
+        val prefs = FakeMainPreferencesPort(initialTags = listOf(tagImportant, tagOther))
+        val store = OptimisticOverlayStore(backgroundScope, repo, dispatcher, SharingStarted.Eagerly)
+        val coordinator = TagFilterCoordinator(
+            scope = backgroundScope,
+            overlayStore = store,
+            repository = repo,
+            preferences = prefs,
+            tagPool = prefs.tagPoolFlow,
+            checklistTagPools = prefs.checklistTagPoolsFlow,
+        )
+        advanceUntilIdle()
+
+        // Default pruning: toggling unchecked on then off removes checklist key from map
+        coordinator.toggleFilterUncheckedOnly(1L)
+        assertEquals(true, coordinator.filterStatesByChecklist.value[1L]?.showUncheckedOnly)
+        coordinator.toggleFilterUncheckedOnly(1L)
+        assertNull(coordinator.filterStatesByChecklist.value[1L])
+
+        // Configure filters across 3 checklists: list 1 (unchecked + 重要), list 2 (重要), list 3 (其他)
+        coordinator.toggleFilterUncheckedOnly(1L)
+        coordinator.selectFilterTag("重要", checklistId = 1L)
+        coordinator.selectFilterTag("重要", checklistId = 2L)
+        coordinator.selectFilterTag("其他", checklistId = 3L)
+
+        // Rename global tag "重要" -> "核心": updates list 1 & 2, preserves list 1 showUncheckedOnly & list 3 filter
+        var renameOutcome: UpdateTagOutcome? = null
+        coordinator.updateTagInPool(tagImportant, newName = "核心", newIconKey = "star") { renameOutcome = it }
+        advanceUntilIdle()
+        assertEquals(UpdateTagOutcome.Updated(TagDefinition("核心", "star", TagScope.GLOBAL)), renameOutcome)
+        assertEquals(true, coordinator.filterStatesByChecklist.value[1L]?.showUncheckedOnly)
+        assertEquals(setOf("核心"), coordinator.filterStatesByChecklist.value[1L]?.selectedTags)
+        assertEquals(setOf("核心"), coordinator.filterStatesByChecklist.value[2L]?.selectedTags)
+        assertEquals(setOf("其他"), coordinator.filterStatesByChecklist.value[3L]?.selectedTags)
+
+        // Delete global tag "核心": clears tag on list 1 (keeping showUncheckedOnly) and prunes list 2 to absent
+        val renamedTag = TagDefinition("核心", "star", TagScope.GLOBAL)
+        var snapshot: DeletedTagSnapshot? = null
+        coordinator.deleteTagFromPool(renamedTag, checklistId = null) { snapshot = it }
+        advanceUntilIdle()
+        assertEquals(setOf(1L, 2L), snapshot!!.affectedFilterChecklistIds)
+        assertEquals(true, coordinator.filterStatesByChecklist.value[1L]?.showUncheckedOnly)
+        assertEquals(emptySet<String>(), coordinator.filterStatesByChecklist.value[1L]?.selectedTags)
+        assertNull(coordinator.filterStatesByChecklist.value[2L])
+        assertEquals(setOf("其他"), coordinator.filterStatesByChecklist.value[3L]?.selectedTags)
+
+        // Restore deleted global tag: restores tag filter to both list 1 & list 2 while keeping list 1 showUncheckedOnly
+        coordinator.restoreDeletedTag(snapshot!!)
+        advanceUntilIdle()
+        assertEquals(true, coordinator.filterStatesByChecklist.value[1L]?.showUncheckedOnly)
+        assertEquals(setOf("核心"), coordinator.filterStatesByChecklist.value[1L]?.selectedTags)
+        assertEquals(setOf("核心"), coordinator.filterStatesByChecklist.value[2L]?.selectedTags)
+        assertEquals(setOf("其他"), coordinator.filterStatesByChecklist.value[3L]?.selectedTags)
+
+        // Clear all filters on list 1 removes only key 1L
+        coordinator.clearAllFilters(1L)
+        assertNull(coordinator.filterStatesByChecklist.value[1L])
+        assertEquals(setOf("核心"), coordinator.filterStatesByChecklist.value[2L]?.selectedTags)
+        store.closeAndJoin()
+    }
+
+    @Test
+    fun mainViewModel_reorderUsesTargetChecklistFilterStateIndependently() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(
+                        ChecklistEntity(id = 1L, name = "FilteredList", sortOrder = 0),
+                        ChecklistEntity(id = 2L, name = "UnfilteredList", sortOrder = 1),
+                    ),
+                    initialItems = listOf(
+                        CheckItemEntity(id = 11L, checklistId = 1L, label = "A", tags = "重要", sortOrder = 0),
+                        CheckItemEntity(id = 12L, checklistId = 1L, label = "B", tags = "", sortOrder = 1),
+                        CheckItemEntity(id = 13L, checklistId = 1L, label = "C", tags = "重要", sortOrder = 2),
+                        CheckItemEntity(id = 21L, checklistId = 2L, label = "X", tags = "重要", sortOrder = 0),
+                        CheckItemEntity(id = 22L, checklistId = 2L, label = "Y", tags = "", sortOrder = 1),
+                        CheckItemEntity(id = 23L, checklistId = 2L, label = "Z", tags = "重要", sortOrder = 2),
+                    ),
+                )
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = FakeMainPreferencesPort(),
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.itemsByChecklist.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.filterStatesByChecklist.collect() }
+                runCurrent()
+
+                // Filter ONLY checklist 1 by global tag "重要" (visible subset on list 1: [11, 13]; hidden: 12 stays at index 1)
+                vm.selectFilterTag("重要", checklistId = 1L)
+
+                // Move item 11 down by 1 step on filtered checklist 1 -> swaps slots of visible items [13, 12, 11] (ADR-001)
+                vm.moveItemByStep(checklistId = 1L, itemId = 11L, delta = 1, showUncheckedOnly = false)
+                runCurrent()
+                assertEquals(
+                    listOf(13L, 12L, 11L),
+                    vm.itemsByChecklist.value[1L]!!.map { it.id },
+                )
+
+                // Move item 21 down by 1 step on unfiltered checklist 2 -> adjacent swap [22, 21, 23] unaffected by list 1 filter
+                vm.moveItemByStep(checklistId = 2L, itemId = 21L, delta = 1, showUncheckedOnly = false)
+                runCurrent()
+                assertEquals(
+                    listOf(22L, 21L, 23L),
+                    vm.itemsByChecklist.value[2L]!!.map { it.id },
+                )
             }
         } finally {
             Dispatchers.resetMain()
