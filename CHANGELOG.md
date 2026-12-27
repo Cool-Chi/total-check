@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [v1.2.2] - 2026-12-27
+
+> 體驗修復與互動強化 Part 1: 根治 3D 時間滾輪偶發驟停與回彈競態, 單項目已備狀態複用時間徽章顯示下次自動復原時間, 並將各清單篩選狀態改為依清單獨立記憶.
+
+### 修復
+- **根治 3D 時間滾輪 (`UI-43`) 偶發驟停與回彈競態 (#5)**:
+  - 以世代令牌 (`activeAnimGen`) 隔離協程清理, 防止被取消的舊停靠動畫覆寫進行中拖曳鎖; 中斷慣性捲動後即時同步錨點與整點落位, 徹底消除點擊或外層狀態變動時的回彈跳變.
+  - 將「清點提醒」與「自動復原」分頁納入滾輪 `sessionKey` 與 `pointerInput` 鍵隔離跨分頁狀態; 延遲手勢 `consume()` 至跨越 `touchSlop` 後執行, 並以同模值去重取代非同步抑制旗標, 保留 5x/1x 分級觸覺與零重組動效路徑 (`ADR-014`, `ADR-019`).
+
+### 新增與體驗改善
+- **單項目已備後顯示下次自動復原時間 (#6)**:
+  - 嚴守 `ADR-011` 零疊加徽章與零點擊攔截契約, 複用既有單一時間徽章 (`UI-27`) 槽位, 採「提醒優先於自動復原」規則: 當項目已勾選, 無啟用中提醒且已設定自動復原時, 顯示下次自動復原時間與復原圖示 (採等寬數字 `tnum` 與主題語意色, 於已備淡化態維持清晰對比, 絕不點亮鈴鐺或發送通知); 同步對齊拖曳懸浮影分身與退場過渡緩存.
+- **各清單篩選按鈕狀態獨立記憶 (#7)**:
+  - 將篩選協調器由全域單例改為依 `checklistId` 隔離之同次開啟純記憶體 Map, 預設空狀態自動修剪並以分頁級 `distinctUntilChanged` 訂閱, 確保單一清單切換「僅顯示未備」或標籤篩選時不污染他頁亦不觸發跨頁重組.
+  - 全域標籤改名, 刪除與復原完整同步與精準回滾所有受影響清單之篩選狀態, 刪除清單時自動清除孤兒鍵, 並維持各清單篩選態拖曳排序之全量映射 (`ADR-001`, `ADR-010`).
+
+### 測試與工程品質
+- **純 JVM 單元測試擴充**: 新增 `TactileDrumWheelMathTest` 與 `ItemTimeBadgeResolverTest`, 並擴充 `MainViewModelAndStateTest` 與 `BackupTransferCoordinatorTest` 涵蓋多清單切頁篩選獨立, 全域標籤跨清單同步與回滾, 孤兒鍵清理與篩選態重排 (累計 19 suites / 176 tests 全過, `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.1] - 2026-12-26
 
 > 單項目即時動態, 清單三段式展開互動與臨期 30 分鐘延長里程碑: 完成 Room `v7` 無損遷移, 自訂 Emoji 圖示, 單項目右側偏白圓鈕與 4 秒反悔機制, 清單上下項快速預覽與靜默預警重繪, 並同步加固測試, Lint 與靜態守門基準.
@@ -85,7 +104,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.2...HEAD
+[v1.2.2]: https://github.com/Cool-Chi/total-check/compare/v1.2.1...v1.2.2
 [v1.2.1]: https://github.com/Cool-Chi/total-check/compare/v1.2.0...v1.2.1
 [v1.2.0]: https://github.com/Cool-Chi/total-check/compare/v1.1.0...v1.2.0
 [v1.1.0]: https://github.com/Cool-Chi/total-check/compare/v1.0.1...v1.1.0
