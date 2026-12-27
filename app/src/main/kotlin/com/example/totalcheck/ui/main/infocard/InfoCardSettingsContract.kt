@@ -6,11 +6,15 @@ import com.example.totalcheck.data.reminder.ReminderFormatter
 import java.time.Instant
 import java.time.ZoneId
 
-internal const val SETTINGS_CARD_COUNT = 4
+internal const val SETTINGS_CARD_COUNT = 5
 private const val MILLIS_PER_MINUTE = 60_000L
 
 internal fun logicalCardIndex(virtualPage: Int): Int {
     return ((virtualPage % SETTINGS_CARD_COUNT) + SETTINGS_CARD_COUNT) % SETTINGS_CARD_COUNT
+}
+
+internal fun clampSettingsCardIndex(index: Int): Int {
+    return index.coerceIn(0, SETTINGS_CARD_COUNT - 1)
 }
 
 @Immutable

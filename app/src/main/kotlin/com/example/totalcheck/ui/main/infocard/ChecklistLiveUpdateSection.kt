@@ -20,9 +20,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -56,7 +59,71 @@ import com.example.totalcheck.ui.main.tactile.slideOutCancelClickable
 import kotlinx.coroutines.delay
 
 /**
- * UI-22c 卡片頂部「即時動態（Live Update）」手動臨時上島操作區：
+ * UI-22d 設定面板即時通知區（第 5 張獨立卡片）：
+ * 外框與標題列對齊既有 4 張設定卡並遵守 ADR-008（標題右上角無副標小字），
+ * 完整承接即時動態狀態列（含 tnum 倒數）、60 分鐘手動啟停按鈕（含 Android 13+ 權限請求）與進度條樣式雙選列。
+ */
+@Composable
+internal fun ChecklistLiveUpdateSettingsCard(
+    activeLiveSession: ActiveLiveSessionRecord?,
+    actions: ChecklistLiveSessionActions,
+    cardTestTag: String,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(cardTestTag),
+        shape = RoundedCornerShape(18.dp),
+        color = colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(R.string.info_settings_card_live_update_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                ChecklistLiveUpdateSection(
+                    activeLiveSession = activeLiveSession,
+                    actions = actions,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * UI-22d「即時動態（Live Update）」手動臨時上島操作與進度樣式區：
  * - 未啟動：一鍵啟動 60 分鐘即時動態，Android 13+ 未授權通知時先請求 POST_NOTIFICATIONS。
  * - 進行中：即時顯示結束時間與剩餘分鐘（tnum 等寬數字）及一鍵結束即時動態按鈕。
  */

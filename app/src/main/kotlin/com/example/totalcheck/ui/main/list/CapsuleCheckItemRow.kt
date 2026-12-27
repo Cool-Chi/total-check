@@ -230,6 +230,7 @@ fun CapsuleCheckItemRow(
     val hasActiveReminder = activeItemReminder != null && activeItemReminder.isEnabled
     val isSkippedOnce = hasActiveReminder &&
         ReminderScheduler.isPeriodicReminderSkipped(activeItemReminder)
+    val hasLiveUpdate = hasActiveItemLiveUpdate(activeItemReminder)
     val resolvedTimeBadge = resolveItemTimeBadge(
         activeItemReminder = activeItemReminder,
         activeItemAutoRestore = activeAutoRestore,
@@ -521,6 +522,7 @@ fun CapsuleCheckItemRow(
                         statusCheckedLabel = statusCheckedLabel,
                         hasActiveReminder = hasActiveReminder,
                         isSkippedOnce = isSkippedOnce,
+                        hasLiveUpdate = hasLiveUpdate,
                         resolvedTags = resolvedTags,
                         toggleTagsFaceActionLabel = toggleTagsFaceActionLabel,
                         uncheckedBadgeBgColor = uncheckedBadgeBgColor,

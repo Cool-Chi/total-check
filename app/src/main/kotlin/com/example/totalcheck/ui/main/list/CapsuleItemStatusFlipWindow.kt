@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material3.Icon
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.example.totalcheck.R
+import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagDefinition
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +68,31 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import com.example.totalcheck.ui.main.modal.TagIconCatalog
 import com.example.totalcheck.ui.main.tactile.rememberTactileHaptics
+
+internal enum class ItemReminderBellVisualState {
+    PAUSED,
+    LIVE_ACTIVE,
+    ACTIVE,
+    NONE,
+}
+
+internal fun hasActiveItemLiveUpdate(activeItemReminder: ReminderEntity?): Boolean {
+    return activeItemReminder != null &&
+        activeItemReminder.isEnabled &&
+        activeItemReminder.scheduleKind == ReminderEntity.KIND_REMINDER &&
+        activeItemReminder.liveUpdateEnabled
+}
+
+internal fun resolveItemReminderBellState(
+    hasActiveReminder: Boolean,
+    isSkippedOnce: Boolean,
+    hasLiveUpdate: Boolean,
+): ItemReminderBellVisualState = when {
+    isSkippedOnce -> ItemReminderBellVisualState.PAUSED
+    hasActiveReminder && hasLiveUpdate -> ItemReminderBellVisualState.LIVE_ACTIVE
+    hasActiveReminder -> ItemReminderBellVisualState.ACTIVE
+    else -> ItemReminderBellVisualState.NONE
+}
 
 /**
  * UI-28 項目狀態窗・提醒面 ⇄ UI-29 項目狀態窗・標籤面（64.dp × 28.dp 3D rotationY 翻轉膠囊）。
@@ -86,6 +113,7 @@ internal fun CapsuleItemStatusFlipWindow(
     statusCheckedLabel: String,
     hasActiveReminder: Boolean,
     isSkippedOnce: Boolean,
+    hasLiveUpdate: Boolean = false,
     resolvedTags: List<TagDefinition>,
     toggleTagsFaceActionLabel: String,
     uncheckedBadgeBgColor: Color,
@@ -217,11 +245,17 @@ internal fun CapsuleItemStatusFlipWindow(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val bellState = resolveItemReminderBellState(
+                            hasActiveReminder = hasActiveReminder,
+                            isSkippedOnce = isSkippedOnce,
+                            hasLiveUpdate = hasLiveUpdate,
+                        )
                         Icon(
-                            imageVector = when {
-                                isSkippedOnce -> Icons.Rounded.NotificationsPaused
-                                hasActiveReminder -> Icons.Rounded.Notifications
-                                else -> Icons.Rounded.NotificationsNone
+                            imageVector = when (bellState) {
+                                ItemReminderBellVisualState.PAUSED -> Icons.Rounded.NotificationsPaused
+                                ItemReminderBellVisualState.LIVE_ACTIVE -> Icons.Rounded.NotificationsActive
+                                ItemReminderBellVisualState.ACTIVE -> Icons.Rounded.Notifications
+                                ItemReminderBellVisualState.NONE -> Icons.Rounded.NotificationsNone
                             },
                             contentDescription = null,
                             tint = when {

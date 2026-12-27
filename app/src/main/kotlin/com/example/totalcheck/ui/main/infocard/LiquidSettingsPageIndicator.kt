@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
@@ -72,7 +73,7 @@ private class LiquidDragStretchHolder {
 
 /**
  * 依據 `docs/skills/liquid-tab-indicator/SKILL.md` 建構之設定面板頂部標題列（UI-20）液態指示條：
- * - 底層：4 個極簡純線條圖示（標籤 / 封存 / 匯入匯出 / 顯示文字），各自獨立可點擊切換。
+ * - 底層：5 個極簡純線條圖示（標籤 / 封存 / 匯入匯出 / 顯示文字 / 即時通知），各自獨立可點擊切換。
  * - 前景單次繪製層：於同一 `drawWithContent` 回合內單點計算並寫入 `dragStretchHolder.stretchPx`，
  *   先繪製不透明 `primary` 液態膠囊遮蔽底層圖示，再以 `clipPath` 像素級裁切揭示 `onPrimary` 極簡圓點。
  */
@@ -93,7 +94,8 @@ internal fun LiquidSettingsPageIndicator(
             Icons.Outlined.LocalOffer,
             Icons.Outlined.Archive,
             Icons.Rounded.SwapVert,
-            Icons.Rounded.TextFields
+            Icons.Rounded.TextFields,
+            Icons.Rounded.NotificationsActive
         )
     }
 
@@ -201,7 +203,7 @@ internal fun LiquidSettingsPageIndicator(
 
     Box(
         modifier = modifier
-            .width(156.dp)
+            .width(188.dp)
             .height(22.dp)
             .selectableGroup()
             .clip(RoundedCornerShape(50))
@@ -215,7 +217,7 @@ internal fun LiquidSettingsPageIndicator(
                 .clipToBounds()
                 .onSizeChanged { trackWidthPx = it.width }
         ) {
-            // Layer 1（底層可互動）：4 格極簡小圖示
+            // Layer 1（底層可互動）：5 格極簡小圖示
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically

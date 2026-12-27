@@ -106,6 +106,7 @@ fun CapsuleProgressModule(
     onSelectLiveProgressBarStyle: (LiveProgressBarStyle) -> Unit = {},
     activeChecklistReminder: ReminderEntity? = null,
     hasAnyActiveItemReminder: Boolean = false,
+    hasAnyLiveItemReminder: Boolean = false,
     onOpenChecklistReminder: () -> Unit = {},
     onQuickChecklistReminder15m: () -> Unit = {},
     reminderButtonFocusRequester: FocusRequester = remember { FocusRequester() },
@@ -275,6 +276,7 @@ fun CapsuleProgressModule(
                     canDeleteChecklist = canDeleteChecklist,
                     activeChecklistReminder = activeChecklistReminder,
                     hasAnyActiveItemReminder = hasAnyActiveItemReminder,
+                    hasAnyLiveItemReminder = hasAnyLiveItemReminder,
                     onToggleFilter = onToggleFilter,
                     onLongClickFilter = onLongClickFilter,
                     onOpenChecklistReminder = onOpenChecklistReminder,
@@ -308,9 +310,9 @@ fun CapsuleProgressModule(
                 }
                 InfoCardSettingsPanelContent(
                     checklistId = checklistId,
-                    initialCardIndex = holdExpandState.lastSettingsCardIndex.coerceIn(0, 3),
+                    initialCardIndex = clampSettingsCardIndex(holdExpandState.lastSettingsCardIndex),
                     onActiveCardIndexChanged = { idx ->
-                        holdExpandState.lastSettingsCardIndex = idx.coerceIn(0, 3)
+                        holdExpandState.lastSettingsCardIndex = clampSettingsCardIndex(idx)
                     },
                     checklistTagPool = checklistTagPool,
                     onCreateTagInPool = onCreateTagInPool,

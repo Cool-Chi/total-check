@@ -228,6 +228,7 @@
     <string name="info_settings_card_checklist_title">清單標籤</string>
     <string name="info_settings_card_archived_title">封存項目</string>
     <string name="info_settings_card_transfer_title">匯入與匯出</string>
+    <string name="info_settings_card_live_update_title">即時通知</string>
     <string name="info_settings_card_page_indicator_cd">設定卡片第 %1$d 張，共 %2$d 張</string>
     <string name="transfer_import_from_clipboard">從剪貼簿批量匯入</string>
     <string name="transfer_import_hint">純文字自動附加至本清單 · 完整 JSON 建立新清單</string>

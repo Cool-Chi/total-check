@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material3.Icon
@@ -59,6 +60,31 @@ import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
 import com.example.totalcheck.ui.main.tactile.TactileIconButton
 import com.example.totalcheck.ui.main.tactile.smoothstep
 
+internal enum class ChecklistReminderBellVisualState {
+    PAUSED,
+    LIVE_ACTIVE,
+    ACTIVE,
+    NONE,
+}
+
+internal fun resolveChecklistReminderBellState(
+    activeChecklistReminder: ReminderEntity?,
+    isChecklistReminderSkipped: Boolean,
+    hasAnyActiveItemReminder: Boolean,
+    hasAnyLiveItemReminder: Boolean,
+): ChecklistReminderBellVisualState {
+    val isChecklistReminderActive = activeChecklistReminder != null &&
+        activeChecklistReminder.isEnabled &&
+        activeChecklistReminder.scheduleKind == ReminderEntity.KIND_REMINDER
+    return when {
+        isChecklistReminderActive && isChecklistReminderSkipped -> ChecklistReminderBellVisualState.PAUSED
+        (isChecklistReminderActive && activeChecklistReminder.liveUpdateEnabled) || hasAnyLiveItemReminder ->
+            ChecklistReminderBellVisualState.LIVE_ACTIVE
+        isChecklistReminderActive || hasAnyActiveItemReminder -> ChecklistReminderBellVisualState.ACTIVE
+        else -> ChecklistReminderBellVisualState.NONE
+    }
+}
+
 /**
  * UI-12 資訊卡進度摘要、UI-13 資訊卡進度條與底部 4 顆操作鈕（UI-15 資訊卡篩選鈕、UI-16 資訊卡提醒鈕、
  * UI-17 資訊卡編輯鈕、UI-18 資訊卡刪除鈕）。
@@ -85,6 +111,7 @@ internal fun ProgressSummaryContent(
     canDeleteChecklist: Boolean,
     activeChecklistReminder: ReminderEntity?,
     hasAnyActiveItemReminder: Boolean,
+    hasAnyLiveItemReminder: Boolean = false,
     onToggleFilter: () -> Unit,
     onLongClickFilter: () -> Unit,
     onOpenChecklistReminder: () -> Unit,
@@ -348,12 +375,18 @@ internal fun ProgressSummaryContent(
                         }
                     )
                 ) {
+                    val bellState = resolveChecklistReminderBellState(
+                        activeChecklistReminder = activeChecklistReminder,
+                        isChecklistReminderSkipped = isChecklistReminderSkipped,
+                        hasAnyActiveItemReminder = hasAnyActiveItemReminder,
+                        hasAnyLiveItemReminder = hasAnyLiveItemReminder,
+                    )
                     Icon(
-                        imageVector = when {
-                            isChecklistReminderSkipped -> Icons.Rounded.NotificationsPaused
-                            isReminderActive -> Icons.Rounded.Notifications
-                            hasAnyActiveItemReminder -> Icons.Rounded.Notifications
-                            else -> Icons.Rounded.NotificationsNone
+                        imageVector = when (bellState) {
+                            ChecklistReminderBellVisualState.PAUSED -> Icons.Rounded.NotificationsPaused
+                            ChecklistReminderBellVisualState.LIVE_ACTIVE -> Icons.Rounded.NotificationsActive
+                            ChecklistReminderBellVisualState.ACTIVE -> Icons.Rounded.Notifications
+                            ChecklistReminderBellVisualState.NONE -> Icons.Rounded.NotificationsNone
                         },
                         contentDescription = stringResource(R.string.cd_checklist_reminder),
                         modifier = Modifier.size(18.dp)

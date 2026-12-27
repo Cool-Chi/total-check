@@ -228,6 +228,7 @@
     <string name="info_settings_card_checklist_title">List Tags</string>
     <string name="info_settings_card_archived_title">Archived Items</string>
     <string name="info_settings_card_transfer_title">Import &amp; Export</string>
+    <string name="info_settings_card_live_update_title">Live Notifications</string>
     <string name="info_settings_card_page_indicator_cd">Settings card %1$d of %2$d</string>
     <string name="transfer_import_from_clipboard">Import from Clipboard</string>
     <string name="transfer_import_hint">Auto-detects text (append here) or full JSON (new list)</string>

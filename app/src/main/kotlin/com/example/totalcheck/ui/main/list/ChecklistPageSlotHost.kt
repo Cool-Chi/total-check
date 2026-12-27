@@ -32,6 +32,26 @@ import kotlinx.coroutines.flow.map
  * 僅收集該分頁實際需要之切片，並以 derivedStateOf 隔離 editingItemId，
  * 避免某頁進入行內編輯時連帶重組 HorizontalPager 其他預載頁。
  */
+internal fun hasAnyActiveItemReminderForChecklist(
+    checklistReminders: List<ReminderEntity>,
+    activeItemIdSet: Set<Long>,
+): Boolean = checklistReminders.any { r ->
+    r.itemId != null &&
+        r.isEnabled &&
+        r.scheduleKind == ReminderEntity.KIND_REMINDER &&
+        r.itemId in activeItemIdSet
+}
+
+internal fun hasAnyLiveItemReminderForChecklist(
+    checklistReminders: List<ReminderEntity>,
+    activeItemIdSet: Set<Long>,
+): Boolean = checklistReminders.any { r ->
+    r.itemId != null &&
+        r.isEnabled &&
+        r.liveUpdateEnabled &&
+        r.scheduleKind == ReminderEntity.KIND_REMINDER &&
+        r.itemId in activeItemIdSet
+}
 @Composable
 internal fun ChecklistPageSlotHost(
     checklist: ChecklistEntity,
@@ -144,12 +164,10 @@ internal fun ChecklistPageSlotHost(
         rawItems.asSequence().map { it.id }.toHashSet()
     }
     val hasAnyActiveItemReminder = remember(checklistReminders, activeItemIdSet) {
-        checklistReminders.any { r ->
-            r.itemId != null &&
-                r.isEnabled &&
-                r.scheduleKind == ReminderEntity.KIND_REMINDER &&
-                r.itemId in activeItemIdSet
-        }
+        hasAnyActiveItemReminderForChecklist(checklistReminders, activeItemIdSet)
+    }
+    val hasAnyLiveItemReminder = remember(checklistReminders, activeItemIdSet) {
+        hasAnyLiveItemReminderForChecklist(checklistReminders, activeItemIdSet)
     }
     val itemRemindersById = remember(checklistReminders) {
         ImmutableMap(
@@ -203,6 +221,7 @@ internal fun ChecklistPageSlotHost(
             archivedItemsCount = rawArchivedItems.size,
             checklistReminder = activeChecklistReminder,
             hasAnyActiveItemReminder = hasAnyActiveItemReminder,
+            hasAnyLiveItemReminder = hasAnyLiveItemReminder,
             stableItemRemindersById = itemRemindersById,
             stableItemAutoRestoresById = itemAutoRestoresById,
             canDeleteChecklist = canDeleteChecklist,

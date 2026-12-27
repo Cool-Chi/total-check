@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
 
 private const val INFINITE_PAGER_COUNT = 32_000
-private const val INFINITE_PAGER_BASE = 16_000 // 可被 4 整除，居中確保雙向皆能無限循環
+private const val INFINITE_PAGER_BASE = 16_000 // 可被 5 整除，居中確保雙向皆能無限循環
 
 @Immutable
 private data class CenterFocusMetrics(
@@ -121,7 +121,7 @@ private fun computeCenterFocusMetrics(
 
 /**
  * 資訊卡設定面板（卡片式無限循環架構）：
- * - 頂部精簡控制列（無文字標題）：4 顆動態液態圖示⇄圓點指示器置中、右上角關閉按鈕 (✕) 靠右，將最大空間留給卡片區。
+ * - 頂部精簡控制列（無文字標題）：5 顆動態液態圖示⇄圓點指示器置中、右上角關閉按鈕 (✕) 靠右，將最大空間留給卡片區。
  * - 下方採中心聚焦縮放（Center-focus Scaling）無限循環 HorizontalPager：依卡片中心與容器可見中心距離計算縮放與透明過渡。
  * - 展開時中間主卡先自容器內縮放浮現，接著後方兩側鄰卡由主卡後方橫向滑出微露；關閉時嚴格反向退出容器。
  */
@@ -168,7 +168,7 @@ internal fun InfoCardSettingsPanelContent(
     val sideDropPx = with(density) { 4.dp.toPx() }
 
     val startVirtualPage = remember(initialCardIndex) {
-        INFINITE_PAGER_BASE + initialCardIndex.coerceIn(0, SETTINGS_CARD_COUNT - 1)
+        INFINITE_PAGER_BASE + clampSettingsCardIndex(initialCardIndex)
     }
     val pagerState = rememberPagerState(
         initialPage = startVirtualPage,
@@ -452,15 +452,19 @@ internal fun InfoCardSettingsPanelContent(
                         cardTestTag = "settings_card_import_export"
                     )
 
-                    else -> ChecklistGeneralSettingsCard(
+                    3 -> ChecklistGeneralSettingsCard(
                         checklistId = checklistId,
                         displayConfig = displayConfig,
                         onUpdateDisplayConfig = onUpdateDisplayConfig,
                         onResetDisplayConfig = onResetDisplayConfig,
                         onTextInputFocusChanged = onSettingsTextInputFocusChanged,
-                        cardTestTag = "settings_card_general",
+                        cardTestTag = "settings_card_general"
+                    )
+
+                    else -> ChecklistLiveUpdateSettingsCard(
                         activeLiveSession = activeLiveSession,
-                        liveSessionActions = liveSessionActions,
+                        actions = liveSessionActions,
+                        cardTestTag = "settings_card_live_update"
                     )
                 }
 
