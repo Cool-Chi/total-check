@@ -346,6 +346,69 @@ class ChecklistRepositoryTest {
     }
 
     @Test
+    fun handleReminderLongPress_reusingDisabledLiveReminder_clearsLiveUpdateFields() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val baseNow = ZonedDateTime.of(LocalDate.of(2026, 7, 10), LocalTime.of(9, 0), zone).toInstant().toEpochMilli()
+        val h = createHarness(initialNowMillis = baseNow, zone = zone)
+        val listId = h.repo.addChecklist("Morning")
+        val itemId = h.repo.addItem(listId, "Passport")
+
+        val disabledChecklistId = h.reminderDao.insertReminder(
+            ReminderEntity(
+                checklistId = listId,
+                itemId = null,
+                hour = 8,
+                minute = 0,
+                repeatDaysBitmask = 0,
+                triggerEpochMillis = 0L,
+                onlyIfUnchecked = true,
+                isEnabled = false,
+                scheduleKind = ReminderEntity.KIND_REMINDER,
+                liveUpdateEnabled = true,
+                windowEndMinuteOfDay = 600,
+                liveIconEmoji = "✈️",
+            )
+        )
+        val disabledItemId = h.reminderDao.insertReminder(
+            ReminderEntity(
+                checklistId = listId,
+                itemId = itemId,
+                hour = 8,
+                minute = 0,
+                repeatDaysBitmask = 0,
+                triggerEpochMillis = 0L,
+                onlyIfUnchecked = true,
+                isEnabled = false,
+                scheduleKind = ReminderEntity.KIND_REMINDER,
+                liveUpdateEnabled = true,
+                windowEndMinuteOfDay = 600,
+                liveIconEmoji = "🛂",
+            )
+        )
+
+        val checklistQuick = h.repo.handleReminderLongPress(checklistId = listId, itemId = null)
+        assertEquals(ReminderLongPressOutcome.SET_QUICK_15M, checklistQuick.outcome)
+        assertEquals(disabledChecklistId, checklistQuick.reminder!!.id)
+        assertTrue(checklistQuick.reminder.isEnabled)
+        assertFalse(checklistQuick.reminder.liveUpdateEnabled)
+        assertNull(checklistQuick.reminder.windowEndMinuteOfDay)
+        assertNull(checklistQuick.reminder.liveIconEmoji)
+
+        val persistedChecklist = h.reminderDao.getReminderById(disabledChecklistId)!!
+        assertFalse(persistedChecklist.liveUpdateEnabled)
+        assertNull(persistedChecklist.windowEndMinuteOfDay)
+        assertNull(persistedChecklist.liveIconEmoji)
+
+        val itemQuick = h.repo.handleReminderLongPress(checklistId = listId, itemId = itemId)
+        assertEquals(ReminderLongPressOutcome.SET_QUICK_15M, itemQuick.outcome)
+        assertEquals(disabledItemId, itemQuick.reminder!!.id)
+        assertTrue(itemQuick.reminder.isEnabled)
+        assertFalse(itemQuick.reminder.liveUpdateEnabled)
+        assertNull(itemQuick.reminder.windowEndMinuteOfDay)
+        assertNull(itemQuick.reminder.liveIconEmoji)
+    }
+
+    @Test
     fun applyAutoRestoreForItem_unchecksActiveCheckedItemAndSkipsUncheckedOrArchived() = runBlocking {
         val h = createHarness()
         val listId = h.repo.addChecklist("Daily")

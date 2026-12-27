@@ -71,14 +71,13 @@ internal fun resolveChecklistReminderBellState(
     activeChecklistReminder: ReminderEntity?,
     isChecklistReminderSkipped: Boolean,
     hasAnyActiveItemReminder: Boolean,
-    hasAnyLiveItemReminder: Boolean,
 ): ChecklistReminderBellVisualState {
     val isChecklistReminderActive = activeChecklistReminder != null &&
         activeChecklistReminder.isEnabled &&
         activeChecklistReminder.scheduleKind == ReminderEntity.KIND_REMINDER
     return when {
         isChecklistReminderActive && isChecklistReminderSkipped -> ChecklistReminderBellVisualState.PAUSED
-        (isChecklistReminderActive && activeChecklistReminder.liveUpdateEnabled) || hasAnyLiveItemReminder ->
+        isChecklistReminderActive && activeChecklistReminder.liveUpdateEnabled ->
             ChecklistReminderBellVisualState.LIVE_ACTIVE
         isChecklistReminderActive || hasAnyActiveItemReminder -> ChecklistReminderBellVisualState.ACTIVE
         else -> ChecklistReminderBellVisualState.NONE
@@ -111,7 +110,6 @@ internal fun ProgressSummaryContent(
     canDeleteChecklist: Boolean,
     activeChecklistReminder: ReminderEntity?,
     hasAnyActiveItemReminder: Boolean,
-    hasAnyLiveItemReminder: Boolean = false,
     onToggleFilter: () -> Unit,
     onLongClickFilter: () -> Unit,
     onOpenChecklistReminder: () -> Unit,
@@ -334,7 +332,9 @@ internal fun ProgressSummaryContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                val isReminderActive = activeChecklistReminder != null && activeChecklistReminder.isEnabled
+                val isReminderActive = activeChecklistReminder != null &&
+                    activeChecklistReminder.isEnabled &&
+                    activeChecklistReminder.scheduleKind == ReminderEntity.KIND_REMINDER
                 val isChecklistReminderSkipped = isReminderActive &&
                     ReminderScheduler.isPeriodicReminderSkipped(activeChecklistReminder)
                 // UI-16 資訊卡提醒鈕
@@ -379,7 +379,6 @@ internal fun ProgressSummaryContent(
                         activeChecklistReminder = activeChecklistReminder,
                         isChecklistReminderSkipped = isChecklistReminderSkipped,
                         hasAnyActiveItemReminder = hasAnyActiveItemReminder,
-                        hasAnyLiveItemReminder = hasAnyLiveItemReminder,
                     )
                     Icon(
                         imageVector = when (bellState) {

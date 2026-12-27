@@ -1,7 +1,9 @@
 package com.example.totalcheck.ui.main.reminder
 
 import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
+import com.example.totalcheck.data.local.ReminderEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,5 +62,71 @@ class ReminderLiveEmojiInputTest {
         LIVE_ICON_EMOJI_PRESETS.forEach { preset ->
             assertEquals(preset, EmojiIconRenderer.sanitizeSingleEmoji(preset))
         }
+    }
+
+    @Test
+    fun resolveInitialReminderLiveConfig_disabledLegacyReminderDoesNotInheritStaleLiveFields() {
+        val disabledLegacy = ReminderEntity(
+            id = 7L,
+            checklistId = 10L,
+            itemId = 42L,
+            hour = 8,
+            minute = 30,
+            isEnabled = false,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 900,
+            liveIconEmoji = "💊",
+        )
+
+        val resolved = resolveInitialReminderLiveConfig(
+            existingReminder = disabledLegacy,
+            initialStartHour = 8,
+            initialStartMinute = 30,
+            isItemScoped = true,
+        )
+
+        assertFalse(resolved.liveUpdateEnabled)
+        assertEquals(570, resolved.windowEndMinuteOfDay)
+        assertFalse(resolved.hasCustomizedWindowEnd)
+        assertNull(resolved.liveIconEmoji)
+    }
+
+    @Test
+    fun resolveInitialReminderLiveConfig_enabledReminderPreservesLiveConfigAndRespectsItemScope() {
+        val enabledLive = ReminderEntity(
+            id = 8L,
+            checklistId = 10L,
+            itemId = 42L,
+            hour = 9,
+            minute = 15,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 645,
+            liveIconEmoji = "💊",
+        )
+
+        val itemResolved = resolveInitialReminderLiveConfig(
+            existingReminder = enabledLive,
+            initialStartHour = 9,
+            initialStartMinute = 15,
+            isItemScoped = true,
+        )
+        assertTrue(itemResolved.liveUpdateEnabled)
+        assertEquals(645, itemResolved.windowEndMinuteOfDay)
+        assertTrue(itemResolved.hasCustomizedWindowEnd)
+        assertEquals("💊", itemResolved.liveIconEmoji)
+
+        val checklistResolved = resolveInitialReminderLiveConfig(
+            existingReminder = enabledLive.copy(itemId = null),
+            initialStartHour = 9,
+            initialStartMinute = 15,
+            isItemScoped = false,
+        )
+        assertTrue(checklistResolved.liveUpdateEnabled)
+        assertEquals(645, checklistResolved.windowEndMinuteOfDay)
+        assertTrue(checklistResolved.hasCustomizedWindowEnd)
+        assertNull(checklistResolved.liveIconEmoji)
     }
 }

@@ -32,23 +32,22 @@ import kotlinx.coroutines.flow.map
  * 僅收集該分頁實際需要之切片，並以 derivedStateOf 隔離 editingItemId，
  * 避免某頁進入行內編輯時連帶重組 HorizontalPager 其他預載頁。
  */
+internal fun selectChecklistLevelReminder(
+    checklistReminders: List<ReminderEntity>,
+): ReminderEntity? {
+    val checklistLevelReminders = checklistReminders.filter {
+        it.itemId == null && it.scheduleKind == ReminderEntity.KIND_REMINDER
+    }
+    return checklistLevelReminders.firstOrNull { it.isEnabled }
+        ?: checklistLevelReminders.firstOrNull()
+}
+
 internal fun hasAnyActiveItemReminderForChecklist(
     checklistReminders: List<ReminderEntity>,
     activeItemIdSet: Set<Long>,
 ): Boolean = checklistReminders.any { r ->
     r.itemId != null &&
         r.isEnabled &&
-        r.scheduleKind == ReminderEntity.KIND_REMINDER &&
-        r.itemId in activeItemIdSet
-}
-
-internal fun hasAnyLiveItemReminderForChecklist(
-    checklistReminders: List<ReminderEntity>,
-    activeItemIdSet: Set<Long>,
-): Boolean = checklistReminders.any { r ->
-    r.itemId != null &&
-        r.isEnabled &&
-        r.liveUpdateEnabled &&
         r.scheduleKind == ReminderEntity.KIND_REMINDER &&
         r.itemId in activeItemIdSet
 }
@@ -156,18 +155,13 @@ internal fun ChecklistPageSlotHost(
         reminders.filter { it.checklistId == checklist.id }
     }
     val activeChecklistReminder = remember(checklistReminders) {
-        checklistReminders.firstOrNull {
-            it.itemId == null && it.scheduleKind == ReminderEntity.KIND_REMINDER
-        }
+        selectChecklistLevelReminder(checklistReminders)
     }
     val activeItemIdSet = remember(rawItems) {
         rawItems.asSequence().map { it.id }.toHashSet()
     }
     val hasAnyActiveItemReminder = remember(checklistReminders, activeItemIdSet) {
         hasAnyActiveItemReminderForChecklist(checklistReminders, activeItemIdSet)
-    }
-    val hasAnyLiveItemReminder = remember(checklistReminders, activeItemIdSet) {
-        hasAnyLiveItemReminderForChecklist(checklistReminders, activeItemIdSet)
     }
     val itemRemindersById = remember(checklistReminders) {
         ImmutableMap(
@@ -221,7 +215,6 @@ internal fun ChecklistPageSlotHost(
             archivedItemsCount = rawArchivedItems.size,
             checklistReminder = activeChecklistReminder,
             hasAnyActiveItemReminder = hasAnyActiveItemReminder,
-            hasAnyLiveItemReminder = hasAnyLiveItemReminder,
             stableItemRemindersById = itemRemindersById,
             stableItemAutoRestoresById = itemAutoRestoresById,
             canDeleteChecklist = canDeleteChecklist,

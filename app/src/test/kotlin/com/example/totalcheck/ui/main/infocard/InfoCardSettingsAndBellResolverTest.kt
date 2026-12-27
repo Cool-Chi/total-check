@@ -58,7 +58,7 @@ class InfoCardSettingsAndBellResolverTest {
     }
 
     @Test
-    fun resolveChecklistReminderBellState_prioritizesSkippedOverLiveChecklistAndLiveItem() {
+    fun resolveChecklistReminderBellState_prioritizesSkippedOverLiveChecklistAndActiveItem() {
         val liveChecklistReminder = sampleChecklistSchedule(
             isEnabled = true,
             scheduleKind = "REMINDER",
@@ -69,14 +69,13 @@ class InfoCardSettingsAndBellResolverTest {
             activeChecklistReminder = liveChecklistReminder,
             isChecklistReminderSkipped = true,
             hasAnyActiveItemReminder = true,
-            hasAnyLiveItemReminder = true,
         )
 
         assertEquals(ChecklistReminderBellVisualState.PAUSED, state)
     }
 
     @Test
-    fun resolveChecklistReminderBellState_returnsLiveActiveWhenChecklistReminderHasLiveUpdate() {
+    fun resolveChecklistReminderBellState_returnsLiveActiveOnlyWhenChecklistReminderHasLiveUpdate() {
         val liveChecklistReminder = sampleChecklistSchedule(
             isEnabled = true,
             scheduleKind = "REMINDER",
@@ -87,22 +86,31 @@ class InfoCardSettingsAndBellResolverTest {
             activeChecklistReminder = liveChecklistReminder,
             isChecklistReminderSkipped = false,
             hasAnyActiveItemReminder = false,
-            hasAnyLiveItemReminder = false,
         )
 
         assertEquals(ChecklistReminderBellVisualState.LIVE_ACTIVE, state)
     }
 
     @Test
-    fun resolveChecklistReminderBellState_returnsLiveActiveWhenAnyItemReminderHasLiveUpdate() {
-        val state = resolveChecklistReminderBellState(
+    fun resolveChecklistReminderBellState_returnsSolidActiveNotLiveActiveWhenOnlyItemReminderIsActive() {
+        val stateWithoutChecklistReminder = resolveChecklistReminderBellState(
             activeChecklistReminder = null,
             isChecklistReminderSkipped = false,
             hasAnyActiveItemReminder = true,
-            hasAnyLiveItemReminder = true,
         )
+        assertEquals(ChecklistReminderBellVisualState.ACTIVE, stateWithoutChecklistReminder)
 
-        assertEquals(ChecklistReminderBellVisualState.LIVE_ACTIVE, state)
+        val standardChecklistReminder = sampleChecklistSchedule(
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = false,
+        )
+        val stateWithStandardChecklistAndItem = resolveChecklistReminderBellState(
+            activeChecklistReminder = standardChecklistReminder,
+            isChecklistReminderSkipped = false,
+            hasAnyActiveItemReminder = true,
+        )
+        assertEquals(ChecklistReminderBellVisualState.ACTIVE, stateWithStandardChecklistAndItem)
     }
 
     @Test
@@ -119,7 +127,6 @@ class InfoCardSettingsAndBellResolverTest {
                 activeChecklistReminder = standardChecklistReminder,
                 isChecklistReminderSkipped = false,
                 hasAnyActiveItemReminder = false,
-                hasAnyLiveItemReminder = false,
             )
         )
         assertEquals(
@@ -128,13 +135,12 @@ class InfoCardSettingsAndBellResolverTest {
                 activeChecklistReminder = null,
                 isChecklistReminderSkipped = false,
                 hasAnyActiveItemReminder = true,
-                hasAnyLiveItemReminder = false,
             )
         )
     }
 
     @Test
-    fun resolveChecklistReminderBellState_ignoresDisabledOrAutoRestoreScheduleAndReturnsNone() {
+    fun resolveChecklistReminderBellState_ignoresDisabledOrAutoRestoreScheduleWithStaleLiveFlagAndReturnsNone() {
         val disabledLiveReminder = sampleChecklistSchedule(
             isEnabled = false,
             scheduleKind = "REMINDER",
@@ -152,7 +158,6 @@ class InfoCardSettingsAndBellResolverTest {
                 activeChecklistReminder = disabledLiveReminder,
                 isChecklistReminderSkipped = true,
                 hasAnyActiveItemReminder = false,
-                hasAnyLiveItemReminder = false,
             )
         )
         assertEquals(
@@ -161,7 +166,6 @@ class InfoCardSettingsAndBellResolverTest {
                 activeChecklistReminder = autoRestoreWithLiveFlag,
                 isChecklistReminderSkipped = false,
                 hasAnyActiveItemReminder = false,
-                hasAnyLiveItemReminder = false,
             )
         )
     }
@@ -172,7 +176,6 @@ class InfoCardSettingsAndBellResolverTest {
             activeChecklistReminder = null,
             isChecklistReminderSkipped = false,
             hasAnyActiveItemReminder = false,
-            hasAnyLiveItemReminder = false,
         )
 
         assertEquals(ChecklistReminderBellVisualState.NONE, state)

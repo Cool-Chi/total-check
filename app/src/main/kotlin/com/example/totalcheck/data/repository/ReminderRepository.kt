@@ -247,6 +247,9 @@ class ReminderRepository(
                         isEnabled = true,
                         scheduleKind = ReminderEntity.KIND_REMINDER,
                         targetDateEpochDay = null,
+                        liveUpdateEnabled = false,
+                        windowEndMinuteOfDay = null,
+                        liveIconEmoji = null,
                     )
                     reminderDao.updateReminder(updated)
                     updated

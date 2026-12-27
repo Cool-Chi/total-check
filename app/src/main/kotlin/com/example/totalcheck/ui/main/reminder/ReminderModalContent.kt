@@ -120,6 +120,52 @@ internal class ReminderLiveWheelTimeRef(
     }
 }
 
+internal data class InitialReminderLiveConfig(
+    val liveUpdateEnabled: Boolean,
+    val windowEndMinuteOfDay: Int,
+    val hasCustomizedWindowEnd: Boolean,
+    val liveIconEmoji: String?,
+)
+
+/**
+ * 解析提醒設定彈窗 (UI-42) 開窗時的即時通知初始狀態:
+ * 僅當既有排程為啟用中 (isEnabled == true) 之 KIND_REMINDER 才沿用 liveUpdateEnabled、
+ * windowEndMinuteOfDay 與單項目 Emoji; 已停用舊排程一律重置為關閉並回退預設 +60 分鐘結束時間.
+ */
+internal fun resolveInitialReminderLiveConfig(
+    existingReminder: ReminderEntity?,
+    initialStartHour: Int,
+    initialStartMinute: Int,
+    isItemScoped: Boolean,
+): InitialReminderLiveConfig {
+    val defaultEndMinute =
+        (Math.floorMod(initialStartHour, 24) * 60 + Math.floorMod(initialStartMinute, 60) + 60) %
+            LiveSessionWindowMath.MINUTES_PER_DAY
+    val activeExisting = existingReminder?.takeIf {
+        it.isEnabled && it.scheduleKind == ReminderEntity.KIND_REMINDER
+    }
+    if (activeExisting == null) {
+        return InitialReminderLiveConfig(
+            liveUpdateEnabled = false,
+            windowEndMinuteOfDay = defaultEndMinute,
+            hasCustomizedWindowEnd = false,
+            liveIconEmoji = null,
+        )
+    }
+    val validWindowEnd = activeExisting.windowEndMinuteOfDay
+        ?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
+    return InitialReminderLiveConfig(
+        liveUpdateEnabled = activeExisting.liveUpdateEnabled,
+        windowEndMinuteOfDay = validWindowEnd ?: defaultEndMinute,
+        hasCustomizedWindowEnd = validWindowEnd != null,
+        liveIconEmoji = if (isItemScoped) {
+            EmojiIconRenderer.sanitizeSingleEmoji(activeExisting.liveIconEmoji)
+        } else {
+            null
+        },
+    )
+}
+
 /**
  * UI-42 提醒排程彈窗包裝（銜接 ReminderConfigContent 的 UI-43 3D 時間滾輪與 UI-44 時間快捷與週期列）。
  */
@@ -250,28 +296,26 @@ internal fun ConfigureReminderModalBody(
 
     val isLiveUpdateEligible = !isAutoRestoreMode
     val showLiveEmojiPicker = targetItem != null && !isAutoRestoreMode
-    var liveUpdateEnabled by remember(sessionKey) {
-        mutableStateOf(existingReminder?.liveUpdateEnabled == true)
-    }
-    var liveIconEmoji by remember(sessionKey) {
-        mutableStateOf(
-            if (targetItem != null) {
-                EmojiIconRenderer.sanitizeSingleEmoji(existingReminder?.liveIconEmoji)
-            } else {
-                null
-            }
+    val initialLiveConfig = remember(sessionKey) {
+        resolveInitialReminderLiveConfig(
+            existingReminder = existingReminder,
+            initialStartHour = initialRemTime.first,
+            initialStartMinute = initialRemTime.second,
+            isItemScoped = targetItem != null,
         )
     }
-    var isEmojiInputFocused by remember(sessionKey) { mutableStateOf(false) }
-    val initialWindowEndMinute = remember(sessionKey) {
-        existingReminder?.windowEndMinuteOfDay
-            ?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
-            ?: ((initialRemTime.first * 60 + initialRemTime.second + 60) % LiveSessionWindowMath.MINUTES_PER_DAY)
+    var liveUpdateEnabled by remember(sessionKey) {
+        mutableStateOf(initialLiveConfig.liveUpdateEnabled)
     }
+    var liveIconEmoji by remember(sessionKey) {
+        mutableStateOf(initialLiveConfig.liveIconEmoji)
+    }
+    var isEmojiInputFocused by remember(sessionKey) { mutableStateOf(false) }
+    val initialWindowEndMinute = initialLiveConfig.windowEndMinuteOfDay
     var windowEndHour by remember(sessionKey) { mutableIntStateOf(initialWindowEndMinute / 60) }
     var windowEndMinute by remember(sessionKey) { mutableIntStateOf(initialWindowEndMinute % 60) }
     var hasCustomizedWindowEnd by remember(sessionKey) {
-        mutableStateOf(existingReminder?.windowEndMinuteOfDay != null)
+        mutableStateOf(initialLiveConfig.hasCustomizedWindowEnd)
     }
     var isEndTimeExpanded by remember(sessionKey) { mutableStateOf(false) }
     val liveWheelTimeRef = remember(sessionKey) {
