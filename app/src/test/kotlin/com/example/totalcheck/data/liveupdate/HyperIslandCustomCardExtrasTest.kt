@@ -2,8 +2,10 @@ package com.example.totalcheck.data.liveupdate
 
 import android.content.Context
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.core.os.BundleCompat
@@ -222,5 +224,59 @@ class HyperIslandCustomCardExtrasTest {
         assertNotNull(
             BundleCompat.getParcelable(merged, "miui.focus.rv.island.expand", RemoteViews::class.java),
         )
+    }
+
+    @Test
+    fun buildNotification_lightAndDarkCards_alignAllFourActionCapsulesTo64dpBy34dpSingleLine() {
+        val density = context.resources.displayMetrics.density
+        val expectedWidthPx = Math.round(64f * density)
+        val expectedHeightPx = Math.round(34f * density)
+
+        val snapshot = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = null,
+            title = "隨身包",
+            checkedCount = 2,
+            totalCount = 10,
+            startAtMillis = 1_760_000_000_000L,
+            endAtMillis = 1_760_001_200_000L,
+            remainingMinutes = 20L,
+            iconEmoji = "🎒",
+            currentPreviewItemId = 201L,
+            currentPreviewItemTitle = "行動電源",
+            previewIndex = 3,
+            uncheckedCount = 8,
+            isExpiringSoon = true,
+            isPendingCloseUndo = false,
+        )
+
+        val notification = renderer.buildNotification(context = context, snapshot = snapshot)
+        val extras = requireNotNull(notification.extras)
+        val lightRv = requireNotNull(
+            BundleCompat.getParcelable(extras, "miui.focus.rv", RemoteViews::class.java),
+        )
+        val darkRv = requireNotNull(
+            BundleCompat.getParcelable(extras, "miui.focus.rvNight", RemoteViews::class.java),
+        )
+        val expandRv = requireNotNull(
+            BundleCompat.getParcelable(extras, "miui.focus.rv.island.expand", RemoteViews::class.java),
+        )
+
+        listOf(lightRv, darkRv, expandRv).forEach { rv ->
+            val inflated = rv.apply(context, FrameLayout(context))
+            val extendBtn = inflated.findViewById<TextView>(R.id.live_island_btn_extend)
+            val primaryBtn = inflated.findViewById<TextView>(R.id.live_island_btn_primary)
+            val prevBtn = inflated.findViewById<ImageView>(R.id.live_island_btn_prev)
+            val nextBtn = inflated.findViewById<ImageView>(R.id.live_island_btn_next)
+
+            listOf<View>(extendBtn, primaryBtn, prevBtn, nextBtn).forEach { button ->
+                assertEquals(expectedWidthPx, button.layoutParams.width)
+                assertEquals(expectedHeightPx, button.layoutParams.height)
+            }
+            assertEquals(1, extendBtn.maxLines)
+            assertEquals(1, primaryBtn.maxLines)
+            assertEquals(Gravity.CENTER, extendBtn.gravity)
+            assertEquals(Gravity.CENTER, primaryBtn.gravity)
+        }
     }
 }

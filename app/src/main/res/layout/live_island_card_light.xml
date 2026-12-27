@@ -74,14 +74,15 @@
 
         <TextView
             android:id="@+id/live_island_btn_extend"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_width="@dimen/live_island_action_pill_width"
+            android:layout_height="@dimen/live_island_action_pill_height"
             android:layout_marginEnd="8dp"
             android:background="@drawable/live_island_capsule_bg"
+            android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingStart="11dp"
-            android:paddingEnd="11dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:text="@string/live_action_extend_30m"
             android:textColor="#FFFFFFFF"
             android:textSize="12sp"
@@ -90,14 +91,14 @@
 
         <TextView
             android:id="@+id/live_island_btn_primary"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_width="@dimen/live_island_action_pill_width"
+            android:layout_height="@dimen/live_island_action_pill_height"
             android:background="@drawable/live_island_capsule_bg"
+            android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:minWidth="54dp"
-            android:paddingStart="13dp"
-            android:paddingEnd="13dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:text="@string/status_checked"
             android:textColor="#FFFFFFFF"
             android:textSize="12sp"
@@ -115,8 +116,8 @@
 
         <ImageView
             android:id="@+id/live_island_btn_prev"
-            android:layout_width="46dp"
-            android:layout_height="34dp"
+            android:layout_width="@dimen/live_island_action_pill_width"
+            android:layout_height="@dimen/live_island_action_pill_height"
             android:background="@drawable/live_island_capsule_bg"
             android:contentDescription="@string/live_action_prev_item"
             android:padding="7dp"
@@ -135,8 +136,8 @@
 
         <ImageView
             android:id="@+id/live_island_btn_next"
-            android:layout_width="46dp"
-            android:layout_height="34dp"
+            android:layout_width="@dimen/live_island_action_pill_width"
+            android:layout_height="@dimen/live_island_action_pill_height"
             android:background="@drawable/live_island_capsule_bg"
             android:contentDescription="@string/live_action_next_item"
             android:padding="7dp"
