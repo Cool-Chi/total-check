@@ -46,6 +46,81 @@ import com.example.totalcheck.ui.main.modal.ModalActionRow
 import com.example.totalcheck.ui.main.modal.ModalPanelContainer
 
 /**
+ * 非 Compose State 之純 Kotlin 滾輪即時刻度參考容器（ADR-019）：
+ * 承接提醒、自動復原與即時動態結束時間共 4 顆滾輪之滑動中即時刻度，寫入零 Recomposition，
+ * 並於使用者未停穩前點擊確認、切分頁、收合或開啟日期選擇器時即時提供最新時分。
+ */
+internal class ReminderLiveWheelTimeRef(
+    remHour: Int,
+    remMinute: Int,
+    arHour: Int,
+    arMinute: Int,
+    windowEndHour: Int,
+    windowEndMinute: Int,
+) {
+    var remHour: Int = Math.floorMod(remHour, 24)
+        private set
+    var remMinute: Int = Math.floorMod(remMinute, 60)
+        private set
+    var arHour: Int = Math.floorMod(arHour, 24)
+        private set
+    var arMinute: Int = Math.floorMod(arMinute, 60)
+        private set
+    var windowEndHour: Int = Math.floorMod(windowEndHour, 24)
+        private set
+    var windowEndMinute: Int = Math.floorMod(windowEndMinute, 60)
+        private set
+
+    fun updateStartHour(isAutoRestoreMode: Boolean, hour: Int) {
+        val normalized = Math.floorMod(hour, 24)
+        if (isAutoRestoreMode) {
+            arHour = normalized
+        } else {
+            remHour = normalized
+        }
+    }
+
+    fun updateStartMinute(isAutoRestoreMode: Boolean, minute: Int) {
+        val normalized = Math.floorMod(minute, 60)
+        if (isAutoRestoreMode) {
+            arMinute = normalized
+        } else {
+            remMinute = normalized
+        }
+    }
+
+    fun syncStartTime(isAutoRestoreMode: Boolean, hour: Int, minute: Int) {
+        updateStartHour(isAutoRestoreMode, hour)
+        updateStartMinute(isAutoRestoreMode, minute)
+    }
+
+    fun updateWindowEndHour(hour: Int) {
+        windowEndHour = Math.floorMod(hour, 24)
+    }
+
+    fun updateWindowEndMinute(minute: Int) {
+        windowEndMinute = Math.floorMod(minute, 60)
+    }
+
+    fun syncWindowEndTime(hour: Int, minute: Int) {
+        updateWindowEndHour(hour)
+        updateWindowEndMinute(minute)
+    }
+
+    fun readStartTime(isAutoRestoreMode: Boolean): Pair<Int, Int> {
+        return if (isAutoRestoreMode) {
+            arHour to arMinute
+        } else {
+            remHour to remMinute
+        }
+    }
+
+    fun readWindowEndTime(): Pair<Int, Int> {
+        return windowEndHour to windowEndMinute
+    }
+}
+
+/**
  * UI-42 提醒排程彈窗包裝（銜接 ReminderConfigContent 的 UI-43 3D 時間滾輪與 UI-44 時間快捷與週期列）。
  */
 @Composable
@@ -199,6 +274,16 @@ internal fun ConfigureReminderModalBody(
         mutableStateOf(existingReminder?.windowEndMinuteOfDay != null)
     }
     var isEndTimeExpanded by remember(sessionKey) { mutableStateOf(false) }
+    val liveWheelTimeRef = remember(sessionKey) {
+        ReminderLiveWheelTimeRef(
+            remHour = initialRemTime.first,
+            remMinute = initialRemTime.second,
+            arHour = initialAutoRestoreTime.first,
+            arMinute = initialAutoRestoreTime.second,
+            windowEndHour = initialWindowEndMinute / 60,
+            windowEndMinute = initialWindowEndMinute % 60,
+        )
+    }
 
     var isDirectInputMode by remember(sessionKey) { mutableStateOf(false) }
     var smartTimeState by remember(sessionKey) { mutableStateOf(SmartTimeInputState()) }
@@ -323,6 +408,11 @@ internal fun ConfigureReminderModalBody(
                             if (isDirectInputMode) {
                                 val resolved = resolveSmartTime(smartTimeState)
                                 if (resolved != null) {
+                                    liveWheelTimeRef.syncStartTime(
+                                        isAutoRestoreMode = isAutoRestoreMode,
+                                        hour = resolved.first,
+                                        minute = resolved.second,
+                                    )
                                     if (isAutoRestoreMode) {
                                         arHour = resolved.first
                                         arMinute = resolved.second
@@ -337,9 +427,19 @@ internal fun ConfigureReminderModalBody(
                                 onPrimaryInputFocusedChange(false)
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
+                            } else {
+                                val (liveH, liveM) = liveWheelTimeRef.readStartTime(isAutoRestoreMode)
+                                if (isAutoRestoreMode) {
+                                    arHour = liveH
+                                    arMinute = liveM
+                                } else {
+                                    remHour = liveH
+                                    remMinute = liveM
+                                }
                             }
                             if (isEndDirectInputMode) {
                                 resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                                    liveWheelTimeRef.syncWindowEndTime(eh, em)
                                     windowEndHour = eh
                                     windowEndMinute = em
                                     hasCustomizedWindowEnd = true
@@ -350,6 +450,13 @@ internal fun ConfigureReminderModalBody(
                                 onPrimaryInputFocusedChange(false)
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
+                            } else if (!isAutoRestoreMode) {
+                                val (liveEndH, liveEndM) = liveWheelTimeRef.readWindowEndTime()
+                                if (liveEndH != windowEndHour || liveEndM != windowEndMinute) {
+                                    windowEndHour = liveEndH
+                                    windowEndMinute = liveEndM
+                                    hasCustomizedWindowEnd = true
+                                }
                             }
                             if (isEmojiInputFocused) {
                                 isEmojiInputFocused = false
@@ -394,16 +501,23 @@ internal fun ConfigureReminderModalBody(
                 onCancel = { if (isOpen) onRequestClose(true) },
                 onConfirm = {
                     if (isOpen) {
-                        var saveHour = selectedHour
-                        var saveMinute = selectedMinute
-                        var saveEndHour = windowEndHour
-                        var saveEndMinute = windowEndMinute
+                        val (liveStartHour, liveStartMinute) = liveWheelTimeRef.readStartTime(isAutoRestoreMode)
+                        val (liveEndHour, liveEndMinute) = liveWheelTimeRef.readWindowEndTime()
+                        var saveHour = liveStartHour
+                        var saveMinute = liveStartMinute
+                        var saveEndHour = liveEndHour
+                        var saveEndMinute = liveEndMinute
                         if (isDirectInputMode) {
                             if (smartTimeState.hasAnyDigit) {
                                 val resolved = resolveSmartTime(smartTimeState)
                                 if (resolved != null) {
                                     saveHour = resolved.first
                                     saveMinute = resolved.second
+                                    liveWheelTimeRef.syncStartTime(
+                                        isAutoRestoreMode = isAutoRestoreMode,
+                                        hour = resolved.first,
+                                        minute = resolved.second,
+                                    )
                                     if (isAutoRestoreMode) {
                                         arHour = resolved.first
                                         arMinute = resolved.second
@@ -429,6 +543,7 @@ internal fun ConfigureReminderModalBody(
                                 if (resolvedEnd != null) {
                                     saveEndHour = resolvedEnd.first
                                     saveEndMinute = resolvedEnd.second
+                                    liveWheelTimeRef.syncWindowEndTime(resolvedEnd.first, resolvedEnd.second)
                                     windowEndHour = resolvedEnd.first
                                     windowEndMinute = resolvedEnd.second
                                     hasCustomizedWindowEnd = true
@@ -464,6 +579,10 @@ internal fun ConfigureReminderModalBody(
                             null
                         }
                         if (saveLiveUpdateEnabled && !LiveSessionWindowMath.isValidWindow(saveHour, saveMinute, saveWindowEndMinute)) {
+                            remHour = saveHour
+                            remMinute = saveMinute
+                            windowEndHour = saveEndHour
+                            windowEndMinute = saveEndMinute
                             return@ModalActionRow
                         }
                         if (isAutoRestoreMode) {
@@ -521,9 +640,11 @@ internal fun ConfigureReminderModalBody(
             activeCancelSignal = activeCancelSignal,
             systemImeHideSignal = systemImeHideSignal,
             onHourChange = { h ->
+                liveWheelTimeRef.updateStartHour(isAutoRestoreMode, h)
                 if (isAutoRestoreMode) arHour = h else remHour = h
             },
             onMinuteChange = { m ->
+                liveWheelTimeRef.updateStartMinute(isAutoRestoreMode, m)
                 if (isAutoRestoreMode) arMinute = m else remMinute = m
             },
             onSmartTimeStateChange = { smartTimeState = it },
@@ -534,6 +655,7 @@ internal fun ConfigureReminderModalBody(
             onEnterDirectInput = {
                 if (isEndDirectInputMode) {
                     resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                        liveWheelTimeRef.syncWindowEndTime(eh, em)
                         windowEndHour = eh
                         windowEndMinute = em
                         hasCustomizedWindowEnd = true
@@ -587,8 +709,7 @@ internal fun ConfigureReminderModalBody(
             onOpenDatePicker = {
                 val captureAutoRestore = isAutoRestoreMode
                 onOpenDatePicker(selectedTargetDateEpochDay) { chosenEpochDay ->
-                    val curHour = if (captureAutoRestore) arHour else remHour
-                    val curMinute = if (captureAutoRestore) arMinute else remMinute
+                    val (curHour, curMinute) = liveWheelTimeRef.readStartTime(captureAutoRestore)
                     val resolved = ReminderScheduler.resolveScheduledDateAndTrigger(
                         hour = curHour,
                         minute = curMinute,
@@ -617,9 +738,13 @@ internal fun ConfigureReminderModalBody(
                 liveUpdateEnabled = enabled
                 if (enabled) {
                     if (!hasCustomizedWindowEnd) {
-                        val defaultEnd = (remHour * 60 + remMinute + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
-                        windowEndHour = defaultEnd / 60
-                        windowEndMinute = defaultEnd % 60
+                        val (curRemH, curRemM) = liveWheelTimeRef.readStartTime(isAutoRestoreMode = false)
+                        val defaultEnd = (curRemH * 60 + curRemM + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
+                        val nextEndH = defaultEnd / 60
+                        val nextEndM = defaultEnd % 60
+                        windowEndHour = nextEndH
+                        windowEndMinute = nextEndM
+                        liveWheelTimeRef.syncWindowEndTime(nextEndH, nextEndM)
                     }
                 } else {
                     isEndTimeExpanded = false
@@ -638,6 +763,7 @@ internal fun ConfigureReminderModalBody(
             onToggleEndTimeExpanded = {
                 if (isEndTimeExpanded && isEndDirectInputMode) {
                     resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                        liveWheelTimeRef.syncWindowEndTime(eh, em)
                         windowEndHour = eh
                         windowEndMinute = em
                         hasCustomizedWindowEnd = true
@@ -649,6 +775,13 @@ internal fun ConfigureReminderModalBody(
                     onPrimaryInputFocusedChange(false)
                     keyboardController?.hide()
                     focusManager.clearFocus()
+                } else if (isEndTimeExpanded) {
+                    val (liveEndH, liveEndM) = liveWheelTimeRef.readWindowEndTime()
+                    if (liveEndH != windowEndHour || liveEndM != windowEndMinute) {
+                        windowEndHour = liveEndH
+                        windowEndMinute = liveEndM
+                        hasCustomizedWindowEnd = true
+                    }
                 }
                 if (isEmojiInputFocused) {
                     isEmojiInputFocused = false
@@ -661,10 +794,12 @@ internal fun ConfigureReminderModalBody(
                 isEndTimeExpanded = !isEndTimeExpanded
             },
             onWindowEndHourChange = { h ->
+                liveWheelTimeRef.updateWindowEndHour(h)
                 windowEndHour = h
                 hasCustomizedWindowEnd = true
             },
             onWindowEndMinuteChange = { m ->
+                liveWheelTimeRef.updateWindowEndMinute(m)
                 windowEndMinute = m
                 hasCustomizedWindowEnd = true
             },
@@ -672,6 +807,7 @@ internal fun ConfigureReminderModalBody(
             onEnterEndDirectInput = {
                 if (isDirectInputMode) {
                     resolveSmartTime(smartTimeState)?.let { (sh, sm) ->
+                        liveWheelTimeRef.syncStartTime(isAutoRestoreMode = false, hour = sh, minute = sm)
                         remHour = sh
                         remMinute = sm
                     }
@@ -713,6 +849,7 @@ internal fun ConfigureReminderModalBody(
                 if (focused) {
                     if (isDirectInputMode) {
                         resolveSmartTime(smartTimeState)?.let { (sh, sm) ->
+                            liveWheelTimeRef.syncStartTime(isAutoRestoreMode = false, hour = sh, minute = sm)
                             remHour = sh
                             remMinute = sm
                         }
@@ -721,6 +858,7 @@ internal fun ConfigureReminderModalBody(
                     }
                     if (isEndDirectInputMode) {
                         resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
+                            liveWheelTimeRef.syncWindowEndTime(eh, em)
                             windowEndHour = eh
                             windowEndMinute = em
                             hasCustomizedWindowEnd = true
@@ -740,6 +878,18 @@ internal fun ConfigureReminderModalBody(
                         onPrimaryInputFocusedChange(false)
                     }
                 }
+            },
+            onLiveHourTick = { h ->
+                liveWheelTimeRef.updateStartHour(isAutoRestoreMode, h)
+            },
+            onLiveMinuteTick = { m ->
+                liveWheelTimeRef.updateStartMinute(isAutoRestoreMode, m)
+            },
+            onLiveWindowEndHourTick = { h ->
+                liveWheelTimeRef.updateWindowEndHour(h)
+            },
+            onLiveWindowEndMinuteTick = { m ->
+                liveWheelTimeRef.updateWindowEndMinute(m)
             },
         )
     }

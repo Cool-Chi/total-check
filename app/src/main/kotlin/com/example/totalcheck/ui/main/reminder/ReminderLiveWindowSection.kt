@@ -95,6 +95,8 @@ internal fun ReminderLiveWindowSection(
     liveIconEmoji: String? = null,
     onLiveIconEmojiChange: (String?) -> Unit = {},
     onEmojiInputFocusChanged: (Boolean) -> Unit = {},
+    onLiveWindowEndHourTick: (Int) -> Unit = {},
+    onLiveWindowEndMinuteTick: (Int) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -399,6 +401,7 @@ internal fun ReminderLiveWindowSection(
                                         contentDescription = stringResource(R.string.cd_reminder_end_hour_wheel),
                                         onValueSettled = onWindowEndHourChange,
                                         onCenterTap = openEndDirectInput,
+                                        onLiveTickChanged = onLiveWindowEndHourTick,
                                         modifier = Modifier.testTag("reminder_end_hour_wheel")
                                     )
                                     Text(
@@ -421,6 +424,7 @@ internal fun ReminderLiveWindowSection(
                                         contentDescription = stringResource(R.string.cd_reminder_end_minute_wheel),
                                         onValueSettled = onWindowEndMinuteChange,
                                         onCenterTap = openEndDirectInput,
+                                        onLiveTickChanged = onLiveWindowEndMinuteTick,
                                         modifier = Modifier.testTag("reminder_end_minute_wheel")
                                     )
                                 }
