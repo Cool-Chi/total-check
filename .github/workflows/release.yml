@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-pipeline
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -95,13 +99,14 @@ jobs:
           }
           Set-Content -Path "${{ runner.temp }}/release-notes.md" -Value $notes -Encoding UTF8
 
-      - name: Publish GitHub Release
+      - name: Create Draft GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${{ github.ref_name }}" "TotalCheck-${{ github.ref_name }}.apk" \
             --title "TotalCheck ${{ github.ref_name }}" \
-            --notes-file "${{ runner.temp }}/release-notes.md"
+            --notes-file "${{ runner.temp }}/release-notes.md" \
+            --draft
 
       - name: Clean up temporary signing files
         if: always()
