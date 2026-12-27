@@ -572,9 +572,6 @@
     <string name="cd_reminder_live_icon_clear">Clear custom icon</string>
     <string name="settings_live_update_title">Live Update</string>
     <string name="settings_live_update_active_status">Until %1$s · %2$dm left</string>
-    <string name="settings_live_progress_style_label">Live progress style</string>
-    <string name="settings_live_progress_style_continuous">Continuous</string>
-    <string name="settings_live_progress_style_step_locator">Step locator</string>
     <string name="action_start_live_session_60m">Start Live Update (60m)</string>
     <string name="action_stop_live_session">Stop Live Update</string>
     <string name="snackbar_live_session_started">Live Update started for 60 minutes</string>

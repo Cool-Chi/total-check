@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,25 +42,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.totalcheck.R
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
-import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.ui.main.tactile.TactileButton
 import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
-import com.example.totalcheck.ui.main.tactile.slideOutCancelClickable
 import kotlinx.coroutines.delay
 
 /**
- * UI-22d 設定面板即時通知區（第 5 張獨立卡片）：
- * 外框與標題列對齊既有 4 張設定卡並遵守 ADR-008（標題右上角無副標小字），
- * 完整承接即時動態狀態列（含 tnum 倒數）、60 分鐘手動啟停按鈕（含 Android 13+ 權限請求）與進度條樣式雙選列。
+ * UI-22d 設定面板即時通知區 (第 5 張獨立卡片):
+ * 外框與標題列對齊既有 4 張設定卡並遵守 ADR-008 (標題右上角無副標小字),
+ * 專注承接即時動態狀態列 (含 tnum 倒數) 與 60 分鐘手動啟停按鈕 (含 Android 13+ 權限請求).
  */
 @Composable
 internal fun ChecklistLiveUpdateSettingsCard(
@@ -82,7 +76,7 @@ internal fun ChecklistLiveUpdateSettingsCard(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -111,7 +105,7 @@ internal fun ChecklistLiveUpdateSettingsCard(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ChecklistLiveUpdateSection(
                     activeLiveSession = activeLiveSession,
@@ -123,9 +117,9 @@ internal fun ChecklistLiveUpdateSettingsCard(
 }
 
 /**
- * UI-22d「即時動態（Live Update）」手動臨時上島操作與進度樣式區：
- * - 未啟動：一鍵啟動 60 分鐘即時動態，Android 13+ 未授權通知時先請求 POST_NOTIFICATIONS。
- * - 進行中：即時顯示結束時間與剩餘分鐘（tnum 等寬數字）及一鍵結束即時動態按鈕。
+ * UI-22d 即時動態 (Live Update) 手動臨時上島操作區:
+ * - 未啟動: 一鍵啟動 60 分鐘即時動態, Android 13+ 未授權通知時先請求 POST_NOTIFICATIONS.
+ * - 進行中: 即時顯示結束時間與剩餘分鐘 (tnum 等寬數字) 及一鍵結束即時動態按鈕.
  */
 @Composable
 internal fun ChecklistLiveUpdateSection(
@@ -204,8 +198,8 @@ internal fun ChecklistLiveUpdateSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -310,128 +304,6 @@ internal fun ChecklistLiveUpdateSection(
                     )
                 }
             }
-
-            LiveProgressBarStyleRow(
-                selectedStyle = actions.progressBarStyle,
-                onSelectStyle = actions.onSelectProgressBarStyle,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LiveProgressBarStyleRow(
-    selectedStyle: LiveProgressBarStyle,
-    onSelectStyle: (LiveProgressBarStyle) -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val continuousLabel = stringResource(R.string.settings_live_progress_style_continuous)
-    val stepLocatorLabel = stringResource(R.string.settings_live_progress_style_step_locator)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.settings_live_progress_style_label),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LiveProgressStyleSegmentChip(
-                label = continuousLabel,
-                isSelected = selectedStyle == LiveProgressBarStyle.CONTINUOUS,
-                testTag = "settings_live_progress_style_continuous",
-                onClick = { onSelectStyle(LiveProgressBarStyle.CONTINUOUS) },
-                modifier = Modifier.weight(1f)
-            )
-            LiveProgressStyleSegmentChip(
-                label = stepLocatorLabel,
-                isSelected = selectedStyle == LiveProgressBarStyle.STEP_LOCATOR,
-                testTag = "settings_live_progress_style_step_locator",
-                onClick = { onSelectStyle(LiveProgressBarStyle.STEP_LOCATOR) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun LiveProgressStyleSegmentChip(
-    label: String,
-    isSelected: Boolean,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val bgColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            colorScheme.primaryContainer
-        } else {
-            colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-        },
-        label = "liveProgressStyleBg_$testTag"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            colorScheme.onPrimaryContainer
-        } else {
-            colorScheme.onSurfaceVariant
-        },
-        label = "liveProgressStyleContent_$testTag"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            colorScheme.primary.copy(alpha = 0.72f)
-        } else {
-            colorScheme.outlineVariant.copy(alpha = 0.65f)
-        },
-        label = "liveProgressStyleBorder_$testTag"
-    )
-
-    Surface(
-        modifier = modifier
-            .height(26.dp)
-            .semantics { selected = isSelected }
-            .slideOutCancelClickable(
-                shape = RoundedCornerShape(50),
-                role = Role.RadioButton,
-                clickHaptic = if (isSelected) {
-                    TactileClickFeedback.None
-                } else {
-                    TactileClickFeedback.ToggleConfirm
-                },
-                onClick = onClick
-            )
-            .testTag(testTag),
-        shape = RoundedCornerShape(50),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

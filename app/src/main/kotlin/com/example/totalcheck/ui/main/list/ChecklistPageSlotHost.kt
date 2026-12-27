@@ -17,7 +17,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
-import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.ui.main.ChecklistFilterState
 import com.example.totalcheck.ui.main.ImmutableList
 import com.example.totalcheck.ui.main.ImmutableMap
@@ -93,21 +92,6 @@ internal fun ChecklistPageSlotHost(
     }
     val activeLiveSession by activeLiveSessionFlow.collectAsStateWithLifecycle(
         initialValue = initialActiveLiveSession
-    )
-    val liveProgressBarStyleFlow = remember(viewModel, checklist.id) {
-        viewModel.liveUpdateState
-            .map { state ->
-                state.checklistLiveProgressStyles[checklist.id] ?: LiveProgressBarStyle.CONTINUOUS
-            }
-            .distinctUntilChanged()
-    }
-    @SuppressLint("StateFlowValueCalledInComposition")
-    val initialLiveProgressBarStyle = remember(viewModel, checklist.id) {
-        viewModel.liveUpdateState.value.checklistLiveProgressStyles[checklist.id]
-            ?: LiveProgressBarStyle.CONTINUOUS
-    }
-    val liveProgressBarStyle by liveProgressBarStyleFlow.collectAsStateWithLifecycle(
-        initialValue = initialLiveProgressBarStyle
     )
 
     val rawItems = itemsByChecklist[checklist.id].orEmpty()
@@ -223,7 +207,6 @@ internal fun ChecklistPageSlotHost(
             stableChecklistTagPool = stableChecklistTagPool,
             displayConfig = checklistDisplayConfig,
             activeLiveSession = activeLiveSession,
-            liveProgressBarStyle = liveProgressBarStyle,
             editingItemId = pageEditingItemId,
             isActivePageProvider = isActivePageProvider,
             isTopInsetFrozenProvider = isPageTopInsetFrozenProvider,

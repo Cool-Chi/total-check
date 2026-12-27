@@ -572,9 +572,6 @@
     <string name="cd_reminder_live_icon_clear">清除自訂圖示</string>
     <string name="settings_live_update_title">即時動態</string>
     <string name="settings_live_update_active_status">進行至 %1$s · 剩餘 %2$d 分</string>
-    <string name="settings_live_progress_style_label">即時動態進度樣式</string>
-    <string name="settings_live_progress_style_continuous">連續進度條</string>
-    <string name="settings_live_progress_style_step_locator">分段定位條</string>
     <string name="action_start_live_session_60m">啟動即時動態（60 分鐘）</string>
     <string name="action_stop_live_session">結束即時動態</string>
     <string name="snackbar_live_session_started">已啟動即時動態（60 分鐘）</string>

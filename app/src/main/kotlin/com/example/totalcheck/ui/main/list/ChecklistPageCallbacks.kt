@@ -15,7 +15,6 @@ import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.model.TagScope
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
-import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.ui.main.ChecklistFilterState
 import com.example.totalcheck.ui.main.MainViewModel
 import com.example.totalcheck.ui.main.TotalCheckFeedbackCoordinator
@@ -97,7 +96,6 @@ internal class ChecklistPageInfoCardCallbacks(
     val onStartManualLiveSession: () -> Unit,
     val onStopLiveSession: () -> Unit,
     val onLiveUpdatePermissionDenied: () -> Unit,
-    val onSelectLiveProgressBarStyle: (LiveProgressBarStyle) -> Unit,
 )
 
 /**
@@ -361,11 +359,6 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             feedbackCoordinator.showMessage(R.string.snackbar_notif_permission_denied)
         }
     }
-    val onSelectLiveProgressBarStyle = remember(checklistId, viewModel) {
-        { style: LiveProgressBarStyle ->
-            viewModel.setChecklistLiveProgressStyle(checklistId, style)
-        }
-    }
 
     return remember(
         onUpdateDisplayConfig,
@@ -390,7 +383,6 @@ internal fun rememberChecklistPageInfoCardCallbacks(
         onStartManualLiveSession,
         onStopLiveSession,
         onLiveUpdatePermissionDenied,
-        onSelectLiveProgressBarStyle,
     ) {
         ChecklistPageInfoCardCallbacks(
             onUpdateDisplayConfig = onUpdateDisplayConfig,
@@ -415,7 +407,6 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             onStartManualLiveSession = onStartManualLiveSession,
             onStopLiveSession = onStopLiveSession,
             onLiveUpdatePermissionDenied = onLiveUpdatePermissionDenied,
-            onSelectLiveProgressBarStyle = onSelectLiveProgressBarStyle,
         )
     }
 }

@@ -3,9 +3,12 @@ package com.example.totalcheck.ui.main.infocard
 import com.example.totalcheck.data.local.ReminderEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
 
 /**
- * Pure JVM tests for UI-19 5-card settings index mapping (#2) and UI-16 checklist bell priority (#4, ADR-011).
+ * Pure JVM tests for UI-19 5-card settings index mapping (#2), UI-16 checklist bell priority (#4, ADR-011),
+ * and UI-22d live session contract & countdown formatting.
  */
 class InfoCardSettingsAndBellResolverTest {
 
@@ -179,5 +182,47 @@ class InfoCardSettingsAndBellResolverTest {
         )
 
         assertEquals(ChecklistReminderBellVisualState.NONE, state)
+    }
+
+    @Test
+    fun checklistLiveSessionActions_exposesOnlyStartStopAndPermissionCallbacks() {
+        var startCount = 0
+        var stopCount = 0
+        var deniedCount = 0
+        val actions = ChecklistLiveSessionActions(
+            onStartManualLiveSession = { startCount += 1 },
+            onStopLiveSession = { stopCount += 1 },
+            onNotificationPermissionDenied = { deniedCount += 1 },
+        )
+
+        actions.onStartManualLiveSession()
+        actions.onStopLiveSession()
+        actions.onNotificationPermissionDenied()
+
+        assertEquals(1, startCount)
+        assertEquals(1, stopCount)
+        assertEquals(1, deniedCount)
+    }
+
+    @Test
+    fun formatLiveSessionEndTime_formatsZeroPadded24HourTimeInGivenZone() {
+        val utcMorning = Instant.parse("2026-04-12T08:05:00Z").toEpochMilli()
+        val utcEvening = Instant.parse("2026-04-12T21:45:00Z").toEpochMilli()
+
+        assertEquals("08:05", formatLiveSessionEndTime(utcMorning, ZoneId.of("UTC")))
+        assertEquals("21:45", formatLiveSessionEndTime(utcEvening, ZoneId.of("UTC")))
+        assertEquals("16:05", formatLiveSessionEndTime(utcMorning, ZoneId.of("Asia/Taipei")))
+    }
+
+    @Test
+    fun computeRemainingLiveSessionMinutes_roundsUpPositiveRemaindersAndClampsExpiredToZero() {
+        val endAt = 1_000_000L
+
+        assertEquals(0L, computeRemainingLiveSessionMinutes(endAtMillis = endAt, nowMillis = endAt + 5_000L))
+        assertEquals(0L, computeRemainingLiveSessionMinutes(endAtMillis = endAt, nowMillis = endAt))
+        assertEquals(1L, computeRemainingLiveSessionMinutes(endAtMillis = endAt, nowMillis = endAt - 1L))
+        assertEquals(1L, computeRemainingLiveSessionMinutes(endAtMillis = endAt, nowMillis = endAt - 60_000L))
+        assertEquals(2L, computeRemainingLiveSessionMinutes(endAtMillis = endAt, nowMillis = endAt - 60_001L))
+        assertEquals(60L, computeRemainingLiveSessionMinutes(endAtMillis = endAt, nowMillis = endAt - 3_600_000L))
     }
 }

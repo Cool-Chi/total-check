@@ -649,6 +649,72 @@ internal object LiveSessionSurfaceHelper {
         return localizedContext.getString(R.string.live_session_until_compact, formattedEndTime)
     }
 
+    internal data class HyperIslandCardSubtitleParts(
+        val prefix: String?,
+        val timeTail: String,
+    ) {
+        val combinedText: String
+            get() = if (prefix != null) "$prefix$timeTail" else timeTail
+    }
+
+    internal fun formatHyperIslandCardSubtitleParts(
+        isItemSession: Boolean,
+        isPendingCloseUndo: Boolean,
+        checklistTitle: String?,
+        previewItemTitle: String?,
+        itemSubtitle: String?,
+        checkedStatusLabel: String,
+        untilCompactText: String,
+    ): HyperIslandCardSubtitleParts {
+        val cleanUntil = untilCompactText.trim()
+        val prefix = if (isItemSession) {
+            if (isPendingCloseUndo) {
+                checkedStatusLabel.trim().takeIf { it.isNotEmpty() }
+            } else {
+                LiveChecklistVisualFormatter.compactChecklistTitle(itemSubtitle)
+            }
+        } else {
+            val cleanChecklist = checklistTitle?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanPreview = previewItemTitle?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanChecklist != null && cleanPreview != null && cleanChecklist != cleanPreview) {
+                LiveChecklistVisualFormatter.compactChecklistTitle(cleanChecklist)
+            } else {
+                null
+            }
+        }
+        val timeTail = if (prefix != null && cleanUntil.isNotEmpty()) {
+            " · $cleanUntil"
+        } else {
+            cleanUntil
+        }
+        return HyperIslandCardSubtitleParts(
+            prefix = prefix,
+            timeTail = timeTail,
+        )
+    }
+
+    fun formatHyperIslandCardSubtitleParts(
+        localizedContext: Context,
+        snapshot: LiveSessionRenderSnapshot,
+        formattedEndTime: String,
+    ): HyperIslandCardSubtitleParts {
+        val untilCompact = formatUntilCompact(localizedContext, formattedEndTime)
+        val checkedStatusLabel = if (snapshot.isItemSession && snapshot.isPendingCloseUndo) {
+            formatItemStatusLabel(localizedContext, snapshot)
+        } else {
+            ""
+        }
+        return formatHyperIslandCardSubtitleParts(
+            isItemSession = snapshot.isItemSession,
+            isPendingCloseUndo = snapshot.isPendingCloseUndo,
+            checklistTitle = snapshot.title,
+            previewItemTitle = snapshot.resolvedPreviewItemTitle,
+            itemSubtitle = snapshot.subtitle,
+            checkedStatusLabel = checkedStatusLabel,
+            untilCompactText = untilCompact,
+        )
+    }
+
     fun formatChecklistProgressContent(
         localizedContext: Context,
         snapshot: LiveSessionRenderSnapshot,

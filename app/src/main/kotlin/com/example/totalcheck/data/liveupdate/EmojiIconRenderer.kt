@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.RectF
 import com.example.totalcheck.data.parser.ChecklistTransferCodec
 
 internal data class CircleBadgeGeometry(
@@ -216,61 +215,6 @@ object EmojiIconRenderer {
                 lineTo(origin + span * 0.76f, origin + span * 0.33f)
             }
             canvas.drawPath(path, paint)
-            bitmap
-        }.getOrNull()
-    }
-
-    /**
-     * 以原生 Canvas + Paint 離線繪製高解析向量風格復原圖示 (↶),
-     * 支援選配自繪圓形毛玻璃背景填色與柔和半透明白細圓形邊框.
-     */
-    fun renderUndoIconBitmap(
-        strokeColorArgb: Int,
-        sizePx: Int = DEFAULT_SIZE_PX,
-        backgroundColorArgb: Int? = null,
-        borderColorArgb: Int? = null,
-    ): Bitmap? {
-        val safeSize = sizePx.coerceIn(MIN_SIZE_PX, MAX_SIZE_PX)
-        return runCatching {
-            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.TRANSPARENT)
-            val canvas = Canvas(bitmap)
-            drawCircleBadgeIfNeeded(
-                canvas = canvas,
-                safeSize = safeSize,
-                backgroundColorArgb = backgroundColorArgb,
-                borderColorArgb = borderColorArgb,
-            )
-            val hasCircleBadge = backgroundColorArgb != null || borderColorArgb != null
-            val geometry = if (hasCircleBadge) computeCircleBadgeGeometry(safeSize) else null
-            val origin = geometry?.glyphOriginPx ?: 0f
-            val span = geometry?.glyphSpanPx ?: safeSize.toFloat()
-            val strokeWidthPx = geometry?.undoStrokeWidthPx ?: (span * UNDO_STROKE_WIDTH_RATIO)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = strokeColorArgb
-                style = Paint.Style.STROKE
-                strokeWidth = strokeWidthPx
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-            val arcBounds = RectF(
-                origin + span * 0.22f,
-                origin + span * 0.38f,
-                origin + span * 0.72f,
-                origin + span * 0.88f,
-            )
-            val arcPath = Path().apply {
-                arcTo(arcBounds, 15f, -150f, true)
-            }
-            val tipX = origin + span * 0.293f
-            val tipY = origin + span * 0.453f
-            val arrowHeadPath = Path().apply {
-                moveTo(tipX, origin + span * 0.285f)
-                lineTo(tipX, tipY)
-                lineTo(origin + span * 0.461f, tipY)
-            }
-            canvas.drawPath(arcPath, paint)
-            canvas.drawPath(arrowHeadPath, paint)
             bitmap
         }.getOrNull()
     }

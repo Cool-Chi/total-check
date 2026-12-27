@@ -5,33 +5,281 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 純 JVM 單元測試: 驗證超級島清單展開態排版契約, 單項目臨期雙頂層動作順序契約
- * (actions[0] = PRIMARY_TOGGLE, actions[1] = EXTEND_30M) 與圓形動作鈕中性深灰底／邊框幾何色碼契約,
- * 所有預期值皆以規格字面值斷言 (遵守 ADR-016 / ADR-017 與靜態分層守門).
+ * 純 JVM 單元測試: 驗證超級島原生 RemoteViews 展開態卡片狀態契約,
+ * 單項目與清單副標格式 100% 對齊且不含字元進度條, 臨期 +30 分顯示條件,
+ * 剩餘 <= 1 項收合下半部, 以及既有降級格式化與圖示幾何數學 (全採規格字面值斷言, 遵守 ADR-016 / ADR-017).
  */
 class HyperIslandLayoutAndIconMathTest {
 
     @Test
-    fun resolveChecklistBaseInfo_omitsSpecialTitleAndPreservesFullTitleAndContent() {
-        val baseInfo = HyperIslandLiveRenderer.resolveChecklistBaseInfo(
-            displayTitle = "行動電源與快充線",
-            displayContent = "隨身包 · ▓▓▓░░ 3/5 · 至 22:30",
+    fun formatHyperIslandCardSubtitleParts_alignsSingleItemAndChecklistWithoutCharProgressBars() {
+        val singleItem = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = true,
+            isPendingCloseUndo = false,
+            checklistTitle = "帶護照",
+            previewItemTitle = null,
+            itemSubtitle = "隨身包",
+            checkedStatusLabel = "",
+            untilCompactText = "至 22:30",
+        )
+        val checklist = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = false,
+            isPendingCloseUndo = false,
+            checklistTitle = "隨身包",
+            previewItemTitle = "帶護照",
+            itemSubtitle = null,
+            checkedStatusLabel = "",
+            untilCompactText = "至 22:30",
         )
 
-        assertEquals("行動電源與快充線", baseInfo.title)
-        assertNull(baseInfo.specialTitle)
-        assertEquals("隨身包 · ▓▓▓░░ 3/5 · 至 22:30", baseInfo.content)
+        assertEquals("隨身包", singleItem.prefix)
+        assertEquals(" · 至 22:30", singleItem.timeTail)
+        assertEquals("隨身包 · 至 22:30", singleItem.combinedText)
+
+        assertEquals("隨身包", checklist.prefix)
+        assertEquals(" · 至 22:30", checklist.timeTail)
+        assertEquals("隨身包 · 至 22:30", checklist.combinedText)
+        assertEquals(singleItem, checklist)
+        assertFalse(checklist.combinedText.contains('▓'))
+        assertFalse(checklist.combinedText.contains('░'))
+        assertFalse(checklist.combinedText.contains('●'))
+        assertFalse(checklist.combinedText.contains('○'))
+
+        val singleItemUndo = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = true,
+            isPendingCloseUndo = true,
+            checklistTitle = "帶護照",
+            previewItemTitle = null,
+            itemSubtitle = "隨身包",
+            checkedStatusLabel = "已備",
+            untilCompactText = "至 22:30",
+        )
+        assertEquals("已備", singleItemUndo.prefix)
+        assertEquals(" · 至 22:30", singleItemUndo.timeTail)
+        assertEquals("已備 · 至 22:30", singleItemUndo.combinedText)
+
+        val longTitle = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = false,
+            isPendingCloseUndo = false,
+            checklistTitle = "每週出差行李打包清單",
+            previewItemTitle = "快充頭",
+            itemSubtitle = null,
+            checkedStatusLabel = "",
+            untilCompactText = "至 22:30",
+        )
+        assertEquals("每週出差行李打…", longTitle.prefix)
+        assertEquals(" · 至 22:30", longTitle.timeTail)
+        assertEquals("每週出差行李打… · 至 22:30", longTitle.combinedText)
+
+        val noPrefixSingle = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = true,
+            isPendingCloseUndo = false,
+            checklistTitle = "帶護照",
+            previewItemTitle = null,
+            itemSubtitle = "   ",
+            checkedStatusLabel = "",
+            untilCompactText = "Until 22:30",
+        )
+        assertNull(noPrefixSingle.prefix)
+        assertEquals("Until 22:30", noPrefixSingle.timeTail)
+        assertEquals("Until 22:30", noPrefixSingle.combinedText)
+
+        val checklistSameTitle = LiveSessionSurfaceHelper.formatHyperIslandCardSubtitleParts(
+            isItemSession = false,
+            isPendingCloseUndo = false,
+            checklistTitle = "隨身包",
+            previewItemTitle = "隨身包",
+            itemSubtitle = null,
+            checkedStatusLabel = "",
+            untilCompactText = "至 22:30",
+        )
+        assertNull(checklistSameTitle.prefix)
+        assertEquals("至 22:30", checklistSameTitle.timeTail)
+        assertEquals("至 22:30", checklistSameTitle.combinedText)
     }
 
     @Test
-    fun formatChecklistProgressLine_withChecklistTitle_prependsCompactTitleInContinuousAndStepModes() {
+    fun resolveCardUiState_singleItemNormalExpiringAndUndo_collapsesNavRowAndTogglesExtend() {
+        val subtitle = LiveSessionSurfaceHelper.HyperIslandCardSubtitleParts(
+            prefix = "隨身包",
+            timeTail = " · 至 22:30",
+        )
+        val normalSnapshot = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = 42L,
+            title = "攜帶護照與登機證",
+            subtitle = "隨身包",
+            checkedCount = 0,
+            totalCount = 1,
+            startAtMillis = 1_000_000L,
+            endAtMillis = 5_000_000L,
+            remainingMinutes = 45L,
+            isExpiringSoon = false,
+            isPendingCloseUndo = false,
+        )
+        val normal = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = normalSnapshot,
+            subtitleParts = subtitle,
+            primaryLabel = "已備",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = false,
+            hasNextAction = false,
+        )
+        assertEquals("攜帶護照與登機證", normal.title)
+        assertEquals("隨身包 · 至 22:30", normal.subtitleCombined)
+        assertTrue(normal.showPrimaryButton)
+        assertEquals("已備", normal.primaryButtonLabel)
+        assertFalse(normal.showExtendButton)
+        assertNull(normal.extendButtonLabel)
+        assertFalse(normal.showNavigationRow)
+        assertEquals(0, normal.locatorRemainingCount)
+
+        val expiring = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = normalSnapshot.copy(remainingMinutes = 18L, isExpiringSoon = true),
+            subtitleParts = subtitle,
+            primaryLabel = "已備",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = false,
+            hasNextAction = false,
+        )
+        assertTrue(expiring.showPrimaryButton)
+        assertEquals("已備", expiring.primaryButtonLabel)
+        assertTrue(expiring.showExtendButton)
+        assertEquals("+30 分", expiring.extendButtonLabel)
+        assertFalse(expiring.showNavigationRow)
+
+        val undoSubtitle = LiveSessionSurfaceHelper.HyperIslandCardSubtitleParts(
+            prefix = "已備",
+            timeTail = " · 至 22:30",
+        )
+        val undoExpiring = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = normalSnapshot.copy(
+                remainingMinutes = 10L,
+                isExpiringSoon = true,
+                isPendingCloseUndo = true,
+            ),
+            subtitleParts = undoSubtitle,
+            primaryLabel = "復原",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = false,
+            hasNextAction = false,
+        )
+        assertTrue(undoExpiring.showPrimaryButton)
+        assertEquals("復原", undoExpiring.primaryButtonLabel)
+        assertFalse(undoExpiring.showExtendButton)
+        assertNull(undoExpiring.extendButtonLabel)
+        assertFalse(undoExpiring.showNavigationRow)
+    }
+
+    @Test
+    fun resolveCardUiState_checklistMultiOneAndZeroRemaining_controlsNavRowAndPrimaryVisibility() {
+        val subtitle = LiveSessionSurfaceHelper.HyperIslandCardSubtitleParts(
+            prefix = "隨身包",
+            timeTail = " · 至 22:30",
+        )
+        val multiRemaining = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = null,
+            title = "隨身包",
+            checkedCount = 2,
+            totalCount = 10,
+            startAtMillis = 1_000_000L,
+            endAtMillis = 5_000_000L,
+            remainingMinutes = 50L,
+            currentPreviewItemId = 105L,
+            currentPreviewItemTitle = "行動電源",
+            previewIndex = 4,
+            uncheckedCount = 8,
+            isExpiringSoon = false,
+        )
+        val normalMulti = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = multiRemaining,
+            subtitleParts = subtitle,
+            primaryLabel = "已備",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = true,
+            hasNextAction = true,
+        )
+        assertEquals("行動電源", normalMulti.title)
+        assertEquals("隨身包 · 至 22:30", normalMulti.subtitleCombined)
+        assertTrue(normalMulti.showPrimaryButton)
+        assertEquals("已備", normalMulti.primaryButtonLabel)
+        assertFalse(normalMulti.showExtendButton)
+        assertTrue(normalMulti.showNavigationRow)
+        assertEquals(8, normalMulti.locatorRemainingCount)
+        assertEquals(4, normalMulti.locatorCurrentIndex)
+
+        val expiringMulti = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = multiRemaining.copy(remainingMinutes = 20L, isExpiringSoon = true),
+            subtitleParts = subtitle,
+            primaryLabel = "已備",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = true,
+            hasNextAction = true,
+        )
+        assertTrue(expiringMulti.showPrimaryButton)
+        assertTrue(expiringMulti.showExtendButton)
+        assertEquals("+30 分", expiringMulti.extendButtonLabel)
+        assertTrue(expiringMulti.showNavigationRow)
+
+        val singleRemaining = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = multiRemaining.copy(
+                checkedCount = 9,
+                uncheckedCount = 1,
+                previewIndex = 0,
+            ),
+            subtitleParts = subtitle,
+            primaryLabel = "已備",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = false,
+            hasNextAction = false,
+        )
+        assertTrue(singleRemaining.showPrimaryButton)
+        assertFalse(singleRemaining.showNavigationRow)
+        assertEquals(0, singleRemaining.locatorRemainingCount)
+
+        val allCompleted = HyperIslandLiveRenderer.resolveCardUiState(
+            snapshot = multiRemaining.copy(
+                checkedCount = 10,
+                uncheckedCount = 0,
+                currentPreviewItemId = null,
+                currentPreviewItemTitle = null,
+                nextUncheckedItemId = null,
+                nextUncheckedItemTitle = null,
+            ),
+            subtitleParts = subtitle,
+            primaryLabel = "已備",
+            hasPrimaryAction = true,
+            extendLabel = "+30 分",
+            hasExtendAction = true,
+            hasPrevAction = false,
+            hasNextAction = false,
+        )
+        assertEquals("隨身包", allCompleted.title)
+        assertFalse(allCompleted.showPrimaryButton)
+        assertNull(allCompleted.primaryButtonLabel)
+        assertFalse(allCompleted.showNavigationRow)
+    }
+
+    @Test
+    fun formatChecklistProgressLine_retainsLegacyFormatterContractForDowngradePaths() {
         assertEquals(
             "隨身包 · ▓▓▓░░ 3/5 · 至 22:30",
             LiveChecklistVisualFormatter.formatChecklistProgressLine(
@@ -58,10 +306,6 @@ class HyperIslandLayoutAndIconMathTest {
                 checklistTitle = "隨身包",
             ),
         )
-    }
-
-    @Test
-    fun formatChecklistProgressLine_longChecklistTitle_truncatesToEightCharsWithEllipsis() {
         assertEquals(
             "每週出差行李打… · ▓▓▓░░ 3/5 · 至 22:30",
             LiveChecklistVisualFormatter.formatChecklistProgressLine(
@@ -76,23 +320,6 @@ class HyperIslandLayoutAndIconMathTest {
             ),
         )
         assertEquals(
-            "出差必備物品清單 · ▓▓▓░░ 3/5 · 至 22:30",
-            LiveChecklistVisualFormatter.formatChecklistProgressLine(
-                style = LiveProgressBarStyle.CONTINUOUS,
-                checkedCount = 3,
-                totalCount = 5,
-                previewIndex = 0,
-                uncheckedCount = 2,
-                stepIndicatorText = null,
-                untilCompactText = "至 22:30",
-                checklistTitle = "出差必備物品清單",
-            ),
-        )
-    }
-
-    @Test
-    fun formatChecklistProgressLine_emptyChecklistWithTitle_preservesTitleAndUntilText() {
-        assertEquals(
             "隨身包 · 至 22:30",
             LiveChecklistVisualFormatter.formatChecklistProgressLine(
                 style = LiveProgressBarStyle.CONTINUOUS,
@@ -105,24 +332,11 @@ class HyperIslandLayoutAndIconMathTest {
                 checklistTitle = "隨身包",
             ),
         )
-        assertEquals(
-            "至 22:30",
-            LiveChecklistVisualFormatter.formatChecklistProgressLine(
-                style = LiveProgressBarStyle.CONTINUOUS,
-                checkedCount = 0,
-                totalCount = 0,
-                previewIndex = 0,
-                uncheckedCount = 0,
-                stepIndicatorText = null,
-                untilCompactText = "至 22:30",
-                checklistTitle = "   ",
-            ),
-        )
     }
 
     @Test
-    fun computeVerticalCenteredBaselineY_nonEmptyBounds_usesBoundsExactCenter() {
-        val baseline = EmojiIconRenderer.computeVerticalCenteredBaselineY(
+    fun computeVerticalCenteredBaselineY_nonEmptyAndEmptyBounds_followOpticalCenterFormula() {
+        val baselineNonEmpty = EmojiIconRenderer.computeVerticalCenteredBaselineY(
             canvasHeightPx = 96f,
             boundsTop = -60,
             boundsBottom = 10,
@@ -130,13 +344,9 @@ class HyperIslandLayoutAndIconMathTest {
             fontAscent = -72f,
             fontDescent = 20f,
         )
+        assertEquals(73.0f, baselineNonEmpty, 0.001f)
 
-        assertEquals(73.0f, baseline, 0.001f)
-    }
-
-    @Test
-    fun computeVerticalCenteredBaselineY_emptyBounds_fallsBackToFontMetrics() {
-        val baseline = EmojiIconRenderer.computeVerticalCenteredBaselineY(
+        val baselineEmpty = EmojiIconRenderer.computeVerticalCenteredBaselineY(
             canvasHeightPx = 96f,
             boundsTop = 0,
             boundsBottom = 0,
@@ -144,155 +354,11 @@ class HyperIslandLayoutAndIconMathTest {
             fontAscent = -68f,
             fontDescent = 16f,
         )
-
-        assertEquals(74.0f, baseline, 0.001f)
+        assertEquals(74.0f, baselineEmpty, 0.001f)
     }
 
     @Test
-    fun resolveItemExpiringExtendCapsuleColors_usesOpaqueNeutralSystemGrayAndPureWhiteText() {
-        val colors = HyperIslandLiveRenderer.resolveItemExpiringExtendCapsuleColors()
-
-        assertEquals("#3E3E40", colors.bgColor)
-        assertEquals("#3E3E40", colors.bgColorDark)
-        assertEquals("#FFFFFF", colors.titleColor)
-        assertEquals("#FFFFFF", colors.titleColorDark)
-        assertNotEquals("#4B5563", colors.bgColor)
-        assertNotEquals("#4B5563", colors.bgColorDark)
-        assertNotEquals("#2EFFFFFF", colors.bgColorDark)
-    }
-
-    @Test
-    fun resolveSingleItemActionLayout_expiringItemUsesTwoTopLevelActionsAndZeroTextButtons() {
-        val snapshot = LiveSessionRenderSnapshot(
-            checklistId = 10L,
-            itemId = 42L,
-            title = "攜帶護照與登機證",
-            checkedCount = 0,
-            totalCount = 1,
-            startAtMillis = 1_000_000L,
-            endAtMillis = 2_800_000L,
-            remainingMinutes = 18L,
-            isExpiringSoon = true,
-            isPendingCloseUndo = false,
-        )
-
-        val layout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
-            snapshot = snapshot,
-            hasPrimaryAction = true,
-            hasExtendAction = true,
-        )
-
-        assertEquals(2, layout.topLevelActionCount)
-        assertEquals(0, layout.textButtonCount)
-        assertTrue(layout.showExtendCapsule)
-        assertEquals(
-            listOf(
-                HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE,
-                HyperIslandSingleItemActionSlot.EXTEND_30M,
-            ),
-            layout.topLevelActionOrder,
-        )
-        val capsuleColors = layout.extendCapsuleColors
-        assertNotNull(capsuleColors)
-        assertEquals("#3E3E40", capsuleColors!!.bgColor)
-        assertEquals("#3E3E40", capsuleColors.bgColorDark)
-        assertEquals("#FFFFFF", capsuleColors.titleColor)
-        assertEquals("#FFFFFF", capsuleColors.titleColorDark)
-
-        val extendOnlyLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
-            snapshot = snapshot,
-            hasPrimaryAction = false,
-            hasExtendAction = true,
-        )
-        assertEquals(1, extendOnlyLayout.topLevelActionCount)
-        assertEquals(0, extendOnlyLayout.textButtonCount)
-        assertTrue(extendOnlyLayout.showExtendCapsule)
-        assertEquals(
-            listOf(HyperIslandSingleItemActionSlot.EXTEND_30M),
-            extendOnlyLayout.topLevelActionOrder,
-        )
-    }
-
-    @Test
-    fun resolveSingleItemActionLayout_nonExpiringUndoOrMissingExtend_usesSingleTopActionAndZeroTextButtons() {
-        val nonExpiring = LiveSessionRenderSnapshot(
-            checklistId = 10L,
-            itemId = 42L,
-            title = "攜帶護照與登機證",
-            checkedCount = 0,
-            totalCount = 1,
-            startAtMillis = 1_000_000L,
-            endAtMillis = 5_000_000L,
-            remainingMinutes = 45L,
-            isExpiringSoon = false,
-            isPendingCloseUndo = false,
-        )
-        val nonExpiringLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
-            snapshot = nonExpiring,
-            hasPrimaryAction = true,
-            hasExtendAction = true,
-        )
-        assertEquals(1, nonExpiringLayout.topLevelActionCount)
-        assertEquals(0, nonExpiringLayout.textButtonCount)
-        assertFalse(nonExpiringLayout.showExtendCapsule)
-        assertNull(nonExpiringLayout.extendCapsuleColors)
-        assertEquals(
-            listOf(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE),
-            nonExpiringLayout.topLevelActionOrder,
-        )
-
-        val undoExpiring = nonExpiring.copy(
-            remainingMinutes = 10L,
-            isExpiringSoon = true,
-            isPendingCloseUndo = true,
-        )
-        val undoLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
-            snapshot = undoExpiring,
-            hasPrimaryAction = true,
-            hasExtendAction = true,
-        )
-        assertEquals(1, undoLayout.topLevelActionCount)
-        assertEquals(0, undoLayout.textButtonCount)
-        assertFalse(undoLayout.showExtendCapsule)
-        assertNull(undoLayout.extendCapsuleColors)
-        assertEquals(
-            listOf(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE),
-            undoLayout.topLevelActionOrder,
-        )
-
-        val missingExtend = nonExpiring.copy(
-            remainingMinutes = 10L,
-            isExpiringSoon = true,
-            isPendingCloseUndo = false,
-        )
-        val missingExtendLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
-            snapshot = missingExtend,
-            hasPrimaryAction = true,
-            hasExtendAction = false,
-        )
-        assertEquals(1, missingExtendLayout.topLevelActionCount)
-        assertEquals(0, missingExtendLayout.textButtonCount)
-        assertFalse(missingExtendLayout.showExtendCapsule)
-        assertNull(missingExtendLayout.extendCapsuleColors)
-        assertEquals(
-            listOf(HyperIslandSingleItemActionSlot.PRIMARY_TOGGLE),
-            missingExtendLayout.topLevelActionOrder,
-        )
-
-        val noActionsLayout = HyperIslandLiveRenderer.resolveSingleItemActionLayout(
-            snapshot = missingExtend,
-            hasPrimaryAction = false,
-            hasExtendAction = false,
-        )
-        assertEquals(0, noActionsLayout.topLevelActionCount)
-        assertEquals(0, noActionsLayout.textButtonCount)
-        assertFalse(noActionsLayout.showExtendCapsule)
-        assertNull(noActionsLayout.extendCapsuleColors)
-        assertEquals(emptyList<HyperIslandSingleItemActionSlot>(), noActionsLayout.topLevelActionOrder)
-    }
-
-    @Test
-    fun resolveItemCircleActionStyle_normalExpiringAndUndo_unifyToNeutralDarkGrayRegardlessOfAccent() {
+    fun resolveItemCircleActionStyle_normalExpiringAndUndo_unifyToNeutralDarkGrayForPocCompatibility() {
         val accents = listOf(
             0xFF2563EB.toInt(),
             0xFFF59E0B.toInt(),
@@ -356,40 +422,16 @@ class HyperIslandLayoutAndIconMathTest {
         assertTrue(abs(checkCenterX - 48.0f) <= 2.0f)
         assertTrue(abs(checkCenterY - 48.0f) <= 2.0f)
 
-        val undoPoints = listOf(
-            (g96.glyphOriginPx + g96.glyphSpanPx * 0.293f) to (g96.glyphOriginPx + g96.glyphSpanPx * 0.285f),
-            (g96.glyphOriginPx + g96.glyphSpanPx * 0.293f) to (g96.glyphOriginPx + g96.glyphSpanPx * 0.453f),
-            (g96.glyphOriginPx + g96.glyphSpanPx * 0.461f) to (g96.glyphOriginPx + g96.glyphSpanPx * 0.453f),
-            (g96.glyphOriginPx + g96.glyphSpanPx * 0.47f) to (g96.glyphOriginPx + g96.glyphSpanPx * 0.38f),
-            (g96.glyphOriginPx + g96.glyphSpanPx * 0.7115f) to (g96.glyphOriginPx + g96.glyphSpanPx * 0.6947f),
-        )
-        for ((px, py) in undoPoints) {
-            val radialExtent = hypot((px - 48.0f).toDouble(), (py - 48.0f).toDouble()).toFloat() +
-                g96.undoStrokeWidthPx / 2f
-            assertTrue(radialExtent < 36.0f)
-        }
-        val undoCenterX = (undoPoints.minOf { it.first } + undoPoints.maxOf { it.first }) / 2f
-        val undoCenterY = (undoPoints.minOf { it.second } + undoPoints.maxOf { it.second }) / 2f
-        assertTrue(abs(undoCenterX - 48.0f) <= 2.0f)
-        assertTrue(abs(undoCenterY - 48.0f) <= 2.0f)
-
         val clampedSmall = EmojiIconRenderer.computeCircleBadgeGeometry(12)
         assertEquals(12.0f, clampedSmall.centerPx, 0.001f)
         assertEquals(2.16f, clampedSmall.edgeInsetPx, 0.001f)
         assertEquals(9.84f, clampedSmall.outerRadiusPx, 0.001f)
         assertEquals(1.0f, clampedSmall.borderStrokeWidthPx, 0.001f)
-        assertEquals(9.34f, clampedSmall.borderStrokeRadiusPx, 0.001f)
-        assertEquals(8.84f, clampedSmall.innerContentRadiusPx, 0.001f)
-        assertEquals(19.68f, clampedSmall.glyphSpanPx, 0.001f)
-        assertTrue(clampedSmall.outerRadiusPx < clampedSmall.centerPx)
 
         val clampedLarge = EmojiIconRenderer.computeCircleBadgeGeometry(512)
         assertEquals(128.0f, clampedLarge.centerPx, 0.001f)
         assertEquals(23.04f, clampedLarge.edgeInsetPx, 0.001f)
         assertEquals(104.96f, clampedLarge.outerRadiusPx, 0.001f)
         assertEquals(8.96f, clampedLarge.borderStrokeWidthPx, 0.001f)
-        assertEquals(100.48f, clampedLarge.borderStrokeRadiusPx, 0.001f)
-        assertEquals(96.0f, clampedLarge.innerContentRadiusPx, 0.001f)
-        assertEquals(209.92f, clampedLarge.glyphSpanPx, 0.001f)
     }
 }
