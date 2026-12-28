@@ -145,6 +145,62 @@ enum class LiveProgressBarStyle(val storageCode: String) {
 }
 
 /**
+ * 本機限定：各清單即時動態自訂圖示 Emoji 映射編解碼器（純 Kotlin，0 org.json、0 android.* 依賴）。
+ * 預留單一字串欄位擴充彈性，後續可相容自訂圖示鍵值。
+ */
+object ChecklistLiveIconEmojiCodec {
+    const val EMPTY_MAP_JSON = "{}"
+    private const val MAX_RAW_LENGTH = 32
+
+    fun normalizeStoredValue(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.length > MAX_RAW_LENGTH) return null
+        if (trimmed.any { it.code < 0x20 }) return null
+        return trimmed
+    }
+
+    fun serializeMap(emojis: Map<Long, String>): String {
+        val cleanEntries = emojis.entries
+            .asSequence()
+            .mapNotNull { (checklistId, raw) ->
+                val validId = checklistId.takeIf { it > 0L } ?: return@mapNotNull null
+                val cleanEmoji = normalizeStoredValue(raw) ?: return@mapNotNull null
+                validId to cleanEmoji
+            }
+            .sortedBy { it.first }
+            .toList()
+        if (cleanEntries.isEmpty()) return EMPTY_MAP_JSON
+        val sb = StringBuilder(cleanEntries.size * 20)
+        sb.append('{')
+        cleanEntries.forEachIndexed { index, (checklistId, emoji) ->
+            if (index > 0) sb.append(',')
+            sb.append('"')
+            sb.append(checklistId)
+            sb.append("\":")
+            ActiveLiveSessionRecord.appendJsonString(sb, emoji)
+        }
+        sb.append('}')
+        return sb.toString()
+    }
+
+    fun deserializeMap(rawJson: String?): Map<Long, String> {
+        val trimmed = rawJson?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed == EMPTY_MAP_JSON) return emptyMap()
+        val parsedObject = runCatching {
+            ActiveLiveSessionRecord.parseRootObject(trimmed)
+        }.getOrNull() ?: return emptyMap()
+
+        val result = LinkedHashMap<Long, String>(parsedObject.size)
+        for ((rawKey, rawValue) in parsedObject) {
+            val checklistId = rawKey.trim().toLongOrNull()?.takeIf { it > 0L } ?: continue
+            val cleanEmoji = normalizeStoredValue(rawValue as? String) ?: continue
+            result[checklistId] = cleanEmoji
+        }
+        return result
+    }
+}
+
+/**
  * 本機活躍 Live Session 狀態紀錄（純 Kotlin 編解碼，0 org.json、0 android.* 依賴）。
  */
 data class ActiveLiveSessionRecord(
@@ -337,7 +393,7 @@ data class ActiveLiveSessionRecord(
             return deduped.values.toList()
         }
 
-        private fun appendJsonString(sb: StringBuilder, value: String) {
+        internal fun appendJsonString(sb: StringBuilder, value: String) {
             sb.append('"')
             for (ch in value) {
                 when (ch) {

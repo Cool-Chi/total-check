@@ -76,11 +76,19 @@ internal enum class ItemReminderBellVisualState {
     NONE,
 }
 
-internal fun hasActiveItemLiveUpdate(activeItemReminder: ReminderEntity?): Boolean {
-    return activeItemReminder != null &&
+internal fun hasActiveItemLiveUpdate(
+    activeItemReminder: ReminderEntity?,
+    activeItemLiveUpdate: ReminderEntity? = null,
+): Boolean {
+    val hasStandaloneLive = activeItemLiveUpdate != null &&
+        activeItemLiveUpdate.isEnabled &&
+        activeItemLiveUpdate.itemId != null &&
+        activeItemLiveUpdate.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+    val hasLegacyAttachedLive = activeItemReminder != null &&
         activeItemReminder.isEnabled &&
         activeItemReminder.scheduleKind == ReminderEntity.KIND_REMINDER &&
         activeItemReminder.liveUpdateEnabled
+    return hasStandaloneLive || hasLegacyAttachedLive
 }
 
 internal fun resolveItemReminderBellState(
@@ -88,8 +96,8 @@ internal fun resolveItemReminderBellState(
     isSkippedOnce: Boolean,
     hasLiveUpdate: Boolean,
 ): ItemReminderBellVisualState = when {
-    isSkippedOnce -> ItemReminderBellVisualState.PAUSED
-    hasActiveReminder && hasLiveUpdate -> ItemReminderBellVisualState.LIVE_ACTIVE
+    hasActiveReminder && isSkippedOnce -> ItemReminderBellVisualState.PAUSED
+    hasLiveUpdate -> ItemReminderBellVisualState.LIVE_ACTIVE
     hasActiveReminder -> ItemReminderBellVisualState.ACTIVE
     else -> ItemReminderBellVisualState.NONE
 }

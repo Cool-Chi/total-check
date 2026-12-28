@@ -18,14 +18,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import com.example.totalcheck.R
 import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.reminder.ReminderFormatter
+import com.example.totalcheck.ui.main.tactile.TactileButton
+import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
 import com.example.totalcheck.ui.main.tactile.rememberTactileHaptics
 import com.example.totalcheck.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.Job
@@ -63,26 +68,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 提醒排程之即時動態（Live Update）時段視窗設定區（清單級與單項目提醒皆適用）：
- * 提供開關、結束時間摘要列（含跨日隔日標示與相等阻止提示）、可展開複用之 UI-43 滾輪／四格直輸，
- * 以及單項目提醒專屬之自訂 Emoji 圖示選擇器。
+ * UI-42 單項目「即時動態」分頁主設定區（Index 1，對應 KIND_LIVE_UPDATE）：
+ * - 無頂部總開關，比照自動復原由右下角「儲存即時動態」啟用並保存。
+ * - 提供「24hr 不間斷常駐」開關（開啟時 windowEndMinuteOfDay = null，收合結束時間與週期且跳過同起訖防呆）。
+ * - 關閉 24hr 時顯示結束時間摘要列（可展開 UI-43 滾輪／四格直輸，含跨日與同起訖防呆）與重複週期設定。
+ * - 恆常顯示自訂 Emoji 選擇器，以及既有啟用態時之底部「關閉即時動態」對稱按鈕。
  */
 @Composable
-internal fun ReminderLiveWindowSection(
+internal fun ReminderLiveUpdateTabSection(
     sessionKey: Int,
     startHour: Int,
     startMinute: Int,
-    liveUpdateEnabled: Boolean,
+    isAlwaysOn: Boolean,
     windowEndHour: Int,
     windowEndMinute: Int,
     isEndTimeExpanded: Boolean,
     isEndDirectInputMode: Boolean,
     endSmartTimeState: SmartTimeInputState,
     endInvalidShakeSignal: Int,
+    repeatMask: Int,
+    selectedTargetDateEpochDay: Long?,
+    bulkPresetWaveKey: Int,
+    bulkPresetTriggeredAt: Long,
     primaryFocus: FocusRequester,
     activeCancelSignal: Int,
     systemImeHideSignal: Int,
-    onToggleLiveUpdate: (Boolean) -> Unit,
+    onToggleAlwaysOn: (Boolean) -> Unit,
     onToggleEndTimeExpanded: () -> Unit,
     onWindowEndHourChange: (Int) -> Unit,
     onWindowEndMinuteChange: (Int) -> Unit,
@@ -90,11 +101,16 @@ internal fun ReminderLiveWindowSection(
     onEnterEndDirectInput: () -> Unit,
     onExitEndDirectInput: (imeWasFocusLost: Boolean) -> Unit,
     onEndDirectInputFocusChanged: (Boolean) -> Unit,
+    onRepeatMaskChange: (Int) -> Unit,
+    onTargetDateEpochDayChange: (Long?) -> Unit,
+    onTriggerBulkPresetWave: (Long) -> Unit,
+    onOpenDatePicker: () -> Unit,
+    liveIconEmoji: String?,
+    onLiveIconEmojiChange: (String?) -> Unit,
+    onEmojiInputFocusChanged: (Boolean) -> Unit,
+    hasExistingLiveUpdate: Boolean,
+    onDeleteExistingLiveUpdate: () -> Unit,
     modifier: Modifier = Modifier,
-    showLiveEmojiPicker: Boolean = false,
-    liveIconEmoji: String? = null,
-    onLiveIconEmojiChange: (String?) -> Unit = {},
-    onEmojiInputFocusChanged: (Boolean) -> Unit = {},
     onLiveWindowEndHourTick: (Int) -> Unit = {},
     onLiveWindowEndMinuteTick: (Int) -> Unit = {},
 ) {
@@ -106,8 +122,8 @@ internal fun ReminderLiveWindowSection(
 
     val startMinuteOfDay = LiveSessionWindowMath.minuteOfDay(startHour, startMinute)
     val endMinuteOfDay = LiveSessionWindowMath.minuteOfDay(windowEndHour, windowEndMinute)
-    val isWindowValid = LiveSessionWindowMath.isValidWindow(startMinuteOfDay, endMinuteOfDay)
-    val isCrossMidnight = LiveSessionWindowMath.isCrossMidnight(startMinuteOfDay, endMinuteOfDay)
+    val isWindowValid = isAlwaysOn || LiveSessionWindowMath.isValidWindow(startMinuteOfDay, endMinuteOfDay)
+    val isCrossMidnight = !isAlwaysOn && LiveSessionWindowMath.isCrossMidnight(startMinuteOfDay, endMinuteOfDay)
     val endTimeFormatted = ReminderFormatter.formatTime(windowEndHour, windowEndMinute)
 
     var directInputErrorHint by remember(sessionKey) { mutableStateOf(false) }
@@ -217,53 +233,77 @@ internal fun ReminderLiveWindowSection(
         label = "live_window_end_chevron"
     )
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 24hr 不間斷常駐開關
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (isAlwaysOn) {
+                colorScheme.primaryContainer.copy(alpha = 0.56f)
+            } else {
+                colorScheme.surfaceVariant.copy(alpha = 0.42f)
+            },
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isAlwaysOn) {
+                    colorScheme.primary.copy(alpha = 0.38f)
+                } else {
+                    colorScheme.outlineVariant.copy(alpha = 0.50f)
+                }
+            ),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.reminder_live_update_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(R.string.reminder_live_update_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Switch(
-                checked = liveUpdateEnabled,
-                onCheckedChange = { checked ->
-                    tactileHaptics.performUiToggle()
-                    onToggleLiveUpdate(checked)
-                },
-                modifier = Modifier.testTag("reminder_live_update_switch")
-            )
-        }
-
-        AnimatedVisibility(
-            visible = liveUpdateEnabled,
-            enter = if (isReducedMotion) fadeIn(tween(1)) else fadeIn(tween(180)) + expandVertically(tween(220)),
-            exit = if (isReducedMotion) fadeOut(tween(1)) else fadeOut(tween(140)) + shrinkVertically(tween(180)),
-            label = "reminder_live_window_body"
-        ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.reminder_live_always_on_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isAlwaysOn) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.reminder_live_always_on_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isAlwaysOn) {
+                            colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+                        } else {
+                            colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = isAlwaysOn,
+                    onCheckedChange = { checked ->
+                        tactileHaptics.performUiToggle()
+                        onToggleAlwaysOn(checked)
+                    },
+                    modifier = Modifier.testTag("reminder_live_always_on_switch")
+                )
+            }
+        }
+
+        // 關閉 24hr 常駐時顯示結束時間與重複週期選擇
+        AnimatedVisibility(
+            visible = !isAlwaysOn,
+            enter = if (isReducedMotion) fadeIn(tween(1)) else fadeIn(tween(180)) + expandVertically(tween(220)),
+            exit = if (isReducedMotion) fadeOut(tween(1)) else fadeOut(tween(140)) + shrinkVertically(tween(180)),
+            label = "reminder_live_window_schedule_controls"
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -464,15 +504,55 @@ internal fun ReminderLiveWindowSection(
                     }
                 }
 
-                if (showLiveEmojiPicker) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    ReminderLiveEmojiPickerSection(
-                        selectedEmoji = liveIconEmoji,
-                        onSelectEmoji = onLiveIconEmojiChange,
-                        onInputFocusChanged = onEmojiInputFocusChanged,
-                    )
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+                ReminderRepeatSection(
+                    repeatMask = repeatMask,
+                    selectedTargetDateEpochDay = selectedTargetDateEpochDay,
+                    bulkPresetWaveKey = bulkPresetWaveKey,
+                    bulkPresetTriggeredAt = bulkPresetTriggeredAt,
+                    resonanceOffsetPxProvider = { 0f },
+                    onRepeatMaskChange = onRepeatMaskChange,
+                    onTargetDateEpochDayChange = onTargetDateEpochDayChange,
+                    onTriggerBulkPresetWave = onTriggerBulkPresetWave,
+                    onOpenDatePicker = onOpenDatePicker,
+                )
+            }
+        }
+
+        // 自訂 Emoji 選擇器（24hr 常駐與時段排程皆可用）
+        ReminderLiveEmojiPickerSection(
+            selectedEmoji = liveIconEmoji,
+            onSelectEmoji = onLiveIconEmojiChange,
+            onInputFocusChanged = onEmojiInputFocusChanged,
+        )
+
+        // 已有啟用中之即時動態時，底部浮現「關閉即時動態」對稱按鈕
+        if (hasExistingLiveUpdate) {
+            TactileButton(
+                onClick = onDeleteExistingLiveUpdate,
+                clickHaptic = TactileClickFeedback.DestructiveConfirm,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reminder_delete_button"),
+                shape = RoundedCornerShape(50),
+                containerColor = colorScheme.errorContainer.copy(alpha = 0.72f),
+                contentColor = colorScheme.onErrorContainer,
+                border = BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.35f)),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.action_delete_live_update),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
 }
+

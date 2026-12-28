@@ -180,7 +180,7 @@ class ReminderBellResolverTest {
     }
 
     @Test
-    fun resolveItemReminderBellState_returnsLiveActiveOnlyWhenActiveAndLiveUpdateEnabled() {
+    fun resolveItemReminderBellState_returnsLiveActiveForReminderLiveOrStandaloneLiveUpdate() {
         assertEquals(
             ItemReminderBellVisualState.LIVE_ACTIVE,
             resolveItemReminderBellState(
@@ -189,8 +189,9 @@ class ReminderBellResolverTest {
                 hasLiveUpdate = true,
             )
         )
+        // Standalone KIND_LIVE_UPDATE lights UI-28 wave bell even when no KIND_REMINDER is configured
         assertEquals(
-            ItemReminderBellVisualState.NONE,
+            ItemReminderBellVisualState.LIVE_ACTIVE,
             resolveItemReminderBellState(
                 hasActiveReminder = false,
                 isSkippedOnce = false,
@@ -220,7 +221,7 @@ class ReminderBellResolverTest {
     }
 
     @Test
-    fun hasActiveItemLiveUpdate_enforcesEnabledReminderKindAndLiveFlag() {
+    fun hasActiveItemLiveUpdate_supportsStandaloneLiveKindAndLegacyReminderFlag() {
         val enabledLiveReminder = sampleItemSchedule(
             isEnabled = true,
             scheduleKind = "REMINDER",
@@ -241,11 +242,66 @@ class ReminderBellResolverTest {
             scheduleKind = "AUTO_RESTORE",
             liveUpdateEnabled = true,
         )
+        val standaloneItemLive = sampleItemSchedule(
+            id = 5L,
+            itemId = 100L,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+        )
+        val checklistScopedLive = standaloneItemLive.copy(id = 6L, itemId = null)
 
         assertTrue(hasActiveItemLiveUpdate(enabledLiveReminder))
+        assertTrue(hasActiveItemLiveUpdate(null, standaloneItemLive))
+        assertTrue(hasActiveItemLiveUpdate(standardReminder, standaloneItemLive))
+        assertFalse(hasActiveItemLiveUpdate(null, standaloneItemLive.copy(isEnabled = false)))
+        assertFalse(hasActiveItemLiveUpdate(null, checklistScopedLive))
         assertFalse(hasActiveItemLiveUpdate(disabledLiveReminder))
         assertFalse(hasActiveItemLiveUpdate(standardReminder))
         assertFalse(hasActiveItemLiveUpdate(autoRestoreLive))
-        assertFalse(hasActiveItemLiveUpdate(null))
+        assertFalse(hasActiveItemLiveUpdate(null, null))
+    }
+
+    @Test
+    fun hasAnyItemReminder_strictlyExcludesItemStandaloneLiveUpdateForUi16Isolation() {
+        val itemStandaloneLive = sampleItemSchedule(
+            id = 20L,
+            itemId = 100L,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+        )
+        assertFalse(hasAnyActiveItemReminderForChecklist(listOf(itemStandaloneLive), setOf(100L)))
+    }
+
+    @Test
+    fun selectChecklistLevelLiveUpdate_selectsOnlyEnabledChecklistScopedLiveUpdate() {
+        val itemLive = sampleItemSchedule(
+            id = 30L,
+            itemId = 100L,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+        )
+        val disabledChecklistLive = sampleItemSchedule(
+            id = 31L,
+            itemId = null,
+            isEnabled = false,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+        )
+        val enabledChecklistLive = sampleItemSchedule(
+            id = 32L,
+            itemId = null,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+        )
+
+        assertEquals(
+            32L,
+            selectChecklistLevelLiveUpdate(listOf(itemLive, disabledChecklistLive, enabledChecklistLive))?.id,
+        )
+        assertNull(selectChecklistLevelLiveUpdate(listOf(itemLive, disabledChecklistLive)))
     }
 }

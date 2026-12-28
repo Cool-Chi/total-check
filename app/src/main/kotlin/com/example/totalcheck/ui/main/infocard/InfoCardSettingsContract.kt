@@ -1,6 +1,7 @@
 package com.example.totalcheck.ui.main.infocard
 
 import androidx.compose.runtime.Immutable
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import java.time.Instant
 import java.time.ZoneId
@@ -18,10 +19,27 @@ internal fun clampSettingsCardIndex(index: Int): Int {
 
 @Immutable
 internal data class ChecklistLiveSessionActions(
+    val isAlwaysOnEnabled: Boolean = false,
+    val liveIconEmoji: String? = null,
     val onStartManualLiveSession: () -> Unit = {},
     val onStopLiveSession: () -> Unit = {},
+    val onToggleAlwaysOn: (Boolean) -> Unit = {},
+    val onOpenEmojiPicker: () -> Unit = {},
     val onNotificationPermissionDenied: () -> Unit = {},
 )
+
+/**
+ * 判斷指定即時動態工作階段於 [nowMillis] 當下是否進行中:
+ * 24hr 常駐工作階段 (isAlwaysOn == true, endAtMillis == 0L) 只要未手動關閉即視為進行中;
+ * 一般限時工作階段須嚴格早於 endAtMillis.
+ */
+internal fun isLiveSessionCurrentlyActive(
+    session: ActiveLiveSessionRecord?,
+    nowMillis: Long,
+): Boolean {
+    if (session == null || session.dismissed) return false
+    return session.isAlwaysOn || nowMillis < session.endAtMillis
+}
 
 internal fun formatLiveSessionEndTime(
     endAtMillis: Long,

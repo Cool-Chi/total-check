@@ -41,6 +41,16 @@ internal fun selectChecklistLevelReminder(
         ?: checklistLevelReminders.firstOrNull()
 }
 
+internal fun selectChecklistLevelLiveUpdate(
+    checklistReminders: List<ReminderEntity>,
+): ReminderEntity? {
+    return checklistReminders.firstOrNull {
+        it.itemId == null &&
+            it.isEnabled &&
+            it.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+    }
+}
+
 internal fun hasAnyActiveItemReminderForChecklist(
     checklistReminders: List<ReminderEntity>,
     activeItemIdSet: Set<Long>,
@@ -93,6 +103,18 @@ internal fun ChecklistPageSlotHost(
     val activeLiveSession by activeLiveSessionFlow.collectAsStateWithLifecycle(
         initialValue = initialActiveLiveSession
     )
+    val checklistLiveIconEmojiFlow = remember(viewModel, checklist.id) {
+        viewModel.liveUpdateState
+            .map { state -> state.checklistLiveIconEmojis[checklist.id] }
+            .distinctUntilChanged()
+    }
+    @SuppressLint("StateFlowValueCalledInComposition")
+    val initialChecklistLiveIconEmoji = remember(viewModel, checklist.id) {
+        viewModel.liveUpdateState.value.checklistLiveIconEmojis[checklist.id]
+    }
+    val savedChecklistLiveIconEmoji by checklistLiveIconEmojiFlow.collectAsStateWithLifecycle(
+        initialValue = initialChecklistLiveIconEmoji
+    )
 
     val rawItems = itemsByChecklist[checklist.id].orEmpty()
     val currentRawItemsState = rememberUpdatedState(rawItems)
@@ -141,6 +163,11 @@ internal fun ChecklistPageSlotHost(
     val activeChecklistReminder = remember(checklistReminders) {
         selectChecklistLevelReminder(checklistReminders)
     }
+    val activeChecklistLiveUpdate = remember(checklistReminders) {
+        selectChecklistLevelLiveUpdate(checklistReminders)
+    }
+    val resolvedChecklistLiveIconEmoji = savedChecklistLiveIconEmoji
+        ?: activeChecklistLiveUpdate?.liveIconEmoji
     val activeItemIdSet = remember(rawItems) {
         rawItems.asSequence().map { it.id }.toHashSet()
     }
@@ -162,6 +189,17 @@ internal fun ChecklistPageSlotHost(
         ImmutableMap(
             checklistReminders.mapNotNull { r ->
                 if (r.scheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
+                    r.itemId?.let { id -> id to r }
+                } else {
+                    null
+                }
+            }.toMap()
+        )
+    }
+    val itemLiveUpdatesById = remember(checklistReminders) {
+        ImmutableMap(
+            checklistReminders.mapNotNull { r ->
+                if (r.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE) {
                     r.itemId?.let { id -> id to r }
                 } else {
                     null
@@ -198,9 +236,12 @@ internal fun ChecklistPageSlotHost(
             stableArchivedItems = stableArchivedItems,
             archivedItemsCount = rawArchivedItems.size,
             checklistReminder = activeChecklistReminder,
+            checklistLiveUpdate = activeChecklistLiveUpdate,
+            checklistLiveIconEmoji = resolvedChecklistLiveIconEmoji,
             hasAnyActiveItemReminder = hasAnyActiveItemReminder,
             stableItemRemindersById = itemRemindersById,
             stableItemAutoRestoresById = itemAutoRestoresById,
+            stableItemLiveUpdatesById = itemLiveUpdatesById,
             canDeleteChecklist = canDeleteChecklist,
             filterState = filterState,
             stableGlobalTagPool = stableGlobalTagPool,

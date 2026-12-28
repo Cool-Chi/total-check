@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
+import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.repository.ReminderLongPressOutcome
@@ -204,6 +205,21 @@ internal class TotalCheckFeedbackCoordinator(
         saved: ReminderEntity,
         wasRolledOverToTomorrow: Boolean
     ) {
+        if (saved.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE) {
+            if (LiveSessionWindowMath.isAlwaysOnLiveReminder(saved)) {
+                showMessage(R.string.snackbar_live_update_always_on_saved)
+            } else {
+                val summaryText = ReminderFormatter.formatSavedSummary(
+                    context = context,
+                    hour = saved.hour,
+                    minute = saved.minute,
+                    repeatDaysBitmask = saved.repeatDaysBitmask,
+                    targetDateEpochDay = saved.targetDateEpochDay
+                )
+                showMessage(R.string.snackbar_live_update_saved, summaryText)
+            }
+            return
+        }
         val summaryText = ReminderFormatter.formatSavedSummary(
             context = context,
             hour = saved.hour,
@@ -220,10 +236,10 @@ internal class TotalCheckFeedbackCoordinator(
     }
 
     fun showReminderDeleted(scheduleKind: String) {
-        val messageRes = if (scheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
-            R.string.snackbar_auto_restore_deleted
-        } else {
-            R.string.snackbar_reminder_deleted
+        val messageRes = when (scheduleKind) {
+            ReminderEntity.KIND_AUTO_RESTORE -> R.string.snackbar_auto_restore_deleted
+            ReminderEntity.KIND_LIVE_UPDATE -> R.string.snackbar_live_update_deleted
+            else -> R.string.snackbar_reminder_deleted
         }
         showMessage(messageRes)
     }

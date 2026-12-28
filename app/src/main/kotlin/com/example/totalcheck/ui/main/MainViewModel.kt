@@ -399,6 +399,18 @@ class MainViewModel(
         onUpdated: () -> Unit = {},
     ) = liveUpdateCoordinator.setChecklistLiveProgressStyle(checklistId, style, onUpdated)
 
+    fun toggleChecklistAlwaysOnLiveUpdate(
+        checklistId: Long,
+        enabled: Boolean,
+        onCompleted: (Boolean) -> Unit = {},
+    ) = liveUpdateCoordinator.toggleChecklistAlwaysOnLiveUpdate(checklistId, enabled, onCompleted)
+
+    fun setChecklistLiveIconEmoji(
+        checklistId: Long,
+        emoji: String?,
+        onUpdated: () -> Unit = {},
+    ) = liveUpdateCoordinator.setChecklistLiveIconEmoji(checklistId, emoji, onUpdated)
+
     // ---- Tag & filter delegation ----
 
     fun toggleFilterUncheckedOnly(checklistId: Long) =
@@ -574,6 +586,93 @@ class MainViewModel(
 
     fun undoReminderLongPress(result: ReminderLongPressResult) {
         viewModelScope.launch { repository.undoReminderLongPress(result) }
+    }
+
+    fun saveLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long?,
+        isAlwaysOn: Boolean,
+        hour: Int,
+        minute: Int,
+        repeatDaysBitmask: Int,
+        targetDateEpochDay: Long? = null,
+        windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
+        legacyReminderToClearLiveFlag: ReminderEntity? = null,
+        onSaved: (ReminderEntity, Boolean) -> Unit = { _, _ -> },
+    ) {
+        viewModelScope.launch {
+            val result = repository.saveLiveUpdateSchedule(
+                checklistId = checklistId,
+                itemId = itemId,
+                isAlwaysOn = isAlwaysOn,
+                hour = hour,
+                minute = minute,
+                repeatDaysBitmask = repeatDaysBitmask,
+                targetDateEpochDay = targetDateEpochDay,
+                windowEndMinuteOfDay = windowEndMinuteOfDay,
+                liveIconEmoji = liveIconEmoji,
+            )
+            val legacyReminder = legacyReminderToClearLiveFlag
+            if (legacyReminder != null &&
+                legacyReminder.scheduleKind == ReminderEntity.KIND_REMINDER &&
+                legacyReminder.liveUpdateEnabled
+            ) {
+                repository.upsertReminder(
+                    checklistId = legacyReminder.checklistId,
+                    itemId = legacyReminder.itemId,
+                    hour = legacyReminder.hour,
+                    minute = legacyReminder.minute,
+                    repeatDaysBitmask = legacyReminder.repeatDaysBitmask,
+                    onlyIfUnchecked = legacyReminder.onlyIfUnchecked,
+                    scheduleKind = ReminderEntity.KIND_REMINDER,
+                    targetDateEpochDay = legacyReminder.targetDateEpochDay,
+                    liveUpdateEnabled = false,
+                    windowEndMinuteOfDay = null,
+                    liveIconEmoji = null,
+                )
+            }
+            liveUpdateCoordinator.syncScheduledLiveSessionAfterSave(result.reminder)
+            onSaved(result.reminder, result.wasRolledOverToTomorrow)
+        }
+    }
+
+    fun disableLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long?,
+        legacyReminderToClearLiveFlag: ReminderEntity? = null,
+        onDisabled: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val disabled = repository.disableLiveUpdateSchedule(
+                checklistId = checklistId,
+                itemId = itemId,
+            )
+            if (disabled != null) {
+                liveUpdateCoordinator.stopScheduledLiveSessionForReminder(disabled)
+            }
+            val legacyReminder = legacyReminderToClearLiveFlag
+            if (legacyReminder != null &&
+                legacyReminder.scheduleKind == ReminderEntity.KIND_REMINDER &&
+                legacyReminder.liveUpdateEnabled
+            ) {
+                repository.upsertReminder(
+                    checklistId = legacyReminder.checklistId,
+                    itemId = legacyReminder.itemId,
+                    hour = legacyReminder.hour,
+                    minute = legacyReminder.minute,
+                    repeatDaysBitmask = legacyReminder.repeatDaysBitmask,
+                    onlyIfUnchecked = legacyReminder.onlyIfUnchecked,
+                    scheduleKind = ReminderEntity.KIND_REMINDER,
+                    targetDateEpochDay = legacyReminder.targetDateEpochDay,
+                    liveUpdateEnabled = false,
+                    windowEndMinuteOfDay = null,
+                    liveIconEmoji = null,
+                )
+                liveUpdateCoordinator.stopScheduledLiveSessionForReminder(legacyReminder)
+            }
+            onDisabled()
+        }
     }
 
     fun deleteReminder(reminderId: Long, onDeleted: () -> Unit = {}) {

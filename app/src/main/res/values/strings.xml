@@ -558,8 +558,14 @@
     <string name="quick_add_notif_subtitle_empty">%1$s · No items yet</string>
     <string name="quick_add_notif_action_reply">Quick Add</string>
     <string name="quick_add_notif_input_hint">Add items (separate with space or comma)</string>
+    <string name="dialog_live_update_item_title">Item Live Update</string>
+    <string name="item_modal_tab_live_update">Live Update</string>
+    <string name="action_save_live_update">Save Live Update</string>
+    <string name="action_delete_live_update">Turn off Live Update</string>
     <string name="reminder_live_update_title">Enable Live Update</string>
     <string name="reminder_live_update_subtitle">Show live progress in the status bar during this window</string>
+    <string name="reminder_live_always_on_title">24h always on</string>
+    <string name="reminder_live_always_on_subtitle">Stay live continuously until manually turned off</string>
     <string name="reminder_live_window_end_time_label">End time</string>
     <string name="reminder_live_window_next_day_badge">Next day %1$s</string>
     <string name="reminder_live_window_same_time_error">End time must differ from start time</string>
@@ -573,13 +579,23 @@
     <string name="cd_reminder_live_icon_clear">Clear custom icon</string>
     <string name="settings_live_update_title">Live Update</string>
     <string name="settings_live_update_active_status">Until %1$s · %2$dm left</string>
-    <string name="action_start_live_session_60m">Start Live Update (60m)</string>
+    <string name="settings_live_update_always_on_active_status">24h active</string>
+    <string name="settings_live_update_always_on_armed_status">24h armed</string>
+    <string name="settings_live_update_always_on_title">24h always on</string>
+    <string name="settings_live_update_icon_label">Icon / Emoji</string>
+    <string name="dialog_checklist_live_emoji_title">Checklist Live Update Icon</string>
+    <string name="action_start_live_session_2h">Start Live Update (2h)</string>
     <string name="action_stop_live_session">Stop Live Update</string>
-    <string name="snackbar_live_session_started">Live Update started for 60 minutes</string>
+    <string name="snackbar_live_session_started">Live Update started for 2 hours</string>
     <string name="snackbar_live_session_empty_checklist">Add items first to start Live Update</string>
     <string name="snackbar_live_session_all_completed">All items are already checked</string>
     <string name="snackbar_live_session_start_failed">Unable to start Live Update right now</string>
     <string name="snackbar_live_session_stopped">Live Update stopped</string>
+    <string name="snackbar_live_update_always_on_saved">24h always-on Live Update enabled</string>
+    <string name="snackbar_live_update_saved">Live Update saved (%1$s)</string>
+    <string name="snackbar_live_update_deleted">Live Update turned off</string>
+    <string name="snackbar_live_always_on_enabled">Checklist 24h Live Update enabled</string>
+    <string name="snackbar_live_always_on_disabled">Checklist 24h Live Update disabled</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">Loading checklists</string>

@@ -98,8 +98,12 @@ fun CapsuleProgressModule(
     onSettingsPanelOpenChanged: (Boolean) -> Unit = {},
     onSettingsTextInputFocusChanged: (Boolean) -> Unit = {},
     activeLiveSession: ActiveLiveSessionRecord? = null,
+    activeChecklistLiveUpdate: ReminderEntity? = null,
+    checklistLiveIconEmoji: String? = null,
     onStartManualLiveSession: () -> Unit = {},
     onStopLiveSession: () -> Unit = {},
+    onToggleChecklistAlwaysOnLiveUpdate: (Boolean) -> Unit = {},
+    onOpenChecklistLiveEmojiPicker: () -> Unit = {},
     onLiveUpdatePermissionDenied: () -> Unit = {},
     activeChecklistReminder: ReminderEntity? = null,
     hasAnyActiveItemReminder: Boolean = false,
@@ -271,6 +275,7 @@ fun CapsuleProgressModule(
                     displayConfig = displayConfig,
                     canDeleteChecklist = canDeleteChecklist,
                     activeChecklistReminder = activeChecklistReminder,
+                    activeChecklistLiveUpdate = activeChecklistLiveUpdate,
                     hasAnyActiveItemReminder = hasAnyActiveItemReminder,
                     onToggleFilter = onToggleFilter,
                     onLongClickFilter = onLongClickFilter,
@@ -288,14 +293,26 @@ fun CapsuleProgressModule(
             }
 
             if (holdExpandState.isSettingsContentMounted) {
+                val isChecklistAlwaysOnEnabled = activeChecklistLiveUpdate != null &&
+                    activeChecklistLiveUpdate.isEnabled &&
+                    activeChecklistLiveUpdate.itemId == null &&
+                    activeChecklistLiveUpdate.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
                 val liveSessionActions = remember(
+                    isChecklistAlwaysOnEnabled,
+                    checklistLiveIconEmoji,
                     onStartManualLiveSession,
                     onStopLiveSession,
+                    onToggleChecklistAlwaysOnLiveUpdate,
+                    onOpenChecklistLiveEmojiPicker,
                     onLiveUpdatePermissionDenied,
                 ) {
                     ChecklistLiveSessionActions(
+                        isAlwaysOnEnabled = isChecklistAlwaysOnEnabled,
+                        liveIconEmoji = checklistLiveIconEmoji,
                         onStartManualLiveSession = onStartManualLiveSession,
                         onStopLiveSession = onStopLiveSession,
+                        onToggleAlwaysOn = onToggleChecklistAlwaysOnLiveUpdate,
+                        onOpenEmojiPicker = onOpenChecklistLiveEmojiPicker,
                         onNotificationPermissionDenied = onLiveUpdatePermissionDenied,
                     )
                 }

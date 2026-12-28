@@ -71,14 +71,19 @@ internal fun resolveChecklistReminderBellState(
     activeChecklistReminder: ReminderEntity?,
     isChecklistReminderSkipped: Boolean,
     hasAnyActiveItemReminder: Boolean,
+    activeChecklistLiveUpdate: ReminderEntity? = null,
 ): ChecklistReminderBellVisualState {
     val isChecklistReminderActive = activeChecklistReminder != null &&
         activeChecklistReminder.isEnabled &&
         activeChecklistReminder.scheduleKind == ReminderEntity.KIND_REMINDER
+    val isChecklistLiveUpdateActive = (activeChecklistLiveUpdate != null &&
+        activeChecklistLiveUpdate.isEnabled &&
+        activeChecklistLiveUpdate.itemId == null &&
+        activeChecklistLiveUpdate.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE) ||
+        (isChecklistReminderActive && activeChecklistReminder.liveUpdateEnabled)
     return when {
         isChecklistReminderActive && isChecklistReminderSkipped -> ChecklistReminderBellVisualState.PAUSED
-        isChecklistReminderActive && activeChecklistReminder.liveUpdateEnabled ->
-            ChecklistReminderBellVisualState.LIVE_ACTIVE
+        isChecklistLiveUpdateActive -> ChecklistReminderBellVisualState.LIVE_ACTIVE
         isChecklistReminderActive || hasAnyActiveItemReminder -> ChecklistReminderBellVisualState.ACTIVE
         else -> ChecklistReminderBellVisualState.NONE
     }
@@ -109,6 +114,7 @@ internal fun ProgressSummaryContent(
     displayConfig: ChecklistDisplayConfig,
     canDeleteChecklist: Boolean,
     activeChecklistReminder: ReminderEntity?,
+    activeChecklistLiveUpdate: ReminderEntity? = null,
     hasAnyActiveItemReminder: Boolean,
     onToggleFilter: () -> Unit,
     onLongClickFilter: () -> Unit,
@@ -337,6 +343,14 @@ internal fun ProgressSummaryContent(
                     activeChecklistReminder.scheduleKind == ReminderEntity.KIND_REMINDER
                 val isChecklistReminderSkipped = isReminderActive &&
                     ReminderScheduler.isPeriodicReminderSkipped(activeChecklistReminder)
+                val bellState = resolveChecklistReminderBellState(
+                    activeChecklistReminder = activeChecklistReminder,
+                    isChecklistReminderSkipped = isChecklistReminderSkipped,
+                    hasAnyActiveItemReminder = hasAnyActiveItemReminder,
+                    activeChecklistLiveUpdate = activeChecklistLiveUpdate,
+                )
+                val isBellHighlighted = isReminderActive ||
+                    bellState == ChecklistReminderBellVisualState.LIVE_ACTIVE
                 // UI-16 資訊卡提醒鈕
                 TactileIconButton(
                     onClick = onOpenChecklistReminder,
@@ -356,30 +370,25 @@ internal fun ProgressSummaryContent(
                         .focusRequester(reminderButtonFocusRequester)
                         .testTag("checklist_reminder_button"),
                     shape = pillShape,
-                    containerColor = if (isReminderActive) {
+                    containerColor = if (isBellHighlighted) {
                         colorScheme.primaryContainer
                     } else {
                         colorScheme.surfaceContainerHighest
                     },
-                    contentColor = if (isReminderActive) {
+                    contentColor = if (isBellHighlighted) {
                         colorScheme.onPrimaryContainer
                     } else {
                         colorScheme.onSurfaceVariant
                     },
                     border = BorderStroke(
                         width = 1.dp,
-                        color = if (isReminderActive) {
+                        color = if (isBellHighlighted) {
                             colorScheme.primary.copy(alpha = 0.5f)
                         } else {
                             colorScheme.outlineVariant
                         }
                     )
                 ) {
-                    val bellState = resolveChecklistReminderBellState(
-                        activeChecklistReminder = activeChecklistReminder,
-                        isChecklistReminderSkipped = isChecklistReminderSkipped,
-                        hasAnyActiveItemReminder = hasAnyActiveItemReminder,
-                    )
                     Icon(
                         imageVector = when (bellState) {
                             ChecklistReminderBellVisualState.PAUSED -> Icons.Rounded.NotificationsPaused

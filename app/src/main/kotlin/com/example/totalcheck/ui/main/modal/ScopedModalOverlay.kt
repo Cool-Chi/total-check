@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
+import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.parser.ParsedItemDraft
@@ -98,6 +99,24 @@ internal fun ScopedModalHost(
         liveIconEmoji: String?,
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit = { _, _ -> },
+    onSaveLiveUpdateSchedule: (
+        checklistId: Long,
+        itemId: Long?,
+        isAlwaysOn: Boolean,
+        hour: Int,
+        minute: Int,
+        repeatDaysBitmask: Int,
+        targetDateEpochDay: Long?,
+        windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
+        legacyReminderToClearLiveFlag: ReminderEntity?,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onDisableLiveUpdateSchedule: (
+        checklistId: Long,
+        itemId: Long?,
+        legacyReminderToClearLiveFlag: ReminderEntity?,
+    ) -> Unit = { _, _, _ -> },
+    onSaveChecklistLiveEmoji: (checklistId: Long, emoji: String?) -> Unit = { _, _ -> },
     @Suppress("UNUSED_PARAMETER")
     onSendTestReminder: (
         checklistId: Long,
@@ -159,7 +178,8 @@ internal fun ScopedModalHost(
         modalContent is ChecklistModalContent.RenameChecklist
     val supportsDynamicIme = isTextInputModal ||
         modalContent is ChecklistModalContent.ConfigureReminder ||
-        modalContent is ChecklistModalContent.CustomizeThemeColors
+        modalContent is ChecklistModalContent.CustomizeThemeColors ||
+        modalContent is ChecklistModalContent.SelectChecklistLiveEmoji
     var expectImeForModal by remember(sessionKey) { mutableStateOf(isTextInputModal) }
     var isPrimaryInputFocused by remember(sessionKey) { mutableStateOf(false) }
     var isTitleInputFocused by remember(sessionKey) { mutableStateOf(false) }
@@ -523,6 +543,8 @@ internal fun ScopedModalHost(
                     onRequestClose = onRequestClose,
                     onSaveReminder = onSaveReminder,
                     onDeleteReminder = onDeleteReminder,
+                    onSaveLiveUpdateSchedule = onSaveLiveUpdateSchedule,
+                    onDisableLiveUpdateSchedule = onDisableLiveUpdateSchedule,
                     onNotificationPermissionDenied = onNotificationPermissionDenied,
                 )
 
@@ -608,6 +630,23 @@ internal fun ScopedModalHost(
                     confirmFocus = confirmFocus,
                     onDismissRequest = dismissImeOrCloseModal,
                     onRequestClose = onRequestClose,
+                )
+
+                is ChecklistModalContent.SelectChecklistLiveEmoji -> ChecklistLiveEmojiPickerModalBody(
+                    modalContent = modalContent,
+                    sessionKey = sessionKey,
+                    isOpen = isOpen,
+                    panelProgressProvider = { panelProgress.value },
+                    translateYPx = translateYPx,
+                    isReducedMotion = isReducedMotion,
+                    primaryFocus = primaryFocus,
+                    cancelFocus = cancelFocus,
+                    confirmFocus = confirmFocus,
+                    onExpectImeChange = { expectImeForModal = it },
+                    onPrimaryInputFocusedChange = { isPrimaryInputFocused = it },
+                    onDismissRequest = dismissImeOrCloseModal,
+                    onRequestClose = onRequestClose,
+                    onSaveChecklistLiveEmoji = onSaveChecklistLiveEmoji,
                 )
             }
         }

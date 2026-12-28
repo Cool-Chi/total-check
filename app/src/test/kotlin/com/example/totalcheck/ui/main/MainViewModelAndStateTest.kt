@@ -1143,4 +1143,245 @@ class MainViewModelAndStateTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun mainViewModel_manualStartUsesTwoHourDefaultWithSavedEmojiAndStopDisablesAlwaysOn() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 1L, name = "CarryOn", sortOrder = 0)),
+                    initialItems = listOf(CheckItemEntity(id = 10L, checklistId = 1L, label = "Keys", isChecked = false)),
+                    initialReminders = listOf(
+                        ReminderEntity(
+                            id = 50L,
+                            checklistId = 1L,
+                            itemId = null,
+                            hour = 0,
+                            minute = 0,
+                            isEnabled = true,
+                            scheduleKind = "LIVE_UPDATE",
+                            liveUpdateEnabled = true,
+                            windowEndMinuteOfDay = null,
+                            liveIconEmoji = "🎒",
+                        ),
+                    ),
+                )
+                val prefs = FakeMainPreferencesPort(
+                    initialChecklistLiveIconEmojis = mapOf(1L to "🎒"),
+                    initialActiveLiveSessions = listOf(
+                        ActiveLiveSessionRecord(
+                            checklistId = 1L,
+                            itemId = null,
+                            startAtMillis = 1_000L,
+                            endAtMillis = 0L,
+                            source = LiveSessionSource.SCHEDULED,
+                            dismissed = false,
+                            iconEmoji = "🎒",
+                            isAlwaysOn = true,
+                        ),
+                    ),
+                )
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.itemsByChecklist.collect() }
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.liveUpdateState.collect() }
+                runCurrent()
+
+                var startOutcome: ManualLiveSessionStartOutcome? = null
+                vm.startManualLiveSession(checklistId = 1L) { startOutcome = it }
+                runCurrent()
+
+                assertEquals(ManualLiveSessionStartOutcome.Started, startOutcome)
+                assertEquals(listOf(1L to 120L), livePort.startedSessions)
+                assertEquals(listOf(1L to "🎒"), livePort.startedSessionEmojis)
+
+                var stopped = false
+                vm.stopLiveSession(checklistId = 1L) { stopped = it }
+                runCurrent()
+
+                assertTrue(stopped)
+                assertTrue("disableLiveUpdate:1:null" in repo.recordedCalls)
+                assertEquals(listOf(1L), livePort.stoppedChecklistIds)
+                assertFalse(repo.remindersFlow.value.first { it.id == 50L }.isEnabled)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_toggleAlwaysOnAndSetChecklistEmojiSyncStateAndActiveNotification() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 2L, name = "Travel", sortOrder = 0)),
+                    initialItems = listOf(CheckItemEntity(id = 20L, checklistId = 2L, label = "Passport", isChecked = false)),
+                )
+                val prefs = FakeMainPreferencesPort()
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.liveUpdateState.collect() }
+                runCurrent()
+
+                // 1. Enable 24h always-on checklist Live Update
+                var enableResult = false
+                vm.toggleChecklistAlwaysOnLiveUpdate(checklistId = 2L, enabled = true) { enableResult = it }
+                runCurrent()
+
+                assertTrue(enableResult)
+                val savedAlwaysOn = repo.remindersFlow.value.single()
+                assertEquals("LIVE_UPDATE", savedAlwaysOn.scheduleKind)
+                assertNull(savedAlwaysOn.itemId)
+                assertNull(savedAlwaysOn.windowEndMinuteOfDay)
+                assertTrue(savedAlwaysOn.isEnabled)
+                assertEquals(1, livePort.evaluatedReminders.size)
+
+                // 2. Update checklist Emoji -> persists to DataStore, updates active KIND_LIVE_UPDATE, and triggers live redraw
+                var emojiUpdated = false
+                vm.setChecklistLiveIconEmoji(checklistId = 2L, emoji = "✈️") { emojiUpdated = true }
+                runCurrent()
+
+                assertTrue(emojiUpdated)
+                assertEquals(mapOf(2L to "✈️"), vm.liveUpdateState.value.checklistLiveIconEmojis)
+                assertEquals("✈️", repo.remindersFlow.value.single().liveIconEmoji)
+                assertEquals(listOf(2L to "✈️"), livePort.updatedChecklistEmojis)
+
+                // 3. Disable 24h always-on -> disables schedule and stops active always-on session
+                prefs.activeLiveSessionsFlow.value = listOf(
+                    ActiveLiveSessionRecord(
+                        checklistId = 2L,
+                        itemId = null,
+                        startAtMillis = 5_000L,
+                        endAtMillis = 0L,
+                        source = LiveSessionSource.SCHEDULED,
+                        dismissed = false,
+                        iconEmoji = "✈️",
+                        isAlwaysOn = true,
+                    ),
+                )
+                var disableResult = false
+                vm.toggleChecklistAlwaysOnLiveUpdate(checklistId = 2L, enabled = false) { disableResult = it }
+                runCurrent()
+
+                assertTrue(disableResult)
+                assertFalse(repo.remindersFlow.value.single().isEnabled)
+                assertEquals(listOf(2L), livePort.stoppedChecklistIds)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_saveAndDisableItemLiveUpdateSchedulePersistsStandaloneKindAndClearsLegacyFlag() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val legacyReminder = ReminderEntity(
+                    id = 70L,
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 8,
+                    minute = 30,
+                    repeatDaysBitmask = 127,
+                    onlyIfUnchecked = true,
+                    isEnabled = true,
+                    scheduleKind = "REMINDER",
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 570,
+                    liveIconEmoji = "💊",
+                )
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Daily", sortOrder = 0)),
+                    initialItems = listOf(CheckItemEntity(id = 10L, checklistId = 1L, label = "Meds", isChecked = false)),
+                    initialReminders = listOf(legacyReminder),
+                )
+                val prefs = FakeMainPreferencesPort(
+                    initialActiveLiveSessions = listOf(
+                        ActiveLiveSessionRecord(
+                            checklistId = 1L,
+                            itemId = 10L,
+                            startAtMillis = 1_000L,
+                            endAtMillis = 0L,
+                            source = LiveSessionSource.SCHEDULED,
+                            dismissed = false,
+                            iconEmoji = "💊",
+                        ),
+                    ),
+                )
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                runCurrent()
+
+                // Save standalone 24h item Live Update (with legacy reminder cleared)
+                var saveCallbackRan = false
+                vm.saveLiveUpdateSchedule(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    isAlwaysOn = true,
+                    hour = 8,
+                    minute = 30,
+                    repeatDaysBitmask = 0,
+                    targetDateEpochDay = null,
+                    windowEndMinuteOfDay = null,
+                    liveIconEmoji = "💊",
+                    legacyReminderToClearLiveFlag = legacyReminder,
+                ) { _, _ -> saveCallbackRan = true }
+                runCurrent()
+
+                assertTrue(saveCallbackRan)
+                assertTrue(repo.recordedCalls.any { it.startsWith("saveLiveUpdate:1:10:true:") })
+                assertTrue(repo.recordedCalls.any { it.startsWith("upsertReminder:1:10:false:null:null") })
+                assertEquals(1, livePort.evaluatedReminders.size)
+                assertEquals("LIVE_UPDATE", livePort.evaluatedReminders.single().scheduleKind)
+
+                // Disable item Live Update -> disables record and stops item live session
+                var disableCallbackRan = false
+                vm.disableLiveUpdateSchedule(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    legacyReminderToClearLiveFlag = null,
+                ) { disableCallbackRan = true }
+                runCurrent()
+
+                assertTrue(disableCallbackRan)
+                assertTrue("disableLiveUpdate:1:10" in repo.recordedCalls)
+                assertEquals(listOf(1L to 10L), livePort.stoppedTargets)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }

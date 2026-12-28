@@ -1,6 +1,7 @@
 package com.example.totalcheck.ui.main
 
 import com.example.totalcheck.data.common.runSuspendCatching
+import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
 import com.example.totalcheck.data.liveupdate.LiveSessionStartStatus
 import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
@@ -21,7 +22,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Coordinates Live Update state (Track A live sessions + Track B quick-add notification +
- * channel mode) for MainViewModel while keeping all logic pure-JVM testable via ports.
+ * channel mode + checklist live icon emoji) for MainViewModel while keeping all logic
+ * pure-JVM testable via ports.
  */
 internal class LiveUpdateViewModelCoordinator(
     private val scope: CoroutineScope,
@@ -35,7 +37,8 @@ internal class LiveUpdateViewModelCoordinator(
         preferences.quickAddNotificationSettings,
         preferences.liveUpdateChannelMode,
         preferences.checklistLiveProgressStyles,
-    ) { sessions, quickAddSettings, channelMode, progressStyles ->
+        preferences.checklistLiveIconEmojis,
+    ) { sessions, quickAddSettings, channelMode, progressStyles, iconEmojis ->
         val visibleSessions = sessions.filterNot { it.dismissed }
         MainLiveUpdateState(
             activeSessionsByChecklistId = visibleSessions
@@ -46,6 +49,7 @@ internal class LiveUpdateViewModelCoordinator(
             quickAddSettings = quickAddSettings,
             channelMode = channelMode,
             checklistLiveProgressStyles = progressStyles,
+            checklistLiveIconEmojis = iconEmojis,
         )
     }.stateIn(
         scope = scope,
@@ -81,10 +85,15 @@ internal class LiveUpdateViewModelCoordinator(
                 return@launch
             }
 
+            val savedEmoji = runSuspendCatching {
+                preferences.checklistLiveIconEmojis.first()[checklistId]
+            }.getOrNull()?.let { EmojiIconRenderer.sanitizeSingleEmoji(it) }
+
             val status = runSuspendCatching {
                 liveUpdatePort.startManualSession(
                     checklistId = checklistId,
                     durationMinutes = durationMinutes,
+                    iconEmoji = savedEmoji,
                 )
             }.getOrNull()
 
@@ -109,10 +118,108 @@ internal class LiveUpdateViewModelCoordinator(
             return
         }
         scope.launch {
+            val sessions = runSuspendCatching {
+                preferences.activeLiveSessions.first()
+            }.getOrDefault(emptyList())
+            val isAlwaysOnSession = sessions.any { record ->
+                !record.isItemSession && record.checklistId == checklistId && record.isAlwaysOn
+            }
+            var disabledAlwaysOn = false
+            if (isAlwaysOnSession) {
+                disabledAlwaysOn = runSuspendCatching {
+                    repository.disableLiveUpdateSchedule(checklistId = checklistId, itemId = null) != null
+                }.getOrDefault(false)
+            }
             val stopped = runSuspendCatching {
                 liveUpdatePort.stopSession(checklistId)
             }.getOrDefault(false)
-            onStopped(stopped)
+            onStopped(stopped || disabledAlwaysOn)
+        }
+    }
+
+    fun toggleChecklistAlwaysOnLiveUpdate(
+        checklistId: Long,
+        enabled: Boolean,
+        onCompleted: (Boolean) -> Unit = {},
+    ) {
+        if (checklistId <= 0L) {
+            onCompleted(false)
+            return
+        }
+        scope.launch {
+            val succeeded = runSuspendCatching {
+                if (enabled) {
+                    val savedEmoji = preferences.checklistLiveIconEmojis.first()[checklistId]
+                        ?.let { EmojiIconRenderer.sanitizeSingleEmoji(it) }
+                    val result = repository.saveLiveUpdateSchedule(
+                        checklistId = checklistId,
+                        itemId = null,
+                        isAlwaysOn = true,
+                        hour = 0,
+                        minute = 0,
+                        repeatDaysBitmask = 0,
+                        targetDateEpochDay = null,
+                        windowEndMinuteOfDay = null,
+                        liveIconEmoji = savedEmoji,
+                    )
+                    syncScheduledLiveSessionAfterSave(result.reminder)
+                } else {
+                    repository.disableLiveUpdateSchedule(checklistId = checklistId, itemId = null)
+                    val sessions = preferences.activeLiveSessions.first()
+                    val hasAlwaysOnChecklistSession = sessions.any { record ->
+                        !record.isItemSession &&
+                            record.checklistId == checklistId &&
+                            record.isAlwaysOn
+                    }
+                    if (hasAlwaysOnChecklistSession) {
+                        liveUpdatePort.stopSession(checklistId = checklistId, itemId = null)
+                    }
+                }
+                true
+            }.getOrDefault(false)
+            onCompleted(succeeded)
+        }
+    }
+
+    fun setChecklistLiveIconEmoji(
+        checklistId: Long,
+        emoji: String?,
+        onUpdated: () -> Unit = {},
+    ) {
+        if (checklistId <= 0L) {
+            onUpdated()
+            return
+        }
+        val sanitized = EmojiIconRenderer.sanitizeSingleEmoji(emoji)
+        scope.launch {
+            runSuspendCatching {
+                preferences.setChecklistLiveIconEmoji(checklistId, sanitized)
+                val activeAlwaysOn = repository.getAllReminders().firstOrNull { reminder ->
+                    reminder.checklistId == checklistId &&
+                        reminder.itemId == null &&
+                        reminder.isEnabled &&
+                        reminder.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+                }
+                if (activeAlwaysOn != null) {
+                    val isAlwaysOn = LiveSessionWindowMath.isAlwaysOnLiveReminder(activeAlwaysOn)
+                    repository.saveLiveUpdateSchedule(
+                        checklistId = checklistId,
+                        itemId = null,
+                        isAlwaysOn = isAlwaysOn,
+                        hour = activeAlwaysOn.hour,
+                        minute = activeAlwaysOn.minute,
+                        repeatDaysBitmask = activeAlwaysOn.repeatDaysBitmask,
+                        targetDateEpochDay = activeAlwaysOn.targetDateEpochDay,
+                        windowEndMinuteOfDay = activeAlwaysOn.windowEndMinuteOfDay,
+                        liveIconEmoji = sanitized,
+                    )
+                }
+                liveUpdatePort.updateChecklistLiveIconEmoji(
+                    checklistId = checklistId,
+                    iconEmoji = sanitized,
+                )
+            }
+            onUpdated()
         }
     }
 

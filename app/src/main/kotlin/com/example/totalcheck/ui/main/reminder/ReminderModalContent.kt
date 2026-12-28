@@ -38,16 +38,42 @@ import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
-import java.time.LocalDate
-import java.time.LocalTime
 import com.example.totalcheck.ui.main.modal.ChecklistModalContent
 import com.example.totalcheck.ui.main.modal.LiquidTabBar
 import com.example.totalcheck.ui.main.modal.ModalActionRow
 import com.example.totalcheck.ui.main.modal.ModalPanelContainer
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * UI-42 單項目三分頁契約（Index 0: 清點提醒 / Index 1: 即時動態 / Index 2: 自動復原）。
+ */
+internal enum class ItemScheduleTab(
+    val tabIndex: Int,
+    val scheduleKind: String,
+) {
+    REMINDER(0, ReminderEntity.KIND_REMINDER),
+    LIVE_UPDATE(1, ReminderEntity.KIND_LIVE_UPDATE),
+    AUTO_RESTORE(2, ReminderEntity.KIND_AUTO_RESTORE);
+
+    companion object {
+        fun fromTabIndex(index: Int): ItemScheduleTab = when (index) {
+            1 -> LIVE_UPDATE
+            2 -> AUTO_RESTORE
+            else -> REMINDER
+        }
+
+        fun fromScheduleKind(scheduleKind: String): ItemScheduleTab = when (scheduleKind) {
+            ReminderEntity.KIND_LIVE_UPDATE -> LIVE_UPDATE
+            ReminderEntity.KIND_AUTO_RESTORE -> AUTO_RESTORE
+            else -> REMINDER
+        }
+    }
+}
 
 /**
  * 非 Compose State 之純 Kotlin 滾輪即時刻度參考容器（ADR-019）：
- * 承接提醒、自動復原與即時動態結束時間共 4 顆滾輪之滑動中即時刻度，寫入零 Recomposition，
+ * 承接清點提醒、即時動態起始時間、自動復原與即時動態結束時間之滑動中即時刻度，寫入零 Recomposition，
  * 並於使用者未停穩前點擊確認、切分頁、收合或開啟日期選擇器時即時提供最新時分。
  */
 internal class ReminderLiveWheelTimeRef(
@@ -57,10 +83,16 @@ internal class ReminderLiveWheelTimeRef(
     arMinute: Int,
     windowEndHour: Int,
     windowEndMinute: Int,
+    liveHour: Int = remHour,
+    liveMinute: Int = remMinute,
 ) {
     var remHour: Int = Math.floorMod(remHour, 24)
         private set
     var remMinute: Int = Math.floorMod(remMinute, 60)
+        private set
+    var liveHour: Int = Math.floorMod(liveHour, 24)
+        private set
+    var liveMinute: Int = Math.floorMod(liveMinute, 60)
         private set
     var arHour: Int = Math.floorMod(arHour, 24)
         private set
@@ -71,28 +103,60 @@ internal class ReminderLiveWheelTimeRef(
     var windowEndMinute: Int = Math.floorMod(windowEndMinute, 60)
         private set
 
-    fun updateStartHour(isAutoRestoreMode: Boolean, hour: Int) {
+    fun updateStartHour(tab: ItemScheduleTab, hour: Int) {
         val normalized = Math.floorMod(hour, 24)
-        if (isAutoRestoreMode) {
-            arHour = normalized
-        } else {
-            remHour = normalized
+        when (tab) {
+            ItemScheduleTab.REMINDER -> remHour = normalized
+            ItemScheduleTab.LIVE_UPDATE -> liveHour = normalized
+            ItemScheduleTab.AUTO_RESTORE -> arHour = normalized
         }
+    }
+
+    fun updateStartMinute(tab: ItemScheduleTab, minute: Int) {
+        val normalized = Math.floorMod(minute, 60)
+        when (tab) {
+            ItemScheduleTab.REMINDER -> remMinute = normalized
+            ItemScheduleTab.LIVE_UPDATE -> liveMinute = normalized
+            ItemScheduleTab.AUTO_RESTORE -> arMinute = normalized
+        }
+    }
+
+    fun syncStartTime(tab: ItemScheduleTab, hour: Int, minute: Int) {
+        updateStartHour(tab, hour)
+        updateStartMinute(tab, minute)
+    }
+
+    fun readStartTime(tab: ItemScheduleTab): Pair<Int, Int> = when (tab) {
+        ItemScheduleTab.REMINDER -> remHour to remMinute
+        ItemScheduleTab.LIVE_UPDATE -> liveHour to liveMinute
+        ItemScheduleTab.AUTO_RESTORE -> arHour to arMinute
+    }
+
+    fun updateStartHour(isAutoRestoreMode: Boolean, hour: Int) {
+        updateStartHour(
+            tab = if (isAutoRestoreMode) ItemScheduleTab.AUTO_RESTORE else ItemScheduleTab.REMINDER,
+            hour = hour,
+        )
     }
 
     fun updateStartMinute(isAutoRestoreMode: Boolean, minute: Int) {
-        val normalized = Math.floorMod(minute, 60)
-        if (isAutoRestoreMode) {
-            arMinute = normalized
-        } else {
-            remMinute = normalized
-        }
+        updateStartMinute(
+            tab = if (isAutoRestoreMode) ItemScheduleTab.AUTO_RESTORE else ItemScheduleTab.REMINDER,
+            minute = minute,
+        )
     }
 
     fun syncStartTime(isAutoRestoreMode: Boolean, hour: Int, minute: Int) {
-        updateStartHour(isAutoRestoreMode, hour)
-        updateStartMinute(isAutoRestoreMode, minute)
+        syncStartTime(
+            tab = if (isAutoRestoreMode) ItemScheduleTab.AUTO_RESTORE else ItemScheduleTab.REMINDER,
+            hour = hour,
+            minute = minute,
+        )
     }
+
+    fun readStartTime(isAutoRestoreMode: Boolean): Pair<Int, Int> = readStartTime(
+        tab = if (isAutoRestoreMode) ItemScheduleTab.AUTO_RESTORE else ItemScheduleTab.REMINDER,
+    )
 
     fun updateWindowEndHour(hour: Int) {
         windowEndHour = Math.floorMod(hour, 24)
@@ -107,14 +171,6 @@ internal class ReminderLiveWheelTimeRef(
         updateWindowEndMinute(minute)
     }
 
-    fun readStartTime(isAutoRestoreMode: Boolean): Pair<Int, Int> {
-        return if (isAutoRestoreMode) {
-            arHour to arMinute
-        } else {
-            remHour to remMinute
-        }
-    }
-
     fun readWindowEndTime(): Pair<Int, Int> {
         return windowEndHour to windowEndMinute
     }
@@ -127,10 +183,21 @@ internal data class InitialReminderLiveConfig(
     val liveIconEmoji: String?,
 )
 
+internal data class InitialItemLiveScheduleConfig(
+    val hasExistingLiveUpdate: Boolean,
+    val isFromLegacyReminder: Boolean,
+    val isAlwaysOn: Boolean,
+    val startHour: Int,
+    val startMinute: Int,
+    val repeatDaysBitmask: Int,
+    val targetDateEpochDay: Long?,
+    val windowEndMinuteOfDay: Int,
+    val hasCustomizedWindowEnd: Boolean,
+    val liveIconEmoji: String?,
+)
+
 /**
- * 解析提醒設定彈窗 (UI-42) 開窗時的即時通知初始狀態:
- * 僅當既有排程為啟用中 (isEnabled == true) 之 KIND_REMINDER 才沿用 liveUpdateEnabled、
- * windowEndMinuteOfDay 與單項目 Emoji; 已停用舊排程一律重置為關閉並回退預設 +60 分鐘結束時間.
+ * 向後相容解析函式：供既有純 JVM 測試與舊版附掛欄位比對使用。
  */
 internal fun resolveInitialReminderLiveConfig(
     existingReminder: ReminderEntity?,
@@ -167,7 +234,130 @@ internal fun resolveInitialReminderLiveConfig(
 }
 
 /**
- * UI-42 提醒排程彈窗包裝（銜接 ReminderConfigContent 的 UI-43 3D 時間滾輪與 UI-44 時間快捷與週期列）。
+ * 解析單項目 UI-42「即時動態」分頁初始狀態：
+ * 1. 優先讀取啟用中之 KIND_LIVE_UPDATE 紀錄（windowEndMinuteOfDay == null 代表 24hr 常駐）；
+ * 2. 若尚無 KIND_LIVE_UPDATE 但舊版 KIND_REMINDER 具啟用中之 liveUpdateEnabled == true，
+ *    自動預填該舊版時段與 Emoji 並標記 [isFromLegacyReminder]，於儲存或關閉時清除舊旗標；
+ * 3. 其餘情境回傳預設未啟用、關閉 24hr、以 [fallbackStartHour]/[fallbackStartMinute] + 60 分鐘為結束時間。
+ */
+internal fun resolveInitialItemLiveScheduleConfig(
+    existingLiveUpdate: ReminderEntity?,
+    existingReminder: ReminderEntity?,
+    fallbackStartHour: Int,
+    fallbackStartMinute: Int,
+    todayEpochDay: Long,
+): InitialItemLiveScheduleConfig {
+    val normFallbackHour = Math.floorMod(fallbackStartHour, 24)
+    val normFallbackMinute = Math.floorMod(fallbackStartMinute, 60)
+    val fallbackEndMinute =
+        (normFallbackHour * 60 + normFallbackMinute + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
+
+    val activeLive = existingLiveUpdate?.takeIf {
+        it.isEnabled && it.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+    }
+    if (activeLive != null) {
+        val isAlwaysOn = LiveSessionWindowMath.isAlwaysOnLiveReminder(activeLive)
+        val startHour = if (isAlwaysOn) normFallbackHour else Math.floorMod(activeLive.hour, 24)
+        val startMinute = if (isAlwaysOn) normFallbackMinute else Math.floorMod(activeLive.minute, 60)
+        val defaultEndForStart = (startHour * 60 + startMinute + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
+        val validWindowEnd = activeLive.windowEndMinuteOfDay
+            ?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
+        val repeatMask = if (isAlwaysOn) 0 else activeLive.repeatDaysBitmask
+        val targetDate = if (!isAlwaysOn &&
+            (repeatMask and ReminderFormatter.DAILY_MASK) == 0 &&
+            (activeLive.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpochDay
+        ) {
+            activeLive.targetDateEpochDay
+        } else {
+            null
+        }
+        return InitialItemLiveScheduleConfig(
+            hasExistingLiveUpdate = true,
+            isFromLegacyReminder = false,
+            isAlwaysOn = isAlwaysOn,
+            startHour = startHour,
+            startMinute = startMinute,
+            repeatDaysBitmask = repeatMask,
+            targetDateEpochDay = targetDate,
+            windowEndMinuteOfDay = validWindowEnd ?: defaultEndForStart,
+            hasCustomizedWindowEnd = validWindowEnd != null,
+            liveIconEmoji = EmojiIconRenderer.sanitizeSingleEmoji(activeLive.liveIconEmoji),
+        )
+    }
+
+    val legacyLiveReminder = existingReminder?.takeIf {
+        it.isEnabled &&
+            it.scheduleKind == ReminderEntity.KIND_REMINDER &&
+            it.liveUpdateEnabled
+    }
+    if (legacyLiveReminder != null) {
+        val startHour = Math.floorMod(legacyLiveReminder.hour, 24)
+        val startMinute = Math.floorMod(legacyLiveReminder.minute, 60)
+        val defaultEndForStart = (startHour * 60 + startMinute + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
+        val validWindowEnd = legacyLiveReminder.windowEndMinuteOfDay
+            ?.takeIf { LiveSessionWindowMath.isValidMinuteOfDay(it) }
+        val repeatMask = legacyLiveReminder.repeatDaysBitmask
+        val targetDate = if ((repeatMask and ReminderFormatter.DAILY_MASK) == 0 &&
+            (legacyLiveReminder.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpochDay
+        ) {
+            legacyLiveReminder.targetDateEpochDay
+        } else {
+            null
+        }
+        return InitialItemLiveScheduleConfig(
+            hasExistingLiveUpdate = true,
+            isFromLegacyReminder = true,
+            isAlwaysOn = false,
+            startHour = startHour,
+            startMinute = startMinute,
+            repeatDaysBitmask = repeatMask,
+            targetDateEpochDay = targetDate,
+            windowEndMinuteOfDay = validWindowEnd ?: defaultEndForStart,
+            hasCustomizedWindowEnd = validWindowEnd != null,
+            liveIconEmoji = EmojiIconRenderer.sanitizeSingleEmoji(legacyLiveReminder.liveIconEmoji),
+        )
+    }
+
+    return InitialItemLiveScheduleConfig(
+        hasExistingLiveUpdate = false,
+        isFromLegacyReminder = false,
+        isAlwaysOn = false,
+        startHour = normFallbackHour,
+        startMinute = normFallbackMinute,
+        repeatDaysBitmask = 0,
+        targetDateEpochDay = null,
+        windowEndMinuteOfDay = fallbackEndMinute,
+        hasCustomizedWindowEnd = false,
+        liveIconEmoji = null,
+    )
+}
+
+/**
+ * 單項目「即時動態」分頁儲存合法性純判定：
+ * - 24hr 不間斷常駐開啟時一律允許儲存（不檢核起訖時間）；
+ * - 關閉 24hr 時保留同起訖時間防呆。
+ */
+internal fun canSaveItemLiveSchedule(
+    isAlwaysOn: Boolean,
+    startHour: Int,
+    startMinute: Int,
+    windowEndHour: Int,
+    windowEndMinute: Int,
+): Boolean {
+    if (isAlwaysOn) return true
+    val endMinuteOfDay = LiveSessionWindowMath.minuteOfDay(windowEndHour, windowEndMinute)
+    return LiveSessionWindowMath.isValidWindow(
+        startHour = startHour,
+        startMinute = startMinute,
+        windowEndMinuteOfDay = endMinuteOfDay,
+    )
+}
+
+/**
+ * UI-42 提醒排程彈窗包裝：
+ * - 單項目模式（targetItem != null）：3 分頁對齊（0: 清點提醒 / 1: 即時動態 / 2: 自動復原）。
+ * - 清單模式（targetItem == null）：單頁純清點提醒，無分頁亦無即時動態區塊。
+ * - 預設隱藏 UI-44 快速偏移列，且三頁頂部時鐘滾輪垂直位置完全對齊。
  */
 @Composable
 internal fun ConfigureReminderModalBody(
@@ -202,6 +392,23 @@ internal fun ConfigureReminderModalBody(
         liveIconEmoji: String?,
     ) -> Unit,
     onDeleteReminder: (reminderId: Long, scheduleKind: String) -> Unit,
+    onSaveLiveUpdateSchedule: (
+        checklistId: Long,
+        itemId: Long?,
+        isAlwaysOn: Boolean,
+        hour: Int,
+        minute: Int,
+        repeatDaysBitmask: Int,
+        targetDateEpochDay: Long?,
+        windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
+        legacyReminderToClearLiveFlag: ReminderEntity?,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onDisableLiveUpdateSchedule: (
+        checklistId: Long,
+        itemId: Long?,
+        legacyReminderToClearLiveFlag: ReminderEntity?,
+    ) -> Unit = { _, _, _ -> },
     onNotificationPermissionDenied: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -214,23 +421,22 @@ internal fun ConfigureReminderModalBody(
     val targetItem = modalContent.item
     val existingReminder = modalContent.existingReminder
     val existingAutoRestore = modalContent.existingAutoRestore
+    val existingLiveUpdate = modalContent.existingLiveUpdate
 
-    var activeTabIndex by remember(sessionKey) {
-        mutableIntStateOf(
-            if (targetItem != null && modalContent.initialScheduleKind == ReminderEntity.KIND_AUTO_RESTORE) {
-                1
+    var activeTab by remember(sessionKey) {
+        mutableStateOf(
+            if (targetItem != null) {
+                ItemScheduleTab.fromScheduleKind(modalContent.initialScheduleKind)
             } else {
-                0
+                ItemScheduleTab.REMINDER
             }
         )
     }
-    val isAutoRestoreMode = targetItem != null && activeTabIndex == 1
-    val activeScheduleKind = if (isAutoRestoreMode) {
-        ReminderEntity.KIND_AUTO_RESTORE
-    } else {
-        ReminderEntity.KIND_REMINDER
-    }
+    val effectiveTab = if (targetItem != null) activeTab else ItemScheduleTab.REMINDER
+    val isAutoRestoreMode = effectiveTab == ItemScheduleTab.AUTO_RESTORE
+    val isLiveUpdateTab = effectiveTab == ItemScheduleTab.LIVE_UPDATE
 
+    val todayEpochDay = remember(sessionKey) { LocalDate.now().toEpochDay() }
     val initialRemTime = remember(sessionKey) {
         if (existingReminder != null) {
             existingReminder.hour to existingReminder.minute
@@ -247,19 +453,29 @@ internal fun ConfigureReminderModalBody(
             now.hour to now.minute
         }
     }
+    val initialLiveConfig = remember(sessionKey) {
+        val now = LocalTime.now()
+        resolveInitialItemLiveScheduleConfig(
+            existingLiveUpdate = existingLiveUpdate,
+            existingReminder = existingReminder,
+            fallbackStartHour = now.hour,
+            fallbackStartMinute = now.minute,
+            todayEpochDay = todayEpochDay,
+        )
+    }
 
+    // Tab 0: 清點提醒狀態
     var remHour by remember(sessionKey) { mutableIntStateOf(initialRemTime.first) }
     var remMinute by remember(sessionKey) { mutableIntStateOf(initialRemTime.second) }
     var remMask by remember(sessionKey) {
         mutableIntStateOf(existingReminder?.repeatDaysBitmask ?: 0)
     }
     var remTargetDateEpochDay by remember(sessionKey) {
-        val todayEpoch = LocalDate.now().toEpochDay()
         val initialDate = existingReminder
             ?.takeIf {
                 it.isEnabled &&
                     (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
-                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
+                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpochDay
             }
             ?.targetDateEpochDay
         mutableStateOf(initialDate)
@@ -268,64 +484,71 @@ internal fun ConfigureReminderModalBody(
         mutableStateOf(existingReminder?.onlyIfUnchecked ?: true)
     }
 
+    // Tab 1: 單項目即時動態狀態
+    var liveHour by remember(sessionKey) { mutableIntStateOf(initialLiveConfig.startHour) }
+    var liveMinute by remember(sessionKey) { mutableIntStateOf(initialLiveConfig.startMinute) }
+    var liveMask by remember(sessionKey) { mutableIntStateOf(initialLiveConfig.repeatDaysBitmask) }
+    var liveTargetDateEpochDay by remember(sessionKey) {
+        mutableStateOf(initialLiveConfig.targetDateEpochDay)
+    }
+    var liveAlwaysOn by remember(sessionKey) { mutableStateOf(initialLiveConfig.isAlwaysOn) }
+    var liveIconEmoji by remember(sessionKey) { mutableStateOf(initialLiveConfig.liveIconEmoji) }
+    var isEmojiInputFocused by remember(sessionKey) { mutableStateOf(false) }
+    var windowEndHour by remember(sessionKey) { mutableIntStateOf(initialLiveConfig.windowEndMinuteOfDay / 60) }
+    var windowEndMinute by remember(sessionKey) { mutableIntStateOf(initialLiveConfig.windowEndMinuteOfDay % 60) }
+    var hasCustomizedWindowEnd by remember(sessionKey) {
+        mutableStateOf(initialLiveConfig.hasCustomizedWindowEnd)
+    }
+    var isEndTimeExpanded by remember(sessionKey) { mutableStateOf(false) }
+
+    // Tab 2: 自動復原狀態
     var arHour by remember(sessionKey) { mutableIntStateOf(initialAutoRestoreTime.first) }
     var arMinute by remember(sessionKey) { mutableIntStateOf(initialAutoRestoreTime.second) }
     var arMask by remember(sessionKey) {
         mutableIntStateOf(existingAutoRestore?.repeatDaysBitmask ?: 0)
     }
     var arTargetDateEpochDay by remember(sessionKey) {
-        val todayEpoch = LocalDate.now().toEpochDay()
         val initialDate = existingAutoRestore
             ?.takeIf {
                 it.isEnabled &&
                     (it.repeatDaysBitmask and ReminderFormatter.DAILY_MASK) == 0 &&
-                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpoch
+                    (it.targetDateEpochDay ?: Long.MIN_VALUE) >= todayEpochDay
             }
             ?.targetDateEpochDay
         mutableStateOf(initialDate)
     }
 
-    val selectedHour = if (isAutoRestoreMode) arHour else remHour
-    val selectedMinute = if (isAutoRestoreMode) arMinute else remMinute
-    val repeatMask = if (isAutoRestoreMode) arMask else remMask
-    val selectedTargetDateEpochDay = if (isAutoRestoreMode) {
-        arTargetDateEpochDay
-    } else {
-        remTargetDateEpochDay
+    val selectedHour = when (effectiveTab) {
+        ItemScheduleTab.REMINDER -> remHour
+        ItemScheduleTab.LIVE_UPDATE -> liveHour
+        ItemScheduleTab.AUTO_RESTORE -> arHour
+    }
+    val selectedMinute = when (effectiveTab) {
+        ItemScheduleTab.REMINDER -> remMinute
+        ItemScheduleTab.LIVE_UPDATE -> liveMinute
+        ItemScheduleTab.AUTO_RESTORE -> arMinute
+    }
+    val repeatMask = when (effectiveTab) {
+        ItemScheduleTab.REMINDER -> remMask
+        ItemScheduleTab.LIVE_UPDATE -> liveMask
+        ItemScheduleTab.AUTO_RESTORE -> arMask
+    }
+    val selectedTargetDateEpochDay = when (effectiveTab) {
+        ItemScheduleTab.REMINDER -> remTargetDateEpochDay
+        ItemScheduleTab.LIVE_UPDATE -> liveTargetDateEpochDay
+        ItemScheduleTab.AUTO_RESTORE -> arTargetDateEpochDay
     }
 
-    val isLiveUpdateEligible = !isAutoRestoreMode
-    val showLiveEmojiPicker = targetItem != null && !isAutoRestoreMode
-    val initialLiveConfig = remember(sessionKey) {
-        resolveInitialReminderLiveConfig(
-            existingReminder = existingReminder,
-            initialStartHour = initialRemTime.first,
-            initialStartMinute = initialRemTime.second,
-            isItemScoped = targetItem != null,
-        )
-    }
-    var liveUpdateEnabled by remember(sessionKey) {
-        mutableStateOf(initialLiveConfig.liveUpdateEnabled)
-    }
-    var liveIconEmoji by remember(sessionKey) {
-        mutableStateOf(initialLiveConfig.liveIconEmoji)
-    }
-    var isEmojiInputFocused by remember(sessionKey) { mutableStateOf(false) }
-    val initialWindowEndMinute = initialLiveConfig.windowEndMinuteOfDay
-    var windowEndHour by remember(sessionKey) { mutableIntStateOf(initialWindowEndMinute / 60) }
-    var windowEndMinute by remember(sessionKey) { mutableIntStateOf(initialWindowEndMinute % 60) }
-    var hasCustomizedWindowEnd by remember(sessionKey) {
-        mutableStateOf(initialLiveConfig.hasCustomizedWindowEnd)
-    }
-    var isEndTimeExpanded by remember(sessionKey) { mutableStateOf(false) }
     val liveWheelTimeRef = remember(sessionKey) {
         ReminderLiveWheelTimeRef(
             remHour = initialRemTime.first,
             remMinute = initialRemTime.second,
             arHour = initialAutoRestoreTime.first,
             arMinute = initialAutoRestoreTime.second,
-            windowEndHour = initialWindowEndMinute / 60,
-            windowEndMinute = initialWindowEndMinute % 60,
+            windowEndHour = initialLiveConfig.windowEndMinuteOfDay / 60,
+            windowEndMinute = initialLiveConfig.windowEndMinuteOfDay % 60,
+            liveHour = initialLiveConfig.startHour,
+            liveMinute = initialLiveConfig.startMinute,
         )
     }
 
@@ -343,14 +566,17 @@ internal fun ConfigureReminderModalBody(
         }
     }
 
-    val activeWindowEndMinuteOfDay = LiveSessionWindowMath.minuteOfDay(windowEndHour, windowEndMinute)
-    val isLiveWindowValid = !isLiveUpdateEligible ||
-        !liveUpdateEnabled ||
-        LiveSessionWindowMath.isValidWindow(
-            startHour = remHour,
-            startMinute = remMinute,
-            windowEndMinuteOfDay = activeWindowEndMinuteOfDay,
+    val isConfirmEnabled = if (isLiveUpdateTab) {
+        canSaveItemLiveSchedule(
+            isAlwaysOn = liveAlwaysOn,
+            startHour = liveHour,
+            startMinute = liveMinute,
+            windowEndHour = windowEndHour,
+            windowEndMinute = windowEndMinute,
         )
+    } else {
+        true
+    }
 
     var pendingPermissionAction by remember(sessionKey) {
         mutableStateOf<Pair<Boolean, () -> Unit>?>(null)
@@ -384,9 +610,27 @@ internal fun ConfigureReminderModalBody(
         }
     }
 
+    fun applyStartTimeToState(tab: ItemScheduleTab, hour: Int, minute: Int) {
+        when (tab) {
+            ItemScheduleTab.REMINDER -> {
+                remHour = hour
+                remMinute = minute
+            }
+            ItemScheduleTab.LIVE_UPDATE -> {
+                liveHour = hour
+                liveMinute = minute
+            }
+            ItemScheduleTab.AUTO_RESTORE -> {
+                arHour = hour
+                arMinute = minute
+            }
+        }
+    }
+
     val modalTitle = when {
         targetItem == null -> stringResource(R.string.dialog_reminder_checklist_title)
-        isAutoRestoreMode -> stringResource(R.string.dialog_auto_restore_item_title)
+        effectiveTab == ItemScheduleTab.LIVE_UPDATE -> stringResource(R.string.dialog_live_update_item_title)
+        effectiveTab == ItemScheduleTab.AUTO_RESTORE -> stringResource(R.string.dialog_auto_restore_item_title)
         else -> stringResource(R.string.dialog_reminder_item_title)
     }
     val targetLabel = if (targetItem == null) {
@@ -406,12 +650,14 @@ internal fun ConfigureReminderModalBody(
         }
     )
 
+    val legacyReminderForMigration = if (initialLiveConfig.isFromLegacyReminder) existingReminder else null
+
     ModalPanelContainer(
         panelProgressProvider = panelProgressProvider,
         translateYPx = translateYPx,
         isReducedMotion = isReducedMotion,
         hasTextInput = isDirectInputMode || isEndDirectInputMode || isEmojiInputFocused,
-        confirmEnabled = isLiveWindowValid,
+        confirmEnabled = isConfirmEnabled,
         animateSize = true,
         primaryFocus = primaryFocus,
         cancelFocus = cancelFocus,
@@ -444,26 +690,18 @@ internal fun ConfigureReminderModalBody(
                 LiquidTabBar(
                     labels = listOf(
                         stringResource(R.string.item_modal_tab_reminder),
-                        stringResource(R.string.item_modal_tab_auto_restore)
+                        stringResource(R.string.item_modal_tab_live_update),
+                        stringResource(R.string.item_modal_tab_auto_restore),
                     ),
-                    selectedIndex = activeTabIndex,
-                    onSelect = { newTab ->
-                        if (newTab != activeTabIndex) {
+                    selectedIndex = effectiveTab.tabIndex,
+                    onSelect = { newTabIndex ->
+                        val nextTab = ItemScheduleTab.fromTabIndex(newTabIndex)
+                        if (nextTab != effectiveTab) {
                             if (isDirectInputMode) {
                                 val resolved = resolveSmartTime(smartTimeState)
                                 if (resolved != null) {
-                                    liveWheelTimeRef.syncStartTime(
-                                        isAutoRestoreMode = isAutoRestoreMode,
-                                        hour = resolved.first,
-                                        minute = resolved.second,
-                                    )
-                                    if (isAutoRestoreMode) {
-                                        arHour = resolved.first
-                                        arMinute = resolved.second
-                                    } else {
-                                        remHour = resolved.first
-                                        remMinute = resolved.second
-                                    }
+                                    liveWheelTimeRef.syncStartTime(effectiveTab, resolved.first, resolved.second)
+                                    applyStartTimeToState(effectiveTab, resolved.first, resolved.second)
                                 }
                                 smartTimeState = SmartTimeInputState()
                                 isDirectInputMode = false
@@ -472,14 +710,8 @@ internal fun ConfigureReminderModalBody(
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
                             } else {
-                                val (liveH, liveM) = liveWheelTimeRef.readStartTime(isAutoRestoreMode)
-                                if (isAutoRestoreMode) {
-                                    arHour = liveH
-                                    arMinute = liveM
-                                } else {
-                                    remHour = liveH
-                                    remMinute = liveM
-                                }
+                                val (liveH, liveM) = liveWheelTimeRef.readStartTime(effectiveTab)
+                                applyStartTimeToState(effectiveTab, liveH, liveM)
                             }
                             if (isEndDirectInputMode) {
                                 resolveSmartTime(endSmartTimeState)?.let { (eh, em) ->
@@ -494,7 +726,7 @@ internal fun ConfigureReminderModalBody(
                                 onPrimaryInputFocusedChange(false)
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
-                            } else if (!isAutoRestoreMode) {
+                            } else if (isLiveUpdateTab) {
                                 val (liveEndH, liveEndM) = liveWheelTimeRef.readWindowEndTime()
                                 if (liveEndH != windowEndHour || liveEndM != windowEndMinute) {
                                     windowEndHour = liveEndH
@@ -510,7 +742,7 @@ internal fun ConfigureReminderModalBody(
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
                             }
-                            activeTabIndex = newTab
+                            activeTab = nextTab
                         }
                     },
                     modifier = Modifier
@@ -518,13 +750,7 @@ internal fun ConfigureReminderModalBody(
                         .testTag("item_schedule_mode_tabs")
                 )
             }
-            if (reliabilityStatus.hasIssueForMode(isAutoRestoreMode)) {
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-            ReminderReliabilityInlineBanner(
-                status = reliabilityStatus,
-                isAutoRestoreMode = isAutoRestoreMode
-            )
+            // 三頁固定高度標頭結尾間距，確保時鐘滾輪於切換分頁時垂直位置完全對齊不跳動
             Spacer(modifier = Modifier.height(14.dp))
         },
         footerContent = { onFocusIndexChanged ->
@@ -533,42 +759,32 @@ internal fun ConfigureReminderModalBody(
                 cancelFocus = cancelFocus,
                 confirmFocus = confirmFocus,
                 confirmLabel = stringResource(
-                    if (isAutoRestoreMode) {
-                        R.string.action_save_auto_restore
-                    } else {
-                        R.string.action_save_reminder
+                    when (effectiveTab) {
+                        ItemScheduleTab.AUTO_RESTORE -> R.string.action_save_auto_restore
+                        ItemScheduleTab.LIVE_UPDATE -> R.string.action_save_live_update
+                        ItemScheduleTab.REMINDER -> R.string.action_save_reminder
                     }
                 ),
-                confirmEnabled = isLiveWindowValid,
+                confirmEnabled = isConfirmEnabled,
                 isDestructive = false,
                 onFocusIndexChanged = onFocusIndexChanged,
                 onCancel = { if (isOpen) onRequestClose(true) },
                 onConfirm = {
                     if (isOpen) {
-                        val (liveStartHour, liveStartMinute) = liveWheelTimeRef.readStartTime(isAutoRestoreMode)
+                        val (liveStartHour, liveStartMinute) = liveWheelTimeRef.readStartTime(effectiveTab)
                         val (liveEndHour, liveEndMinute) = liveWheelTimeRef.readWindowEndTime()
                         var saveHour = liveStartHour
                         var saveMinute = liveStartMinute
                         var saveEndHour = liveEndHour
                         var saveEndMinute = liveEndMinute
-                        if (isDirectInputMode) {
+                        if (isDirectInputMode && !(isLiveUpdateTab && liveAlwaysOn)) {
                             if (smartTimeState.hasAnyDigit) {
                                 val resolved = resolveSmartTime(smartTimeState)
                                 if (resolved != null) {
                                     saveHour = resolved.first
                                     saveMinute = resolved.second
-                                    liveWheelTimeRef.syncStartTime(
-                                        isAutoRestoreMode = isAutoRestoreMode,
-                                        hour = resolved.first,
-                                        minute = resolved.second,
-                                    )
-                                    if (isAutoRestoreMode) {
-                                        arHour = resolved.first
-                                        arMinute = resolved.second
-                                    } else {
-                                        remHour = resolved.first
-                                        remMinute = resolved.second
-                                    }
+                                    liveWheelTimeRef.syncStartTime(effectiveTab, resolved.first, resolved.second)
+                                    applyStartTimeToState(effectiveTab, resolved.first, resolved.second)
                                 } else {
                                     invalidShakeSignal++
                                     return@ModalActionRow
@@ -581,7 +797,7 @@ internal fun ConfigureReminderModalBody(
                             keyboardController?.hide()
                             focusManager.clearFocus()
                         }
-                        if (isEndDirectInputMode) {
+                        if (isEndDirectInputMode && isLiveUpdateTab && !liveAlwaysOn) {
                             if (endSmartTimeState.hasAnyDigit) {
                                 val resolvedEnd = resolveSmartTime(endSmartTimeState)
                                 if (resolvedEnd != null) {
@@ -611,53 +827,86 @@ internal fun ConfigureReminderModalBody(
                             keyboardController?.hide()
                             focusManager.clearFocus()
                         }
-                        val saveLiveUpdateEnabled = isLiveUpdateEligible && liveUpdateEnabled
-                        val saveWindowEndMinute = if (saveLiveUpdateEnabled) {
-                            LiveSessionWindowMath.minuteOfDay(saveEndHour, saveEndMinute)
-                        } else {
-                            null
-                        }
-                        val saveLiveIconEmoji = if (targetItem != null && saveLiveUpdateEnabled) {
-                            EmojiIconRenderer.sanitizeSingleEmoji(liveIconEmoji)
-                        } else {
-                            null
-                        }
-                        if (saveLiveUpdateEnabled && !LiveSessionWindowMath.isValidWindow(saveHour, saveMinute, saveWindowEndMinute)) {
-                            remHour = saveHour
-                            remMinute = saveMinute
-                            windowEndHour = saveEndHour
-                            windowEndMinute = saveEndMinute
-                            return@ModalActionRow
-                        }
-                        if (isAutoRestoreMode) {
-                            onSaveReminder(
-                                targetChecklist.id,
-                                targetItem.id,
-                                saveHour,
-                                saveMinute,
-                                arMask,
-                                false,
-                                ReminderEntity.KIND_AUTO_RESTORE,
-                                if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null,
-                                false,
-                                null,
-                                null,
-                            )
-                        } else {
-                            withNotificationPermission(true) {
+
+                        when (effectiveTab) {
+                            ItemScheduleTab.AUTO_RESTORE -> {
+                                val itemId = targetItem?.id ?: return@ModalActionRow
                                 onSaveReminder(
                                     targetChecklist.id,
-                                    targetItem?.id,
+                                    itemId,
                                     saveHour,
                                     saveMinute,
-                                    remMask,
-                                    onlyIfUnchecked,
-                                    ReminderEntity.KIND_REMINDER,
-                                    if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null,
-                                    saveLiveUpdateEnabled,
-                                    saveWindowEndMinute,
-                                    saveLiveIconEmoji,
+                                    arMask,
+                                    false,
+                                    ReminderEntity.KIND_AUTO_RESTORE,
+                                    if ((arMask and ReminderFormatter.DAILY_MASK) == 0) arTargetDateEpochDay else null,
+                                    false,
+                                    null,
+                                    null,
                                 )
+                            }
+
+                            ItemScheduleTab.LIVE_UPDATE -> {
+                                val itemId = targetItem?.id ?: return@ModalActionRow
+                                val isValid = canSaveItemLiveSchedule(
+                                    isAlwaysOn = liveAlwaysOn,
+                                    startHour = saveHour,
+                                    startMinute = saveMinute,
+                                    windowEndHour = saveEndHour,
+                                    windowEndMinute = saveEndMinute,
+                                )
+                                if (!isValid) {
+                                    liveHour = saveHour
+                                    liveMinute = saveMinute
+                                    windowEndHour = saveEndHour
+                                    windowEndMinute = saveEndMinute
+                                    return@ModalActionRow
+                                }
+                                val saveWindowEndMinute = if (liveAlwaysOn) {
+                                    null
+                                } else {
+                                    LiveSessionWindowMath.minuteOfDay(saveEndHour, saveEndMinute)
+                                }
+                                val saveEmoji = EmojiIconRenderer.sanitizeSingleEmoji(liveIconEmoji)
+                                val saveRepeatMask = if (liveAlwaysOn) 0 else liveMask
+                                val saveTargetDate = if (!liveAlwaysOn && (liveMask and ReminderFormatter.DAILY_MASK) == 0) {
+                                    liveTargetDateEpochDay
+                                } else {
+                                    null
+                                }
+                                withNotificationPermission(true) {
+                                    onSaveLiveUpdateSchedule(
+                                        targetChecklist.id,
+                                        itemId,
+                                        liveAlwaysOn,
+                                        if (liveAlwaysOn) 0 else saveHour,
+                                        if (liveAlwaysOn) 0 else saveMinute,
+                                        saveRepeatMask,
+                                        saveTargetDate,
+                                        saveWindowEndMinute,
+                                        saveEmoji,
+                                        legacyReminderForMigration,
+                                    )
+                                }
+                            }
+
+                            ItemScheduleTab.REMINDER -> {
+                                // 清點提醒分頁回歸純清點提醒（不附掛即時動態）
+                                withNotificationPermission(true) {
+                                    onSaveReminder(
+                                        targetChecklist.id,
+                                        targetItem?.id,
+                                        saveHour,
+                                        saveMinute,
+                                        remMask,
+                                        onlyIfUnchecked,
+                                        ReminderEntity.KIND_REMINDER,
+                                        if ((remMask and ReminderFormatter.DAILY_MASK) == 0) remTargetDateEpochDay else null,
+                                        false,
+                                        null,
+                                        null,
+                                    )
+                                }
                             }
                         }
                     }
@@ -671,10 +920,10 @@ internal fun ConfigureReminderModalBody(
             selectedMinute = selectedMinute,
             repeatMask = repeatMask,
             onlyIfUnchecked = onlyIfUnchecked,
-            hasExistingReminder = if (isAutoRestoreMode) {
-                existingAutoRestore != null
-            } else {
-                existingReminder != null
+            hasExistingReminder = when (effectiveTab) {
+                ItemScheduleTab.AUTO_RESTORE -> existingAutoRestore != null
+                ItemScheduleTab.LIVE_UPDATE -> initialLiveConfig.hasExistingLiveUpdate
+                ItemScheduleTab.REMINDER -> existingReminder != null
             },
             onlyIfUncheckedTitle = onlyIfUncheckedTitle,
             isDirectInputMode = isDirectInputMode,
@@ -684,16 +933,28 @@ internal fun ConfigureReminderModalBody(
             activeCancelSignal = activeCancelSignal,
             systemImeHideSignal = systemImeHideSignal,
             onHourChange = { h ->
-                liveWheelTimeRef.updateStartHour(isAutoRestoreMode, h)
-                if (isAutoRestoreMode) arHour = h else remHour = h
+                liveWheelTimeRef.updateStartHour(effectiveTab, h)
+                when (effectiveTab) {
+                    ItemScheduleTab.REMINDER -> remHour = h
+                    ItemScheduleTab.LIVE_UPDATE -> liveHour = h
+                    ItemScheduleTab.AUTO_RESTORE -> arHour = h
+                }
             },
             onMinuteChange = { m ->
-                liveWheelTimeRef.updateStartMinute(isAutoRestoreMode, m)
-                if (isAutoRestoreMode) arMinute = m else remMinute = m
+                liveWheelTimeRef.updateStartMinute(effectiveTab, m)
+                when (effectiveTab) {
+                    ItemScheduleTab.REMINDER -> remMinute = m
+                    ItemScheduleTab.LIVE_UPDATE -> liveMinute = m
+                    ItemScheduleTab.AUTO_RESTORE -> arMinute = m
+                }
             },
             onSmartTimeStateChange = { smartTimeState = it },
             onRepeatMaskChange = { mask ->
-                if (isAutoRestoreMode) arMask = mask else remMask = mask
+                when (effectiveTab) {
+                    ItemScheduleTab.REMINDER -> remMask = mask
+                    ItemScheduleTab.LIVE_UPDATE -> liveMask = mask
+                    ItemScheduleTab.AUTO_RESTORE -> arMask = mask
+                }
             },
             onOnlyIfUncheckedChange = { onlyIfUnchecked = it },
             onEnterDirectInput = {
@@ -734,26 +995,40 @@ internal fun ConfigureReminderModalBody(
                 }
             },
             onDeleteExisting = {
-                val targetId = if (isAutoRestoreMode) {
-                    existingAutoRestore?.id
-                } else {
-                    existingReminder?.id
-                } ?: return@ReminderConfigBody
-                if (isOpen) onDeleteReminder(targetId, activeScheduleKind)
+                if (!isOpen) return@ReminderConfigBody
+                when (effectiveTab) {
+                    ItemScheduleTab.AUTO_RESTORE -> {
+                        val targetId = existingAutoRestore?.id ?: return@ReminderConfigBody
+                        onDeleteReminder(targetId, ReminderEntity.KIND_AUTO_RESTORE)
+                    }
+                    ItemScheduleTab.LIVE_UPDATE -> {
+                        val itemId = targetItem?.id ?: return@ReminderConfigBody
+                        onDisableLiveUpdateSchedule(
+                            targetChecklist.id,
+                            itemId,
+                            legacyReminderForMigration,
+                        )
+                    }
+                    ItemScheduleTab.REMINDER -> {
+                        val targetId = existingReminder?.id ?: return@ReminderConfigBody
+                        onDeleteReminder(targetId, ReminderEntity.KIND_REMINDER)
+                    }
+                }
             },
-            isAutoRestoreMode = isAutoRestoreMode,
+            scheduleTab = effectiveTab,
+            showQuickTimeOffsets = false,
             selectedTargetDateEpochDay = selectedTargetDateEpochDay,
             onTargetDateEpochDayChange = { epochDay ->
-                if (isAutoRestoreMode) {
-                    arTargetDateEpochDay = epochDay
-                } else {
-                    remTargetDateEpochDay = epochDay
+                when (effectiveTab) {
+                    ItemScheduleTab.REMINDER -> remTargetDateEpochDay = epochDay
+                    ItemScheduleTab.LIVE_UPDATE -> liveTargetDateEpochDay = epochDay
+                    ItemScheduleTab.AUTO_RESTORE -> arTargetDateEpochDay = epochDay
                 }
             },
             onOpenDatePicker = {
-                val captureAutoRestore = isAutoRestoreMode
+                val captureTab = effectiveTab
                 onOpenDatePicker(selectedTargetDateEpochDay) { chosenEpochDay ->
-                    val (curHour, curMinute) = liveWheelTimeRef.readStartTime(captureAutoRestore)
+                    val (curHour, curMinute) = liveWheelTimeRef.readStartTime(captureTab)
                     val resolved = ReminderScheduler.resolveScheduledDateAndTrigger(
                         hour = curHour,
                         minute = curMinute,
@@ -761,47 +1036,52 @@ internal fun ConfigureReminderModalBody(
                         targetDateEpochDay = chosenEpochDay
                     )
                     val effectiveEpochDay = resolved.targetDateEpochDay ?: chosenEpochDay
-                    if (captureAutoRestore) {
-                        arMask = 0
-                        arTargetDateEpochDay = effectiveEpochDay
-                    } else {
-                        remMask = 0
-                        remTargetDateEpochDay = effectiveEpochDay
+                    when (captureTab) {
+                        ItemScheduleTab.REMINDER -> {
+                            remMask = 0
+                            remTargetDateEpochDay = effectiveEpochDay
+                        }
+                        ItemScheduleTab.LIVE_UPDATE -> {
+                            liveMask = 0
+                            liveTargetDateEpochDay = effectiveEpochDay
+                        }
+                        ItemScheduleTab.AUTO_RESTORE -> {
+                            arMask = 0
+                            arTargetDateEpochDay = effectiveEpochDay
+                        }
                     }
                 }
             },
-            showLiveUpdateSection = isLiveUpdateEligible,
-            liveUpdateEnabled = liveUpdateEnabled,
+            liveAlwaysOn = liveAlwaysOn,
             windowEndHour = windowEndHour,
             windowEndMinute = windowEndMinute,
             isEndTimeExpanded = isEndTimeExpanded,
             isEndDirectInputMode = isEndDirectInputMode,
             endSmartTimeState = endSmartTimeState,
             endInvalidShakeSignal = endInvalidShakeSignal,
-            onToggleLiveUpdate = { enabled ->
-                liveUpdateEnabled = enabled
+            onToggleLiveAlwaysOn = { enabled ->
+                liveAlwaysOn = enabled
                 if (enabled) {
-                    if (!hasCustomizedWindowEnd) {
-                        val (curRemH, curRemM) = liveWheelTimeRef.readStartTime(isAutoRestoreMode = false)
-                        val defaultEnd = (curRemH * 60 + curRemM + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
-                        val nextEndH = defaultEnd / 60
-                        val nextEndM = defaultEnd % 60
-                        windowEndHour = nextEndH
-                        windowEndMinute = nextEndM
-                        liveWheelTimeRef.syncWindowEndTime(nextEndH, nextEndM)
-                    }
-                } else {
                     isEndTimeExpanded = false
-                    if (isEndDirectInputMode || isEmojiInputFocused) {
+                    if (isDirectInputMode || isEndDirectInputMode) {
+                        smartTimeState = SmartTimeInputState()
                         endSmartTimeState = SmartTimeInputState()
+                        isDirectInputMode = false
                         isEndDirectInputMode = false
-                        isEmojiInputFocused = false
                         onLastImeHiddenUptimeChange(SystemClock.uptimeMillis())
                         onExpectImeChange(false)
                         onPrimaryInputFocusedChange(false)
                         keyboardController?.hide()
                         focusManager.clearFocus()
                     }
+                } else if (!hasCustomizedWindowEnd) {
+                    val (curLiveH, curLiveM) = liveWheelTimeRef.readStartTime(ItemScheduleTab.LIVE_UPDATE)
+                    val defaultEnd = (curLiveH * 60 + curLiveM + 60) % LiveSessionWindowMath.MINUTES_PER_DAY
+                    val nextEndH = defaultEnd / 60
+                    val nextEndM = defaultEnd % 60
+                    windowEndHour = nextEndH
+                    windowEndMinute = nextEndM
+                    liveWheelTimeRef.syncWindowEndTime(nextEndH, nextEndM)
                 }
             },
             onToggleEndTimeExpanded = {
@@ -851,9 +1131,9 @@ internal fun ConfigureReminderModalBody(
             onEnterEndDirectInput = {
                 if (isDirectInputMode) {
                     resolveSmartTime(smartTimeState)?.let { (sh, sm) ->
-                        liveWheelTimeRef.syncStartTime(isAutoRestoreMode = false, hour = sh, minute = sm)
-                        remHour = sh
-                        remMinute = sm
+                        liveWheelTimeRef.syncStartTime(ItemScheduleTab.LIVE_UPDATE, sh, sm)
+                        liveHour = sh
+                        liveMinute = sm
                     }
                     smartTimeState = SmartTimeInputState()
                     isDirectInputMode = false
@@ -884,7 +1164,6 @@ internal fun ConfigureReminderModalBody(
                     keyboardController?.show()
                 }
             },
-            showLiveEmojiPicker = showLiveEmojiPicker,
             liveIconEmoji = liveIconEmoji,
             onLiveIconEmojiChange = { normalized ->
                 liveIconEmoji = normalized
@@ -893,9 +1172,9 @@ internal fun ConfigureReminderModalBody(
                 if (focused) {
                     if (isDirectInputMode) {
                         resolveSmartTime(smartTimeState)?.let { (sh, sm) ->
-                            liveWheelTimeRef.syncStartTime(isAutoRestoreMode = false, hour = sh, minute = sm)
-                            remHour = sh
-                            remMinute = sm
+                            liveWheelTimeRef.syncStartTime(ItemScheduleTab.LIVE_UPDATE, sh, sm)
+                            liveHour = sh
+                            liveMinute = sm
                         }
                         smartTimeState = SmartTimeInputState()
                         isDirectInputMode = false
@@ -924,10 +1203,10 @@ internal fun ConfigureReminderModalBody(
                 }
             },
             onLiveHourTick = { h ->
-                liveWheelTimeRef.updateStartHour(isAutoRestoreMode, h)
+                liveWheelTimeRef.updateStartHour(effectiveTab, h)
             },
             onLiveMinuteTick = { m ->
-                liveWheelTimeRef.updateStartMinute(isAutoRestoreMode, m)
+                liveWheelTimeRef.updateStartMinute(effectiveTab, m)
             },
             onLiveWindowEndHourTick = { h ->
                 liveWheelTimeRef.updateWindowEndHour(h)
@@ -935,6 +1214,16 @@ internal fun ConfigureReminderModalBody(
             onLiveWindowEndMinuteTick = { m ->
                 liveWheelTimeRef.updateWindowEndMinute(m)
             },
+            reliabilityContent = {
+                if (reliabilityStatus.hasIssueForMode(isAutoRestoreMode)) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+                ReminderReliabilityInlineBanner(
+                    status = reliabilityStatus,
+                    isAutoRestoreMode = isAutoRestoreMode
+                )
+            },
         )
     }
 }
+

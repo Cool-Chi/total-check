@@ -921,6 +921,55 @@ class LiveSessionCoordinatorEngine(
         }
     }
 
+    /**
+     * 更新進行中之清單層級即時動態圖示 Emoji（同時涵蓋 2 小時手動與 24hr 常駐），
+     * 並於通知尚未被使用者滑除時立即靜默重繪。
+     */
+    suspend fun updateChecklistLiveIconEmoji(
+        checklistId: Long,
+        iconEmoji: String?,
+    ): Boolean {
+        if (checklistId <= 0L) return false
+        val targetKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = checklistId, itemId = null)
+        val sanitizedEmoji = EmojiIconRenderer.sanitizeSingleEmoji(iconEmoji)
+        return mutex.withLock {
+            val now = clock()
+            val current = stateStore.readSessions()
+            val existing = current.firstOrNull { it.sessionKey == targetKey } ?: return@withLock false
+            if (!existing.isAlwaysOn && now >= existing.endAtMillis) {
+                return@withLock false
+            }
+            val updatedRecord = existing.copy(iconEmoji = sanitizedEmoji)
+            if (updatedRecord != existing) {
+                stateStore.writeSessions(
+                    current.map { record ->
+                        if (record.sessionKey == targetKey) updatedRecord else record
+                    }
+                )
+            }
+            if (!updatedRecord.dismissed) {
+                val progress = dataSource.getChecklistProgress(checklistId) ?: return@withLock false
+                if (!progress.isAllChecked) {
+                    val mode = stateStore.readChannelMode()
+                    val accentArgb = stateStore.readAccentArgb()
+                    val progressBarStyle = stateStore.readChecklistProgressBarStyle(checklistId)
+                    renderPort.render(
+                        snapshot = buildChecklistSnapshot(
+                            record = updatedRecord,
+                            progress = progress,
+                            nowMillis = now,
+                            accentArgb = accentArgb,
+                            progressBarStyle = progressBarStyle,
+                            isSilentUpdate = true,
+                        ),
+                        mode = mode,
+                    )
+                }
+            }
+            true
+        }
+    }
+
     suspend fun restoreAfterBoot() {
         mutex.withLock {
             reconcileLocked(rescheduleAlarms = true, silentUpdates = false)
@@ -1825,6 +1874,17 @@ object LiveSessionCoordinator {
     ) {
         cancelPendingDebounce()
         createEngine(context).syncAllActiveSessionsNow(silent = silent)
+    }
+
+    suspend fun updateChecklistLiveIconEmoji(
+        context: Context,
+        checklistId: Long,
+        iconEmoji: String?,
+    ): Boolean {
+        return createEngine(context).updateChecklistLiveIconEmoji(
+            checklistId = checklistId,
+            iconEmoji = iconEmoji,
+        )
     }
 
     suspend fun restoreAfterBoot(context: Context) {

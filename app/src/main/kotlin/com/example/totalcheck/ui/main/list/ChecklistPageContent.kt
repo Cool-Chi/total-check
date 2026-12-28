@@ -53,9 +53,12 @@ internal fun ChecklistPageContent(
     stableArchivedItems: ImmutableList<CheckItemEntity>,
     archivedItemsCount: Int,
     checklistReminder: ReminderEntity?,
+    checklistLiveUpdate: ReminderEntity? = null,
+    checklistLiveIconEmoji: String? = null,
     hasAnyActiveItemReminder: Boolean,
     stableItemRemindersById: ImmutableMap<Long, ReminderEntity>,
     stableItemAutoRestoresById: ImmutableMap<Long, ReminderEntity>,
+    stableItemLiveUpdatesById: ImmutableMap<Long, ReminderEntity> = ImmutableMap(emptyMap()),
     canDeleteChecklist: Boolean,
     filterState: ChecklistFilterState,
     stableGlobalTagPool: ImmutableList<TagDefinition>,
@@ -95,6 +98,7 @@ internal fun ChecklistPageContent(
     val showUncheckedOnly = filterState.showUncheckedOnly
     val itemRemindersById = stableItemRemindersById.map
     val itemAutoRestoresById = stableItemAutoRestoresById.map
+    val itemLiveUpdatesById = stableItemLiveUpdatesById.map
     val viewModel = viewModelHolder.viewModel
     val tactileHaptics = rememberTactileHaptics()
     val density = LocalDensity.current
@@ -102,10 +106,12 @@ internal fun ChecklistPageContent(
 
     val currentChecklistState = rememberUpdatedState(checklist)
     val currentChecklistReminderState = rememberUpdatedState(checklistReminder)
+    val currentChecklistLiveIconEmojiState = rememberUpdatedState(checklistLiveIconEmoji)
     val currentFilterState = rememberUpdatedState(filterState)
     val currentItemsState = rememberUpdatedState(items)
     val currentItemRemindersByIdState = rememberUpdatedState(itemRemindersById)
     val currentItemAutoRestoresByIdState = rememberUpdatedState(itemAutoRestoresById)
+    val currentItemLiveUpdatesByIdState = rememberUpdatedState(itemLiveUpdatesById)
     val currentShowUncheckedOnlyState = rememberUpdatedState(showUncheckedOnly)
     val isReducedMotionState = rememberUpdatedState(isReducedMotion)
     val currentEditingItemIdState = rememberUpdatedState(editingItemId)
@@ -283,6 +289,7 @@ internal fun ChecklistPageContent(
         stagingJobs = stagingJobs,
         currentChecklistState = currentChecklistState,
         currentChecklistReminderState = currentChecklistReminderState,
+        currentChecklistLiveIconEmojiState = currentChecklistLiveIconEmojiState,
         currentFilterState = currentFilterState,
         currentItemsState = currentItemsState,
         isReducedMotionState = isReducedMotionState,
@@ -337,6 +344,8 @@ internal fun ChecklistPageContent(
                 onExportJsonToClipboard = infoCardCallbacks.onExportJsonToClipboard,
                 onExportJsonToFile = infoCardCallbacks.onExportJsonToFile,
                 activeChecklistReminder = checklistReminder,
+                activeChecklistLiveUpdate = checklistLiveUpdate,
+                checklistLiveIconEmoji = checklistLiveIconEmoji,
                 hasAnyActiveItemReminder = hasAnyActiveItemReminder,
                 onOpenChecklistReminder = infoCardCallbacks.onOpenChecklistReminder,
                 onQuickChecklistReminder15m = infoCardCallbacks.onQuickChecklistReminder15m,
@@ -348,6 +357,8 @@ internal fun ChecklistPageContent(
                 activeLiveSession = activeLiveSession,
                 onStartManualLiveSession = infoCardCallbacks.onStartManualLiveSession,
                 onStopLiveSession = infoCardCallbacks.onStopLiveSession,
+                onToggleChecklistAlwaysOnLiveUpdate = infoCardCallbacks.onToggleChecklistAlwaysOnLiveUpdate,
+                onOpenChecklistLiveEmojiPicker = infoCardCallbacks.onOpenChecklistLiveEmojiPicker,
                 onLiveUpdatePermissionDenied = infoCardCallbacks.onLiveUpdatePermissionDenied,
                 reminderButtonFocusRequester = reminderButtonFocusRequester,
                 renameButtonFocusRequester = renameButtonFocusRequester,
@@ -442,6 +453,7 @@ internal fun ChecklistPageContent(
                             currentUncheckedCountState = currentUncheckedCountState,
                             currentItemRemindersByIdState = currentItemRemindersByIdState,
                             currentItemAutoRestoresByIdState = currentItemAutoRestoresByIdState,
+                            currentItemLiveUpdatesByIdState = currentItemLiveUpdatesByIdState,
                             currentShowUncheckedOnlyState = currentShowUncheckedOnlyState,
                             isReducedMotionState = isReducedMotionState,
                             editingItemId = editingItemId,
@@ -487,6 +499,7 @@ internal fun ChecklistPageContent(
                     controller = dragController,
                     itemRemindersById = stableItemRemindersById,
                     itemAutoRestoresById = stableItemAutoRestoresById,
+                    itemLiveUpdatesById = stableItemLiveUpdatesById,
                     displayConfig = displayConfig,
                     mergedAvailableTags = stableMergedAvailableTags
                 )

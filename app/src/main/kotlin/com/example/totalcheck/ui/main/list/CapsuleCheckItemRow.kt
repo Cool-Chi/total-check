@@ -101,6 +101,7 @@ fun CapsuleCheckItemRow(
     displayConfig: ChecklistDisplayConfig = ChecklistDisplayConfig(),
     tagPool: ImmutableList<TagDefinition> = ImmutableList(emptyList()),
     activeItemReminder: ReminderEntity? = null,
+    activeItemLiveUpdate: ReminderEntity? = null,
     onOpenItemReminder: () -> Unit = {},
     onQuickItemReminder15m: () -> Unit = {},
     holdDeleteFillDurationMsProvider: () -> Int = { 800 },
@@ -230,7 +231,10 @@ fun CapsuleCheckItemRow(
     val hasActiveReminder = activeItemReminder != null && activeItemReminder.isEnabled
     val isSkippedOnce = hasActiveReminder &&
         ReminderScheduler.isPeriodicReminderSkipped(activeItemReminder)
-    val hasLiveUpdate = hasActiveItemLiveUpdate(activeItemReminder)
+    val hasLiveUpdate = hasActiveItemLiveUpdate(
+        activeItemReminder = activeItemReminder,
+        activeItemLiveUpdate = activeItemLiveUpdate,
+    )
     val resolvedTimeBadge = resolveItemTimeBadge(
         activeItemReminder = activeItemReminder,
         activeItemAutoRestore = activeAutoRestore,

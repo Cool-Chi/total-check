@@ -262,6 +262,67 @@ internal class FakeMainRepositoryPort(
         remindersFlow.value = remindersFlow.value.filterNot { it.id == reminderId }
     }
 
+    override suspend fun saveLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long?,
+        isAlwaysOn: Boolean,
+        hour: Int,
+        minute: Int,
+        repeatDaysBitmask: Int,
+        targetDateEpochDay: Long?,
+        windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
+    ): UpsertReminderResult {
+        val existing = remindersFlow.value.firstOrNull {
+            it.checklistId == checklistId &&
+                it.itemId == itemId &&
+                it.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+        }
+        val nextId = existing?.id ?: ((remindersFlow.value.maxOfOrNull { it.id } ?: 0L) + 1L)
+        val saved = ReminderEntity(
+            id = nextId,
+            checklistId = checklistId,
+            itemId = itemId,
+            hour = if (isAlwaysOn) 0 else hour,
+            minute = if (isAlwaysOn) 0 else minute,
+            repeatDaysBitmask = if (isAlwaysOn) 0 else repeatDaysBitmask,
+            onlyIfUnchecked = true,
+            isEnabled = true,
+            scheduleKind = ReminderEntity.KIND_LIVE_UPDATE,
+            targetDateEpochDay = if (isAlwaysOn) null else targetDateEpochDay,
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = if (isAlwaysOn) null else windowEndMinuteOfDay,
+            liveIconEmoji = liveIconEmoji,
+        )
+        remindersFlow.value = remindersFlow.value.filterNot {
+            it.checklistId == checklistId &&
+                it.itemId == itemId &&
+                it.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+        } + saved
+        lastUpsertedReminder = saved
+        recordedCalls.add(
+            "saveLiveUpdate:$checklistId:$itemId:$isAlwaysOn:${saved.hour}:${saved.minute}:${saved.windowEndMinuteOfDay}:${saved.liveIconEmoji}",
+        )
+        return UpsertReminderResult(reminder = saved, wasRolledOverToTomorrow = false)
+    }
+
+    override suspend fun disableLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long?,
+    ): ReminderEntity? {
+        recordedCalls.add("disableLiveUpdate:$checklistId:$itemId")
+        val target = remindersFlow.value.firstOrNull {
+            it.checklistId == checklistId &&
+                it.itemId == itemId &&
+                it.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+        } ?: return null
+        val disabled = target.copy(isEnabled = false, liveUpdateEnabled = false)
+        remindersFlow.value = remindersFlow.value.map {
+            if (it.id == target.id) disabled else it
+        }
+        return disabled
+    }
+
     override suspend fun importFullChecklist(
         payload: FullChecklistTransferPayload,
         fallbackChecklistName: String,
@@ -298,6 +359,7 @@ internal class FakeMainPreferencesPort(
     initialActiveLiveSessions: List<ActiveLiveSessionRecord> = emptyList(),
     initialQuickAddSettings: QuickAddNotificationSettings = QuickAddNotificationSettings(),
     initialLiveUpdateChannelMode: LiveUpdateChannelMode = LiveUpdateChannelMode.AUTO,
+    initialChecklistLiveIconEmojis: Map<Long, String> = emptyMap(),
 ) : MainPreferencesPort {
     val themeFlow = MutableStateFlow(initialTheme)
     val languageFlow = MutableStateFlow(AppLanguage.SYSTEM)
@@ -310,6 +372,7 @@ internal class FakeMainPreferencesPort(
     val activeLiveSessionsFlow = MutableStateFlow(initialActiveLiveSessions)
     val quickAddSettingsFlow = MutableStateFlow(initialQuickAddSettings)
     val liveUpdateChannelModeFlow = MutableStateFlow(initialLiveUpdateChannelMode)
+    val checklistLiveIconEmojisFlow = MutableStateFlow(initialChecklistLiveIconEmojis)
 
     var onUpdateTagInPool: (suspend (String, TagDefinition) -> Boolean)? = null
     var onUpdateChecklistTagInPool: (suspend (Long, String, TagDefinition) -> Boolean)? = null
@@ -342,6 +405,18 @@ internal class FakeMainPreferencesPort(
     override val activeLiveSessions: Flow<List<ActiveLiveSessionRecord>> = activeLiveSessionsFlow
     override val quickAddNotificationSettings: Flow<QuickAddNotificationSettings> = quickAddSettingsFlow
     override val liveUpdateChannelMode: Flow<LiveUpdateChannelMode> = liveUpdateChannelModeFlow
+    override val checklistLiveIconEmojis: Flow<Map<Long, String>> = checklistLiveIconEmojisFlow
+
+    override suspend fun setChecklistLiveIconEmoji(checklistId: Long, emoji: String?) {
+        recordedCalls.add("checklistLiveEmoji:$checklistId:$emoji")
+        val updated = checklistLiveIconEmojisFlow.value.toMutableMap()
+        if (emoji.isNullOrBlank()) {
+            updated.remove(checklistId)
+        } else {
+            updated[checklistId] = emoji
+        }
+        checklistLiveIconEmojisFlow.value = updated
+    }
 
     override suspend fun setDarkMode(enabled: Boolean) { themeFlow.value = themeFlow.value.copy(isDarkMode = enabled) }
     override suspend fun setUseDynamicColor(enabled: Boolean) { themeFlow.value = themeFlow.value.copy(useDynamicColor = enabled) }
@@ -529,6 +604,8 @@ internal class FakeMainNotificationPort : MainNotificationPort {
 
 internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
     val startedSessions = ArrayList<Pair<Long, Long>>()
+    val startedSessionEmojis = ArrayList<Pair<Long, String?>>()
+    val updatedChecklistEmojis = ArrayList<Pair<Long, String?>>()
     val stoppedChecklistIds = ArrayList<Long>()
     val stoppedTargets = ArrayList<Pair<Long, Long?>>()
     val evaluatedReminders = ArrayList<ReminderEntity>()
@@ -537,6 +614,7 @@ internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
     var nextStartStatus: LiveSessionStartStatus = LiveSessionStartStatus.STARTED
     var nextEvaluateStatus: LiveSessionStartStatus = LiveSessionStartStatus.STARTED
     var nextStopResult: Boolean = true
+    var nextUpdateEmojiResult: Boolean = true
     var nextQuickAddOutcome: QuickAddSyncOutcome = QuickAddSyncOutcome(
         isActive = true,
         boundChecklistId = 1L,
@@ -547,8 +625,10 @@ internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
     override suspend fun startManualSession(
         checklistId: Long,
         durationMinutes: Long,
+        iconEmoji: String?,
     ): LiveSessionStartStatus {
         startedSessions.add(checklistId to durationMinutes)
+        startedSessionEmojis.add(checklistId to iconEmoji)
         return nextStartStatus
     }
 
@@ -563,6 +643,14 @@ internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
     override suspend fun evaluateAndStartIfInWindow(reminder: ReminderEntity): LiveSessionStartStatus {
         evaluatedReminders.add(reminder)
         return nextEvaluateStatus
+    }
+
+    override suspend fun updateChecklistLiveIconEmoji(
+        checklistId: Long,
+        iconEmoji: String?,
+    ): Boolean {
+        updatedChecklistEmojis.add(checklistId to iconEmoji)
+        return nextUpdateEmojiResult
     }
 
     override suspend fun syncActiveSessionsNow() {

@@ -123,6 +123,11 @@ class UserPreferencesRepository internal constructor(
         LiveProgressBarStyle.deserializeMap(prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON])
     }
 
+    /** 本機限定：各清單即時動態自訂圖示 Emoji 映射（2 小時手動與 24hr 常駐共用，不納入跨機備份覆寫） */
+    val checklistLiveIconEmojis: Flow<Map<Long, String>> = dataStore.data.map { prefs ->
+        ChecklistLiveIconEmojiCodec.deserializeMap(prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON])
+    }
+
     suspend fun addOrUpdateTag(tag: TagDefinition) {
         val cleanName = TagCatalog.sanitizeTagName(tag.name)
         if (cleanName.isEmpty()) return
@@ -518,6 +523,18 @@ class UserPreferencesRepository internal constructor(
                 .toMutableMap()
             removedDisplayConfig = displayMap.remove(checklistId)
             prefs[UserPreferencesKeys.KEY_CHECKLIST_DISPLAY_CONFIGS_JSON] = ChecklistDisplayConfig.serializeMap(displayMap)
+
+            val liveEmojiMap = ChecklistLiveIconEmojiCodec.deserializeMap(
+                prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON]
+            ).toMutableMap()
+            if (liveEmojiMap.remove(checklistId) != null) {
+                if (liveEmojiMap.isEmpty()) {
+                    prefs.remove(UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON)
+                } else {
+                    prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON] =
+                        ChecklistLiveIconEmojiCodec.serializeMap(liveEmojiMap)
+                }
+            }
         }
         if (removedTagPool.isNotEmpty() || removedDisplayConfig != null) {
             WidgetSyncManager.notifyDataChanged(appContext)
@@ -740,6 +757,40 @@ class UserPreferencesRepository internal constructor(
             } else {
                 prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_PROGRESS_STYLES_JSON] =
                     LiveProgressBarStyle.serializeMap(current)
+            }
+        }
+    }
+
+    suspend fun readChecklistLiveIconEmojis(): Map<Long, String> {
+        val prefs = dataStore.data.first()
+        return ChecklistLiveIconEmojiCodec.deserializeMap(prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON])
+    }
+
+    suspend fun readChecklistLiveIconEmoji(checklistId: Long): String? {
+        if (checklistId <= 0L) return null
+        return readChecklistLiveIconEmojis()[checklistId]
+    }
+
+    suspend fun setChecklistLiveIconEmoji(
+        checklistId: Long,
+        emoji: String?,
+    ) {
+        if (checklistId <= 0L) return
+        val normalized = ChecklistLiveIconEmojiCodec.normalizeStoredValue(emoji)
+        dataStore.edit { prefs ->
+            val current = ChecklistLiveIconEmojiCodec.deserializeMap(
+                prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON]
+            ).toMutableMap()
+            if (normalized == null) {
+                current.remove(checklistId)
+            } else {
+                current[checklistId] = normalized
+            }
+            if (current.isEmpty()) {
+                prefs.remove(UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON)
+            } else {
+                prefs[UserPreferencesKeys.KEY_CHECKLIST_LIVE_ICON_EMOJIS_JSON] =
+                    ChecklistLiveIconEmojiCodec.serializeMap(current)
             }
         }
     }

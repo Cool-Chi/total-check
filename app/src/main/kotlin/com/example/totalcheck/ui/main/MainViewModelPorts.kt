@@ -71,6 +71,7 @@ data class MainLiveUpdateState(
     val quickAddSettings: QuickAddNotificationSettings = QuickAddNotificationSettings(),
     val channelMode: LiveUpdateChannelMode = LiveUpdateChannelMode.AUTO,
     val checklistLiveProgressStyles: Map<Long, LiveProgressBarStyle> = emptyMap(),
+    val checklistLiveIconEmojis: Map<Long, String> = emptyMap(),
 )
 
 sealed interface ManualLiveSessionStartOutcome {
@@ -139,6 +140,33 @@ interface MainRepositoryPort {
     suspend fun handleReminderLongPress(checklistId: Long, itemId: Long?): ReminderLongPressResult
     suspend fun undoReminderLongPress(result: ReminderLongPressResult)
     suspend fun deleteReminder(reminderId: Long)
+    suspend fun saveLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long? = null,
+        isAlwaysOn: Boolean = false,
+        hour: Int = 0,
+        minute: Int = 0,
+        repeatDaysBitmask: Int = 0,
+        targetDateEpochDay: Long? = null,
+        windowEndMinuteOfDay: Int? = null,
+        liveIconEmoji: String? = null,
+    ): UpsertReminderResult = upsertReminder(
+        checklistId = checklistId,
+        itemId = itemId,
+        hour = if (isAlwaysOn) 0 else hour,
+        minute = if (isAlwaysOn) 0 else minute,
+        repeatDaysBitmask = if (isAlwaysOn) 0 else repeatDaysBitmask,
+        onlyIfUnchecked = true,
+        scheduleKind = ReminderEntity.KIND_LIVE_UPDATE,
+        targetDateEpochDay = if (isAlwaysOn) null else targetDateEpochDay,
+        liveUpdateEnabled = true,
+        windowEndMinuteOfDay = if (isAlwaysOn) null else windowEndMinuteOfDay,
+        liveIconEmoji = liveIconEmoji,
+    )
+    suspend fun disableLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long? = null,
+    ): ReminderEntity? = null
 
     suspend fun importFullChecklist(
         payload: FullChecklistTransferPayload,
@@ -168,6 +196,8 @@ interface MainPreferencesPort {
     val liveUpdateChannelMode: Flow<LiveUpdateChannelMode>
     val checklistLiveProgressStyles: Flow<Map<Long, LiveProgressBarStyle>>
         get() = flowOf(emptyMap())
+    val checklistLiveIconEmojis: Flow<Map<Long, String>>
+        get() = flowOf(emptyMap())
 
     suspend fun setDarkMode(enabled: Boolean)
     suspend fun setUseDynamicColor(enabled: Boolean)
@@ -190,6 +220,7 @@ interface MainPreferencesPort {
     suspend fun setQuickAddNotificationSettings(enabled: Boolean, checklistId: Long)
     suspend fun setLiveUpdateChannelMode(mode: LiveUpdateChannelMode)
     suspend fun setChecklistLiveProgressStyle(checklistId: Long, style: LiveProgressBarStyle) = Unit
+    suspend fun setChecklistLiveIconEmoji(checklistId: Long, emoji: String?) = Unit
 
     suspend fun removeChecklistPreferencesAndReturn(
         checklistId: Long,
@@ -245,6 +276,7 @@ interface MainLiveUpdatePort {
     suspend fun startManualSession(
         checklistId: Long,
         durationMinutes: Long = LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES,
+        iconEmoji: String? = null,
     ): LiveSessionStartStatus
 
     suspend fun stopSession(
@@ -253,6 +285,11 @@ interface MainLiveUpdatePort {
     ): Boolean
 
     suspend fun evaluateAndStartIfInWindow(reminder: ReminderEntity): LiveSessionStartStatus
+
+    suspend fun updateChecklistLiveIconEmoji(
+        checklistId: Long,
+        iconEmoji: String?,
+    ): Boolean = false
 
     suspend fun syncActiveSessionsNow()
 
@@ -267,6 +304,7 @@ object NoOpMainLiveUpdatePort : MainLiveUpdatePort {
     override suspend fun startManualSession(
         checklistId: Long,
         durationMinutes: Long,
+        iconEmoji: String?,
     ): LiveSessionStartStatus = LiveSessionStartStatus.STARTED
 
     override suspend fun stopSession(
@@ -277,6 +315,11 @@ object NoOpMainLiveUpdatePort : MainLiveUpdatePort {
     override suspend fun evaluateAndStartIfInWindow(
         reminder: ReminderEntity,
     ): LiveSessionStartStatus = LiveSessionStartStatus.INVALID_WINDOW
+
+    override suspend fun updateChecklistLiveIconEmoji(
+        checklistId: Long,
+        iconEmoji: String?,
+    ): Boolean = false
 
     override suspend fun syncActiveSessionsNow() = Unit
 
@@ -370,6 +413,34 @@ internal class AndroidMainRepositoryPort(
     override suspend fun undoReminderLongPress(result: ReminderLongPressResult) =
         delegate.undoReminderLongPress(result)
     override suspend fun deleteReminder(reminderId: Long) = delegate.deleteReminder(reminderId)
+    override suspend fun saveLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long?,
+        isAlwaysOn: Boolean,
+        hour: Int,
+        minute: Int,
+        repeatDaysBitmask: Int,
+        targetDateEpochDay: Long?,
+        windowEndMinuteOfDay: Int?,
+        liveIconEmoji: String?,
+    ) = delegate.saveLiveUpdateSchedule(
+        checklistId = checklistId,
+        itemId = itemId,
+        isAlwaysOn = isAlwaysOn,
+        hour = hour,
+        minute = minute,
+        repeatDaysBitmask = repeatDaysBitmask,
+        targetDateEpochDay = targetDateEpochDay,
+        windowEndMinuteOfDay = windowEndMinuteOfDay,
+        liveIconEmoji = liveIconEmoji,
+    )
+    override suspend fun disableLiveUpdateSchedule(
+        checklistId: Long,
+        itemId: Long?,
+    ) = delegate.disableLiveUpdateSchedule(
+        checklistId = checklistId,
+        itemId = itemId,
+    )
     override suspend fun importFullChecklist(
         payload: FullChecklistTransferPayload,
         fallbackChecklistName: String,
@@ -399,6 +470,7 @@ internal class AndroidMainPreferencesPort(
     override val quickAddNotificationSettings get() = delegate.quickAddNotificationSettings
     override val liveUpdateChannelMode get() = delegate.liveUpdateChannelMode
     override val checklistLiveProgressStyles get() = delegate.checklistLiveProgressStyles
+    override val checklistLiveIconEmojis get() = delegate.checklistLiveIconEmojis
 
     override suspend fun setDarkMode(enabled: Boolean) = delegate.setDarkMode(enabled)
     override suspend fun setUseDynamicColor(enabled: Boolean) = delegate.setUseDynamicColor(enabled)
@@ -425,6 +497,8 @@ internal class AndroidMainPreferencesPort(
         delegate.setLiveUpdateChannelMode(mode)
     override suspend fun setChecklistLiveProgressStyle(checklistId: Long, style: LiveProgressBarStyle) =
         delegate.setChecklistLiveProgressStyle(checklistId, style)
+    override suspend fun setChecklistLiveIconEmoji(checklistId: Long, emoji: String?) =
+        delegate.setChecklistLiveIconEmoji(checklistId, emoji)
     override suspend fun removeChecklistPreferencesAndReturn(checklistId: Long) =
         delegate.removeChecklistPreferencesAndReturn(checklistId)
     override suspend fun restoreChecklistPreferences(
@@ -516,10 +590,12 @@ internal class AndroidMainLiveUpdatePort(
     override suspend fun startManualSession(
         checklistId: Long,
         durationMinutes: Long,
+        iconEmoji: String?,
     ): LiveSessionStartStatus = LiveSessionCoordinator.startManualSession(
         context = appContext,
         checklistId = checklistId,
         durationMinutes = durationMinutes,
+        iconEmoji = iconEmoji,
     )
 
     override suspend fun stopSession(
@@ -536,6 +612,15 @@ internal class AndroidMainLiveUpdatePort(
     ): LiveSessionStartStatus = LiveSessionCoordinator.evaluateAndStartIfInWindow(
         context = appContext,
         reminder = reminder,
+    )
+
+    override suspend fun updateChecklistLiveIconEmoji(
+        checklistId: Long,
+        iconEmoji: String?,
+    ): Boolean = LiveSessionCoordinator.updateChecklistLiveIconEmoji(
+        context = appContext,
+        checklistId = checklistId,
+        iconEmoji = iconEmoji,
     )
 
     override suspend fun syncActiveSessionsNow() {

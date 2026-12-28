@@ -95,6 +95,8 @@ internal class ChecklistPageInfoCardCallbacks(
     val onDeleteChecklist: () -> Unit,
     val onStartManualLiveSession: () -> Unit,
     val onStopLiveSession: () -> Unit,
+    val onToggleChecklistAlwaysOnLiveUpdate: (Boolean) -> Unit,
+    val onOpenChecklistLiveEmojiPicker: () -> Unit,
     val onLiveUpdatePermissionDenied: () -> Unit,
 )
 
@@ -110,6 +112,7 @@ internal fun rememberChecklistPageInfoCardCallbacks(
     stagingJobs: HashMap<Long, Job>,
     currentChecklistState: State<ChecklistEntity>,
     currentChecklistReminderState: State<ReminderEntity?>,
+    currentChecklistLiveIconEmojiState: State<String?>,
     currentFilterState: State<ChecklistFilterState>,
     currentItemsState: State<List<CheckItemEntity>>,
     isReducedMotionState: State<Boolean>,
@@ -354,6 +357,31 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             }
         }
     }
+    val onToggleChecklistAlwaysOnLiveUpdate = remember(checklistId, viewModel, feedbackCoordinator) {
+        { enabled: Boolean ->
+            viewModel.toggleChecklistAlwaysOnLiveUpdate(checklistId, enabled) { isNowEnabled ->
+                feedbackCoordinator.showMessage(
+                    if (isNowEnabled) {
+                        R.string.snackbar_live_always_on_enabled
+                    } else {
+                        R.string.snackbar_live_always_on_disabled
+                    }
+                )
+            }
+        }
+    }
+    val onOpenChecklistLiveEmojiPicker = remember(checklistId) {
+        {
+            onOpenModalProvider(
+                ChecklistModalContent.SelectChecklistLiveEmoji(
+                    checklistId = checklistId,
+                    checklistName = currentChecklistState.value.name,
+                    currentEmoji = currentChecklistLiveIconEmojiState.value,
+                ),
+                null
+            )
+        }
+    }
     val onLiveUpdatePermissionDenied = remember(feedbackCoordinator) {
         {
             feedbackCoordinator.showMessage(R.string.snackbar_notif_permission_denied)
@@ -382,6 +410,8 @@ internal fun rememberChecklistPageInfoCardCallbacks(
         onDeleteChecklist,
         onStartManualLiveSession,
         onStopLiveSession,
+        onToggleChecklistAlwaysOnLiveUpdate,
+        onOpenChecklistLiveEmojiPicker,
         onLiveUpdatePermissionDenied,
     ) {
         ChecklistPageInfoCardCallbacks(
@@ -406,6 +436,8 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             onDeleteChecklist = onDeleteChecklist,
             onStartManualLiveSession = onStartManualLiveSession,
             onStopLiveSession = onStopLiveSession,
+            onToggleChecklistAlwaysOnLiveUpdate = onToggleChecklistAlwaysOnLiveUpdate,
+            onOpenChecklistLiveEmojiPicker = onOpenChecklistLiveEmojiPicker,
             onLiveUpdatePermissionDenied = onLiveUpdatePermissionDenied,
         )
     }

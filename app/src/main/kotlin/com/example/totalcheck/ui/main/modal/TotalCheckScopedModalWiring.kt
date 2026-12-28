@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.totalcheck.R
+import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.ui.main.ImmutableList
 import com.example.totalcheck.ui.main.ImmutableMap
@@ -122,6 +123,40 @@ internal fun TotalCheckScopedModalWiring(
             viewModel.deleteReminder(reminderId) {
                 feedbackCoordinator.showReminderDeleted(scheduleKind)
             }
+        },
+        onSaveLiveUpdateSchedule = { checklistId, itemId, isAlwaysOn, hour, minute, repeatDaysBitmask, targetDateEpochDay, windowEndMinuteOfDay, liveIconEmoji, legacyReminderToClearLiveFlag ->
+            coordinator.closeModal(restoreFocus = true)
+            viewModel.saveLiveUpdateSchedule(
+                checklistId = checklistId,
+                itemId = itemId,
+                isAlwaysOn = isAlwaysOn,
+                hour = hour,
+                minute = minute,
+                repeatDaysBitmask = repeatDaysBitmask,
+                targetDateEpochDay = targetDateEpochDay,
+                windowEndMinuteOfDay = windowEndMinuteOfDay,
+                liveIconEmoji = liveIconEmoji,
+                legacyReminderToClearLiveFlag = legacyReminderToClearLiveFlag,
+            ) { saved, wasRolledOverToTomorrow ->
+                feedbackCoordinator.showReminderSaved(
+                    saved = saved,
+                    wasRolledOverToTomorrow = wasRolledOverToTomorrow,
+                )
+            }
+        },
+        onDisableLiveUpdateSchedule = { checklistId, itemId, legacyReminderToClearLiveFlag ->
+            coordinator.closeModal(restoreFocus = false)
+            viewModel.disableLiveUpdateSchedule(
+                checklistId = checklistId,
+                itemId = itemId,
+                legacyReminderToClearLiveFlag = legacyReminderToClearLiveFlag,
+            ) {
+                feedbackCoordinator.showReminderDeleted(ReminderEntity.KIND_LIVE_UPDATE)
+            }
+        },
+        onSaveChecklistLiveEmoji = { checklistId, emoji ->
+            coordinator.closeModal(restoreFocus = true)
+            viewModel.setChecklistLiveIconEmoji(checklistId, emoji)
         },
         onSendTestReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked ->
             viewModel.sendTestReminderNotification(

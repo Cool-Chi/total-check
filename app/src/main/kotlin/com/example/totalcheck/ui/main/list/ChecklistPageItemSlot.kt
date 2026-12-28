@@ -32,6 +32,7 @@ internal fun ChecklistPageItemSlot(
     currentUncheckedCountState: State<Int>,
     currentItemRemindersByIdState: State<Map<Long, ReminderEntity>>,
     currentItemAutoRestoresByIdState: State<Map<Long, ReminderEntity>>,
+    currentItemLiveUpdatesByIdState: State<Map<Long, ReminderEntity>>,
     currentShowUncheckedOnlyState: State<Boolean>,
     isReducedMotionState: State<Boolean>,
     editingItemId: Long?,
@@ -63,6 +64,7 @@ internal fun ChecklistPageItemSlot(
     val currentItemState = rememberUpdatedState(item)
     val itemReminder = currentItemRemindersByIdState.value[itemId]
     val itemAutoRestore = currentItemAutoRestoresByIdState.value[itemId]
+    val itemLiveUpdate = currentItemLiveUpdatesByIdState.value[itemId]
     val currentOnStartEdit by rememberUpdatedState(onStartEdit)
     val currentOnEditDraftChanged by rememberUpdatedState(onEditDraftChanged)
     val currentOnConfirmEdit by rememberUpdatedState(onConfirmEdit)
@@ -118,6 +120,7 @@ internal fun ChecklistPageItemSlot(
                     item = currentItemState.value,
                     existingReminder = currentItemRemindersByIdState.value[itemId],
                     existingAutoRestore = currentItemAutoRestoresByIdState.value[itemId],
+                    existingLiveUpdate = currentItemLiveUpdatesByIdState.value[itemId],
                 ),
                 null
             )
@@ -264,6 +267,7 @@ internal fun ChecklistPageItemSlot(
         displayConfig = displayConfig,
         tagPool = stableMergedAvailableTags,
         activeItemReminder = itemReminder,
+        activeItemLiveUpdate = itemLiveUpdate,
         onOpenItemReminder = onOpenItemReminder,
         onQuickItemReminder15m = onQuickItemReminder15m,
         holdDeleteFillDurationMsProvider = holdDeleteFillDurationMsProvider,

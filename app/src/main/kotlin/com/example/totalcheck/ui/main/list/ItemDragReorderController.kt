@@ -528,6 +528,7 @@ internal fun FloatingDraggedItemOverlay(
     controller: ItemDragReorderController,
     itemRemindersById: ImmutableMap<Long, ReminderEntity>,
     itemAutoRestoresById: ImmutableMap<Long, ReminderEntity>,
+    itemLiveUpdatesById: ImmutableMap<Long, ReminderEntity> = ImmutableMap(emptyMap()),
     displayConfig: ChecklistDisplayConfig,
     mergedAvailableTags: ImmutableList<TagDefinition>
 ) {
@@ -545,6 +546,7 @@ internal fun FloatingDraggedItemOverlay(
             displayConfig = displayConfig,
             tagPool = mergedAvailableTags,
             activeItemReminder = itemRemindersById.map[draggedItem.id],
+            activeItemLiveUpdate = itemLiveUpdatesById.map[draggedItem.id],
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
