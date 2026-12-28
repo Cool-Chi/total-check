@@ -116,7 +116,6 @@ internal fun ScopedModalHost(
         itemId: Long?,
         legacyReminderToClearLiveFlag: ReminderEntity?,
     ) -> Unit = { _, _, _ -> },
-    onSaveChecklistLiveEmoji: (checklistId: Long, emoji: String?) -> Unit = { _, _ -> },
     @Suppress("UNUSED_PARAMETER")
     onSendTestReminder: (
         checklistId: Long,
@@ -178,8 +177,7 @@ internal fun ScopedModalHost(
         modalContent is ChecklistModalContent.RenameChecklist
     val supportsDynamicIme = isTextInputModal ||
         modalContent is ChecklistModalContent.ConfigureReminder ||
-        modalContent is ChecklistModalContent.CustomizeThemeColors ||
-        modalContent is ChecklistModalContent.SelectChecklistLiveEmoji
+        modalContent is ChecklistModalContent.CustomizeThemeColors
     var expectImeForModal by remember(sessionKey) { mutableStateOf(isTextInputModal) }
     var isPrimaryInputFocused by remember(sessionKey) { mutableStateOf(false) }
     var isTitleInputFocused by remember(sessionKey) { mutableStateOf(false) }
@@ -630,23 +628,6 @@ internal fun ScopedModalHost(
                     confirmFocus = confirmFocus,
                     onDismissRequest = dismissImeOrCloseModal,
                     onRequestClose = onRequestClose,
-                )
-
-                is ChecklistModalContent.SelectChecklistLiveEmoji -> ChecklistLiveEmojiPickerModalBody(
-                    modalContent = modalContent,
-                    sessionKey = sessionKey,
-                    isOpen = isOpen,
-                    panelProgressProvider = { panelProgress.value },
-                    translateYPx = translateYPx,
-                    isReducedMotion = isReducedMotion,
-                    primaryFocus = primaryFocus,
-                    cancelFocus = cancelFocus,
-                    confirmFocus = confirmFocus,
-                    onExpectImeChange = { expectImeForModal = it },
-                    onPrimaryInputFocusedChange = { isPrimaryInputFocused = it },
-                    onDismissRequest = dismissImeOrCloseModal,
-                    onRequestClose = onRequestClose,
-                    onSaveChecklistLiveEmoji = onSaveChecklistLiveEmoji,
                 )
             }
         }

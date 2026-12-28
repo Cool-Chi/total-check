@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.Flow
 data class UpsertReminderResult(
     val reminder: ReminderEntity,
     val wasRolledOverToTomorrow: Boolean,
+    val syncedLiveUpdate: ReminderEntity? = null,
+    val disabledLiveUpdate: ReminderEntity? = null,
 )
 
 enum class ReminderLongPressOutcome {
@@ -28,6 +30,8 @@ data class ReminderLongPressResult(
     val outcome: ReminderLongPressOutcome,
     val reminder: ReminderEntity?,
     val previousReminder: ReminderEntity?,
+    val syncedLiveUpdate: ReminderEntity? = null,
+    val disabledLiveUpdate: ReminderEntity? = null,
 )
 
 /**
@@ -144,10 +148,10 @@ class ReminderRepository(
             isAlwaysOnLiveCandidate -> true
             else -> LiveSessionWindowMath.isValidWindow(clampedHour, clampedMinute, sanitizedWindowEnd)
         }
-        val isInvalidLiveUpdate = resolvedKind == ReminderEntity.KIND_LIVE_UPDATE && !sanitizedLiveUpdateEnabled
-        val effectiveWindowEnd = if (isInvalidLiveUpdate) null else sanitizedWindowEnd
-        val effectiveIsEnabled = !isInvalidLiveUpdate
         val isAlwaysOnLive = isAlwaysOnLiveCandidate && sanitizedLiveUpdateEnabled
+        val isInvalidStandaloneLive = resolvedKind == ReminderEntity.KIND_LIVE_UPDATE && !sanitizedLiveUpdateEnabled
+        val persistedWindowEnd = if (isInvalidStandaloneLive) null else sanitizedWindowEnd
+        val persistedIsEnabled = !isInvalidStandaloneLive
         val sanitizedLiveIconEmoji = if (isLiveEligibleKind) {
             ChecklistTransferCodec.sanitizeLiveIconEmoji(liveIconEmoji)
         } else {
@@ -158,7 +162,7 @@ class ReminderRepository(
         val effectiveRepeatMask = if (isAlwaysOnLive) 0 else maskedDays
         val now = clock()
         val zone = zoneProvider()
-        val resolved = if (isAlwaysOnLive) {
+        val resolved = if (isAlwaysOnLive || isInvalidStandaloneLive) {
             null
         } else {
             val initialResolved = ReminderScheduler.resolveScheduledDateAndTrigger(
@@ -187,12 +191,18 @@ class ReminderRepository(
         val effectiveTargetDateEpochDay = resolved?.targetDateEpochDay
         val wasRolledOverToTomorrow = resolved?.wasRolledOverToTomorrow ?: false
 
-        val (previousReminderId, saved) = transactionRunner.runInTransaction {
+        var previousReminderId: Long? = null
+        var syncedLiveUpdate: ReminderEntity? = null
+        var disabledLiveUpdate: ReminderEntity? = null
+        var previousLiveIdToCancel: Long? = null
+
+        val saved = transactionRunner.runInTransaction {
             val existing = if (itemId == null) {
                 reminderDao.getChecklistLevelSchedule(checklistId, resolvedKind)
             } else {
                 reminderDao.getItemLevelReminder(itemId, resolvedKind)
             }
+            previousReminderId = existing?.id
             val persisted = if (existing != null) {
                 val updated = existing.copy(
                     hour = effectiveHour,
@@ -200,11 +210,11 @@ class ReminderRepository(
                     repeatDaysBitmask = effectiveRepeatMask,
                     triggerEpochMillis = effectiveTriggerEpochMillis,
                     onlyIfUnchecked = onlyIfUnchecked,
-                    isEnabled = effectiveIsEnabled,
+                    isEnabled = persistedIsEnabled,
                     scheduleKind = resolvedKind,
                     targetDateEpochDay = effectiveTargetDateEpochDay,
                     liveUpdateEnabled = sanitizedLiveUpdateEnabled,
-                    windowEndMinuteOfDay = effectiveWindowEnd,
+                    windowEndMinuteOfDay = persistedWindowEnd,
                     liveIconEmoji = sanitizedLiveIconEmoji,
                 )
                 reminderDao.updateReminder(updated)
@@ -218,15 +228,44 @@ class ReminderRepository(
                     repeatDaysBitmask = effectiveRepeatMask,
                     triggerEpochMillis = effectiveTriggerEpochMillis,
                     onlyIfUnchecked = onlyIfUnchecked,
-                    isEnabled = effectiveIsEnabled,
+                    isEnabled = persistedIsEnabled,
                     scheduleKind = resolvedKind,
                     targetDateEpochDay = effectiveTargetDateEpochDay,
                     liveUpdateEnabled = sanitizedLiveUpdateEnabled,
-                    windowEndMinuteOfDay = effectiveWindowEnd,
+                    windowEndMinuteOfDay = persistedWindowEnd,
                     liveIconEmoji = sanitizedLiveIconEmoji,
                 )
                 val newId = reminderDao.insertReminder(created)
                 created.copy(id = newId)
+            }
+            if (resolvedKind == ReminderEntity.KIND_REMINDER && itemId != null) {
+                val existingLive = reminderDao.getItemLevelReminder(itemId, ReminderEntity.KIND_LIVE_UPDATE)
+                if (existingLive != null &&
+                    existingLive.isEnabled &&
+                    !LiveSessionWindowMath.isAlwaysOnLiveReminder(existingLive)
+                ) {
+                    val existingWindowEnd = existingLive.windowEndMinuteOfDay
+                    previousLiveIdToCancel = existingLive.id
+                    if (existingWindowEnd != null &&
+                        LiveSessionWindowMath.isValidWindow(effectiveHour, effectiveMinute, existingWindowEnd)
+                    ) {
+                        val updatedLive = existingLive.copy(
+                            hour = effectiveHour,
+                            minute = effectiveMinute,
+                            repeatDaysBitmask = effectiveRepeatMask,
+                            triggerEpochMillis = effectiveTriggerEpochMillis,
+                            targetDateEpochDay = effectiveTargetDateEpochDay,
+                            isEnabled = true,
+                            liveUpdateEnabled = true,
+                            windowEndMinuteOfDay = existingWindowEnd,
+                        )
+                        reminderDao.updateReminder(updatedLive)
+                        syncedLiveUpdate = updatedLive
+                    } else {
+                        reminderDao.deleteReminderById(existingLive.id)
+                        disabledLiveUpdate = existingLive
+                    }
+                }
             }
             if (itemId != null) {
                 val logValue = if (isAlwaysOnLive) {
@@ -242,49 +281,60 @@ class ReminderRepository(
                     occurredAt = now,
                 )
             }
-            existing?.id to persisted
+            persisted
         }
 
-        if (previousReminderId != null) {
-            reminderPort.cancelReminder(previousReminderId)
-            reminderPort.cancelNotificationForReminder(previousReminderId)
+        previousReminderId?.let { oldId ->
+            reminderPort.cancelReminder(oldId)
+            reminderPort.cancelNotificationForReminder(oldId)
         }
-        val shouldScheduleAlarm = !isAlwaysOnLive &&
-            !(resolvedKind == ReminderEntity.KIND_LIVE_UPDATE && !sanitizedLiveUpdateEnabled)
+        val shouldScheduleAlarm = !isAlwaysOnLive && !isInvalidStandaloneLive
         if (shouldScheduleAlarm) {
             reminderPort.scheduleReminder(saved)
+        }
+        previousLiveIdToCancel?.let { liveId ->
+            reminderPort.cancelReminder(liveId)
+            reminderPort.cancelNotificationForReminder(liveId)
+        }
+        syncedLiveUpdate?.let { updatedLive ->
+            reminderPort.scheduleReminder(updatedLive)
         }
         widgetSyncPort.notifyDataChanged()
         liveUpdateSyncPort.notifyDataChanged()
         return UpsertReminderResult(
             reminder = saved,
             wasRolledOverToTomorrow = wasRolledOverToTomorrow,
+            syncedLiveUpdate = syncedLiveUpdate,
+            disabledLiveUpdate = disabledLiveUpdate,
         )
     }
 
     suspend fun saveLiveUpdateSchedule(
         checklistId: Long,
         itemId: Long? = null,
-        isAlwaysOn: Boolean,
+        isAlwaysOn: Boolean = false,
         hour: Int = 0,
         minute: Int = 0,
         repeatDaysBitmask: Int = 0,
         targetDateEpochDay: Long? = null,
         windowEndMinuteOfDay: Int? = null,
         liveIconEmoji: String? = null,
-    ): UpsertReminderResult = upsertReminder(
-        checklistId = checklistId,
-        itemId = itemId,
-        hour = if (isAlwaysOn) 0 else hour,
-        minute = if (isAlwaysOn) 0 else minute,
-        repeatDaysBitmask = if (isAlwaysOn) 0 else repeatDaysBitmask,
-        onlyIfUnchecked = true,
-        scheduleKind = ReminderEntity.KIND_LIVE_UPDATE,
-        targetDateEpochDay = if (isAlwaysOn) null else targetDateEpochDay,
-        liveUpdateEnabled = true,
-        windowEndMinuteOfDay = if (isAlwaysOn) null else windowEndMinuteOfDay,
-        liveIconEmoji = liveIconEmoji,
-    )
+    ): UpsertReminderResult {
+        val effectiveAlwaysOn = isAlwaysOn || (windowEndMinuteOfDay == null && hour == 0 && minute == 0 && repeatDaysBitmask == 0 && targetDateEpochDay == null)
+        return upsertReminder(
+            checklistId = checklistId,
+            itemId = itemId,
+            hour = if (effectiveAlwaysOn) 0 else hour,
+            minute = if (effectiveAlwaysOn) 0 else minute,
+            repeatDaysBitmask = if (effectiveAlwaysOn) 0 else repeatDaysBitmask,
+            onlyIfUnchecked = true,
+            scheduleKind = ReminderEntity.KIND_LIVE_UPDATE,
+            targetDateEpochDay = if (effectiveAlwaysOn) null else targetDateEpochDay,
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = if (effectiveAlwaysOn) null else windowEndMinuteOfDay,
+            liveIconEmoji = liveIconEmoji,
+        )
+    }
 
     suspend fun disableLiveUpdateSchedule(
         checklistId: Long,
@@ -317,6 +367,10 @@ class ReminderRepository(
         val now = clock()
         val zone = zoneProvider()
         val quickTargetTime = Instant.ofEpochMilli(now).atZone(zone).toLocalTime().plusMinutes(15)
+
+        var syncedLiveUpdate: ReminderEntity? = null
+        var disabledLiveUpdate: ReminderEntity? = null
+        var previousLiveIdToCancel: Long? = null
 
         val (result, cancelId, scheduleEntity) = transactionRunner.runInTransaction {
             val existing = if (itemId == null) {
@@ -366,6 +420,33 @@ class ReminderRepository(
                     created.copy(id = newId)
                 }
                 if (itemId != null) {
+                    val existingLive = reminderDao.getItemLevelReminder(itemId, ReminderEntity.KIND_LIVE_UPDATE)
+                    if (existingLive != null &&
+                        existingLive.isEnabled &&
+                        !LiveSessionWindowMath.isAlwaysOnLiveReminder(existingLive)
+                    ) {
+                        val existingWindowEnd = existingLive.windowEndMinuteOfDay
+                        previousLiveIdToCancel = existingLive.id
+                        if (existingWindowEnd != null &&
+                            LiveSessionWindowMath.isValidWindow(quickTargetTime.hour, quickTargetTime.minute, existingWindowEnd)
+                        ) {
+                            val updatedLive = existingLive.copy(
+                                hour = quickTargetTime.hour,
+                                minute = quickTargetTime.minute,
+                                repeatDaysBitmask = 0,
+                                triggerEpochMillis = quickResolved.triggerEpochMillis,
+                                targetDateEpochDay = null,
+                                isEnabled = true,
+                                liveUpdateEnabled = true,
+                                windowEndMinuteOfDay = existingWindowEnd,
+                            )
+                            reminderDao.updateReminder(updatedLive)
+                            syncedLiveUpdate = updatedLive
+                        } else {
+                            reminderDao.deleteReminderById(existingLive.id)
+                            disabledLiveUpdate = existingLive
+                        }
+                    }
                     recordScheduleLog(
                         itemId = itemId,
                         checklistId = checklistId,
@@ -378,6 +459,8 @@ class ReminderRepository(
                         outcome = ReminderLongPressOutcome.SET_QUICK_15M,
                         reminder = saved,
                         previousReminder = existing,
+                        syncedLiveUpdate = syncedLiveUpdate,
+                        disabledLiveUpdate = disabledLiveUpdate,
                     ),
                     existing?.id,
                     saved,
@@ -432,6 +515,13 @@ class ReminderRepository(
         }
         if (scheduleEntity != null) {
             reminderPort.scheduleReminder(scheduleEntity)
+        }
+        previousLiveIdToCancel?.let { liveId ->
+            reminderPort.cancelReminder(liveId)
+            reminderPort.cancelNotificationForReminder(liveId)
+        }
+        syncedLiveUpdate?.let { updatedLive ->
+            reminderPort.scheduleReminder(updatedLive)
         }
         widgetSyncPort.notifyDataChanged()
         liveUpdateSyncPort.notifyDataChanged()

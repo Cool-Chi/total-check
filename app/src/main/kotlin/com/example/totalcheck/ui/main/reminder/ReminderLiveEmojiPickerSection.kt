@@ -52,24 +52,8 @@ import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.ui.main.tactile.TactileClickFeedback
 import com.example.totalcheck.ui.main.tactile.slideOutCancelClickable
 
-internal val LIVE_ICON_EMOJI_PRESETS: List<String> = listOf(
-    "💊",
-    "🔑",
-    "💳",
-    "☂️",
-    "🎒",
-    "🔋",
-    "💧",
-    "🍱",
-    "🎧",
-    "📱",
-    "🕶️",
-    "🧴",
-    "📄",
-    "👟",
-    "🚇",
-    "⏰",
-)
+internal val LIVE_ICON_EMOJI_PRESETS: List<String>
+    get() = EmojiIconRenderer.LIVE_ICON_EMOJI_PRESETS
 
 /**
  * 單一 Emoji 自訂輸入正規化工具：

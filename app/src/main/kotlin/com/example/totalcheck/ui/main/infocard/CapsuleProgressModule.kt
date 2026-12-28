@@ -103,7 +103,7 @@ fun CapsuleProgressModule(
     onStartManualLiveSession: () -> Unit = {},
     onStopLiveSession: () -> Unit = {},
     onToggleChecklistAlwaysOnLiveUpdate: (Boolean) -> Unit = {},
-    onOpenChecklistLiveEmojiPicker: () -> Unit = {},
+    onSelectChecklistLiveIconEmoji: (String?) -> Unit = {},
     onLiveUpdatePermissionDenied: () -> Unit = {},
     activeChecklistReminder: ReminderEntity? = null,
     hasAnyActiveItemReminder: Boolean = false,
@@ -303,7 +303,7 @@ fun CapsuleProgressModule(
                     onStartManualLiveSession,
                     onStopLiveSession,
                     onToggleChecklistAlwaysOnLiveUpdate,
-                    onOpenChecklistLiveEmojiPicker,
+                    onSelectChecklistLiveIconEmoji,
                     onLiveUpdatePermissionDenied,
                 ) {
                     ChecklistLiveSessionActions(
@@ -312,7 +312,7 @@ fun CapsuleProgressModule(
                         onStartManualLiveSession = onStartManualLiveSession,
                         onStopLiveSession = onStopLiveSession,
                         onToggleAlwaysOn = onToggleChecklistAlwaysOnLiveUpdate,
-                        onOpenEmojiPicker = onOpenChecklistLiveEmojiPicker,
+                        onSelectLiveIconEmoji = onSelectChecklistLiveIconEmoji,
                         onNotificationPermissionDenied = onLiveUpdatePermissionDenied,
                     )
                 }

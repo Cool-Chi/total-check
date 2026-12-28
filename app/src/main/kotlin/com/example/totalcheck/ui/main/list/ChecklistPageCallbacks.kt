@@ -96,7 +96,7 @@ internal class ChecklistPageInfoCardCallbacks(
     val onStartManualLiveSession: () -> Unit,
     val onStopLiveSession: () -> Unit,
     val onToggleChecklistAlwaysOnLiveUpdate: (Boolean) -> Unit,
-    val onOpenChecklistLiveEmojiPicker: () -> Unit,
+    val onSelectChecklistLiveIconEmoji: (String?) -> Unit,
     val onLiveUpdatePermissionDenied: () -> Unit,
 )
 
@@ -112,7 +112,6 @@ internal fun rememberChecklistPageInfoCardCallbacks(
     stagingJobs: HashMap<Long, Job>,
     currentChecklistState: State<ChecklistEntity>,
     currentChecklistReminderState: State<ReminderEntity?>,
-    currentChecklistLiveIconEmojiState: State<String?>,
     currentFilterState: State<ChecklistFilterState>,
     currentItemsState: State<List<CheckItemEntity>>,
     isReducedMotionState: State<Boolean>,
@@ -370,16 +369,9 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             }
         }
     }
-    val onOpenChecklistLiveEmojiPicker = remember(checklistId) {
-        {
-            onOpenModalProvider(
-                ChecklistModalContent.SelectChecklistLiveEmoji(
-                    checklistId = checklistId,
-                    checklistName = currentChecklistState.value.name,
-                    currentEmoji = currentChecklistLiveIconEmojiState.value,
-                ),
-                null
-            )
+    val onSelectChecklistLiveIconEmoji = remember(checklistId, viewModel) {
+        { emoji: String? ->
+            viewModel.setChecklistLiveIconEmoji(checklistId, emoji)
         }
     }
     val onLiveUpdatePermissionDenied = remember(feedbackCoordinator) {
@@ -411,7 +403,7 @@ internal fun rememberChecklistPageInfoCardCallbacks(
         onStartManualLiveSession,
         onStopLiveSession,
         onToggleChecklistAlwaysOnLiveUpdate,
-        onOpenChecklistLiveEmojiPicker,
+        onSelectChecklistLiveIconEmoji,
         onLiveUpdatePermissionDenied,
     ) {
         ChecklistPageInfoCardCallbacks(
@@ -437,7 +429,7 @@ internal fun rememberChecklistPageInfoCardCallbacks(
             onStartManualLiveSession = onStartManualLiveSession,
             onStopLiveSession = onStopLiveSession,
             onToggleChecklistAlwaysOnLiveUpdate = onToggleChecklistAlwaysOnLiveUpdate,
-            onOpenChecklistLiveEmojiPicker = onOpenChecklistLiveEmojiPicker,
+            onSelectChecklistLiveIconEmoji = onSelectChecklistLiveIconEmoji,
             onLiveUpdatePermissionDenied = onLiveUpdatePermissionDenied,
         )
     }

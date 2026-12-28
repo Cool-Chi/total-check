@@ -673,7 +673,7 @@ class ChecklistRepository(
     suspend fun saveLiveUpdateSchedule(
         checklistId: Long,
         itemId: Long? = null,
-        isAlwaysOn: Boolean,
+        isAlwaysOn: Boolean = false,
         hour: Int = 0,
         minute: Int = 0,
         repeatDaysBitmask: Int = 0,

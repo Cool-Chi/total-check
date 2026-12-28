@@ -565,7 +565,17 @@ class MainViewModel(
                 windowEndMinuteOfDay = windowEndMinuteOfDay,
                 liveIconEmoji = liveIconEmoji,
             )
-            liveUpdateCoordinator.syncScheduledLiveSessionAfterSave(result.reminder)
+            when {
+                result.syncedLiveUpdate != null -> {
+                    liveUpdateCoordinator.syncScheduledLiveSessionAfterSave(result.syncedLiveUpdate)
+                }
+                result.disabledLiveUpdate != null -> {
+                    liveUpdateCoordinator.stopScheduledLiveSessionForReminder(result.disabledLiveUpdate)
+                }
+                else -> {
+                    liveUpdateCoordinator.syncScheduledLiveSessionAfterSave(result.reminder)
+                }
+            }
             onSaved(result.reminder, result.wasRolledOverToTomorrow)
         }
     }
@@ -577,8 +587,16 @@ class MainViewModel(
     ) {
         viewModelScope.launch {
             val result = repository.handleReminderLongPress(checklistId = checklistId, itemId = itemId)
-            if (result.outcome == ReminderLongPressOutcome.CANCELLED) {
-                liveUpdateCoordinator.stopScheduledLiveSessionForReminder(result.previousReminder)
+            when {
+                result.outcome == ReminderLongPressOutcome.CANCELLED -> {
+                    liveUpdateCoordinator.stopScheduledLiveSessionForReminder(result.previousReminder)
+                }
+                result.syncedLiveUpdate != null -> {
+                    liveUpdateCoordinator.syncScheduledLiveSessionAfterSave(result.syncedLiveUpdate)
+                }
+                result.disabledLiveUpdate != null -> {
+                    liveUpdateCoordinator.stopScheduledLiveSessionForReminder(result.disabledLiveUpdate)
+                }
             }
             onHandled(result)
         }

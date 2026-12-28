@@ -33,6 +33,32 @@ object EmojiIconRenderer {
     const val FORWARD_DOT_SIZE_PX = 48
     const val DEFAULT_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
     internal const val DEFAULT_CIRCLE_BORDER_ARGB: Int = 0x59FFFFFF
+    val LIVE_ICON_EMOJI_PRESETS: List<String> = listOf(
+        "💊",
+        "🔑",
+        "💳",
+        "☂️",
+        "🎒",
+        "🔋",
+        "💧",
+        "🍱",
+        "🎧",
+        "📱",
+        "🕶️",
+        "🧴",
+        "📄",
+        "👟",
+        "🚇",
+        "⏰",
+    )
+    val CHECKLIST_PRIMARY_LIVE_EMOJIS: List<String> = listOf(
+        "🎒",
+        "🔑",
+        "💳",
+        "☂️",
+    )
+    val CHECKLIST_EXTRA_LIVE_EMOJIS: List<String> = LIVE_ICON_EMOJI_PRESETS
+        .filterNot { it in CHECKLIST_PRIMARY_LIVE_EMOJIS }
     private const val MIN_SIZE_PX = 24
     private const val MAX_SIZE_PX = 256
     private const val GLYPH_TEXT_SIZE_RATIO = 0.76f

@@ -2,11 +2,14 @@ package com.example.totalcheck.data.reminder
 
 import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
+import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.repository.resolveUnarchiveReminderTransition
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -889,5 +892,242 @@ class ReminderSchedulerAndFormatterTest {
         assertEquals(0L, unarchived.triggerEpochMillis)
         assertNull(unarchived.windowEndMinuteOfDay)
         assertEquals("LIVE_UPDATE", unarchived.scheduleKind)
+    }
+
+    private class FakeReminderFirePort(
+        private val remindersById: Map<Long, ReminderEntity>,
+        private val liveSchedulesByTarget: Map<Pair<Long, Long?>, ReminderEntity> = emptyMap(),
+        private val activeSessions: List<ActiveLiveSessionRecord> = emptyList(),
+    ) : ReminderFirePort {
+        val disabledIds = ArrayList<Long>()
+        val enabledUpdates = ArrayList<Triple<Long, Boolean, Long>>()
+        val scheduledReminders = ArrayList<ReminderEntity>()
+        val cancelledIds = ArrayList<Long>()
+        val standardNotifications = ArrayList<ReminderEntity>()
+        val startedAlwaysOn = ArrayList<Triple<Long, Long?, String?>>()
+        val startedScheduled = ArrayList<Pair<Pair<Long, Long?>, Long>>()
+        var refreshedActiveSessionsCount = 0
+        var syncedWidgetsCount = 0
+        var syncedLiveUpdatesCount = 0
+
+        override suspend fun getReminderById(reminderId: Long): ReminderEntity? = remindersById[reminderId]
+
+        override suspend fun getTargetLiveUpdateSchedule(checklistId: Long, itemId: Long?): ReminderEntity? =
+            liveSchedulesByTarget[checklistId to itemId]
+
+        override suspend fun readActiveLiveSessions(): List<ActiveLiveSessionRecord> = activeSessions
+
+        override suspend fun disableAndClearTargetDate(reminderId: Long) {
+            disabledIds.add(reminderId)
+        }
+
+        override suspend fun setReminderEnabled(reminderId: Long, isEnabled: Boolean, triggerEpochMillis: Long) {
+            enabledUpdates.add(Triple(reminderId, isEnabled, triggerEpochMillis))
+        }
+
+        override fun scheduleReminder(reminder: ReminderEntity) {
+            scheduledReminders.add(reminder)
+        }
+
+        override fun cancelReminder(reminderId: Long) {
+            cancelledIds.add(reminderId)
+        }
+
+        override suspend fun applyAutoRestoreForItem(itemId: Long) {}
+
+        override suspend fun sendStandardReminderNotification(reminder: ReminderEntity): Boolean {
+            standardNotifications.add(reminder)
+            return true
+        }
+
+        override suspend fun startAlwaysOnLiveSession(checklistId: Long, itemId: Long?, iconEmoji: String?) {
+            startedAlwaysOn.add(Triple(checklistId, itemId, iconEmoji))
+        }
+
+        override suspend fun startScheduledLiveSession(
+            checklistId: Long,
+            endAtMillis: Long,
+            itemId: Long?,
+            iconEmoji: String?,
+        ) {
+            startedScheduled.add((checklistId to itemId) to endAtMillis)
+        }
+
+        override suspend fun refreshActiveLiveSessions() {
+            refreshedActiveSessionsCount += 1
+        }
+
+        override suspend fun syncWidgetsNow() {
+            syncedWidgetsCount += 1
+        }
+
+        override suspend fun syncLiveUpdatesNow() {
+            syncedLiveUpdatesCount += 1
+        }
+    }
+
+    @Test
+    fun reminderFireLiveOverride_suppressesStandardNotificationWhenTargetLiveActiveAndReschedulesRecurring() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        // 2026-07-01 (Wednesday) 08:30 UTC
+        val fireNow = LocalDateTime.of(2026, 7, 1, 8, 30).atZone(zone).toInstant().toEpochMilli()
+
+        val recurringItemReminder = ReminderEntity(
+            id = 101L,
+            checklistId = 5L,
+            itemId = 77L,
+            hour = 8,
+            minute = 30,
+            repeatDaysBitmask = 127,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+        )
+        val itemWindowedLive = ReminderEntity(
+            id = 102L,
+            checklistId = 5L,
+            itemId = 77L,
+            hour = 8,
+            minute = 30,
+            repeatDaysBitmask = 127,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 600, // 10:00 UTC
+            liveIconEmoji = "💊",
+        )
+
+        // (a) Simultaneous reminder + active finite KIND_LIVE_UPDATE -> Live Update overrides standard notification, recurring alarm still reschedules
+        val portWindowed = FakeReminderFirePort(
+            remindersById = mapOf(101L to recurringItemReminder),
+            liveSchedulesByTarget = mapOf((5L to 77L) to itemWindowedLive),
+        )
+        executeFireReminder(reminderId = 101L, port = portWindowed, nowMillis = fireNow, zone = zone)
+
+        assertTrue("Standard notification must be suppressed when Live Update is active", portWindowed.standardNotifications.isEmpty())
+        assertEquals(1, portWindowed.startedScheduled.size)
+        assertEquals(5L to 77L, portWindowed.startedScheduled.single().first)
+        assertEquals(1, portWindowed.scheduledReminders.size)
+        assertTrue(portWindowed.scheduledReminders.single().triggerEpochMillis > fireNow)
+        assertEquals(1, portWindowed.enabledUpdates.size)
+        assertEquals(1, portWindowed.syncedWidgetsCount)
+
+        // (b) 24hr always-on KIND_LIVE_UPDATE on checklist overrides checklist KIND_REMINDER
+        val checklistReminder = ReminderEntity(
+            id = 103L,
+            checklistId = 5L,
+            itemId = null,
+            hour = 8,
+            minute = 30,
+            repeatDaysBitmask = 127,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+        )
+        val checklistAlwaysOn = ReminderEntity(
+            id = 104L,
+            checklistId = 5L,
+            itemId = null,
+            hour = 0,
+            minute = 0,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "🎒",
+        )
+        val portAlwaysOn = FakeReminderFirePort(
+            remindersById = mapOf(103L to checklistReminder),
+            liveSchedulesByTarget = mapOf((5L to null) to checklistAlwaysOn),
+        )
+        executeFireReminder(reminderId = 103L, port = portAlwaysOn, nowMillis = fireNow, zone = zone)
+
+        assertTrue(portAlwaysOn.standardNotifications.isEmpty())
+        assertEquals(listOf(Triple(5L, null, "🎒")), portAlwaysOn.startedAlwaysOn)
+        assertEquals(1, portAlwaysOn.scheduledReminders.size)
+
+        // (c) Already-active manual checklist Live Session overrides standard notification and refreshes island
+        val activeManualSession = ActiveLiveSessionRecord(
+            checklistId = 5L,
+            itemId = null,
+            startAtMillis = fireNow - 60_000L,
+            endAtMillis = fireNow + 3_600_000L,
+            source = LiveSessionSource.MANUAL,
+            dismissed = false,
+            isAlwaysOn = false,
+        )
+        val portActiveSession = FakeReminderFirePort(
+            remindersById = mapOf(103L to checklistReminder),
+            activeSessions = listOf(activeManualSession),
+        )
+        executeFireReminder(reminderId = 103L, port = portActiveSession, nowMillis = fireNow, zone = zone)
+
+        assertTrue(portActiveSession.standardNotifications.isEmpty())
+        assertEquals(1, portActiveSession.refreshedActiveSessionsCount)
+        assertEquals(1, portActiveSession.scheduledReminders.size)
+
+        // (d) No Live Update for this target (even if another target on same checklist has an active Live Session) -> sends standard notification normally
+        val portStandard = FakeReminderFirePort(
+            remindersById = mapOf(101L to recurringItemReminder),
+            activeSessions = listOf(activeManualSession), // checklist-level session must NOT suppress item-level reminder
+        )
+        executeFireReminder(reminderId = 101L, port = portStandard, nowMillis = fireNow, zone = zone)
+
+        assertEquals(listOf(101L), portStandard.standardNotifications.map { it.id })
+        assertTrue(portStandard.startedAlwaysOn.isEmpty())
+        assertTrue(portStandard.startedScheduled.isEmpty())
+        assertEquals(0, portStandard.refreshedActiveSessionsCount)
+        assertEquals(1, portStandard.scheduledReminders.size)
+    }
+
+    @Test
+    fun resolveReminderFireLiveOverrideDecision_respectsTargetIsolationAndDismissedSessions() {
+        val zone = ZoneId.of("UTC")
+        val fireNow = LocalDateTime.of(2026, 7, 1, 8, 30).atZone(zone).toInstant().toEpochMilli()
+        val itemReminder = ReminderEntity(
+            id = 201L,
+            checklistId = 9L,
+            itemId = 44L,
+            hour = 8,
+            minute = 30,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+        )
+        val dismissedAlwaysOnSession = ActiveLiveSessionRecord(
+            checklistId = 9L,
+            itemId = 44L,
+            startAtMillis = fireNow - 10_000L,
+            endAtMillis = 0L,
+            source = LiveSessionSource.SCHEDULED,
+            dismissed = true,
+            isAlwaysOn = true,
+        )
+        val mismatchedItemLive = ReminderEntity(
+            id = 202L,
+            checklistId = 9L,
+            itemId = 99L,
+            hour = 0,
+            minute = 0,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+        )
+
+        val decision = resolveReminderFireLiveOverrideDecision(
+            firingReminder = itemReminder,
+            targetLiveSchedule = mismatchedItemLive,
+            activeSessions = listOf(dismissedAlwaysOnSession),
+            nowMillis = fireNow,
+            zone = zone,
+        )
+        assertEquals(ReminderFireNotificationAction.SEND_STANDARD_NOTIFICATION, decision.action)
+
+        val legacyDecision = resolveReminderFireLiveOverrideDecision(
+            firingReminder = itemReminder.copy(liveUpdateEnabled = true, windowEndMinuteOfDay = 600),
+            targetLiveSchedule = null,
+            activeSessions = emptyList(),
+            nowMillis = fireNow,
+            zone = zone,
+        )
+        assertEquals(ReminderFireNotificationAction.OVERRIDE_WITH_LEGACY_LIVE, legacyDecision.action)
     }
 }

@@ -41,7 +41,7 @@
 | UI-22 | 設定面板封存區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ArchivedItemsSettingsCard.kt` | 當前清單封存項目列表, 支援單項還原與永久刪除 | 無 |
 | UI-22b | 設定面板匯入匯出區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ImportExportSettingsCard.kt` | 單清單剪貼簿智慧匯入 (純文字/JSON) 與複製或儲存 JSON | 無 |
 | UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 清單語意文案範本與三區即時迷你示意表單, 支援單鍵恢復預設 | ADR-008 |
-| UI-22d | 設定面板即時通知區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistLiveUpdateSection.kt` | 清單即時通知緊湊控制卡: 含手動 2 小時啟停 (附 `tnum` 倒數與 24hr 常駐狀態), 24hr 常駐開關 (含通知權限請求) 與清單 Emoji / 圖示選擇 | ADR-008, ADR-016, ADR-019 |
+| UI-22d | 設定面板即時通知區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistLiveUpdateSection.kt` | 清單即時通知緊湊控制卡: 含手動 2 小時啟停 (附 `tnum` 倒數與 24hr 常駐狀態), 24hr 常駐開關 (含通知權限請求), 以及行內固定 6 格液態 Emoji 圖示列 (預設鈴鐺 + 4 常用 + 更多氣泡 12 預設圖示, 無嵌套彈窗) | ADR-008, ADR-016, ADR-019 |
 
 ## 4. 項目堆疊列表與項目卡片 (UI-23~UI-34)
 
@@ -76,7 +76,7 @@
 | UI-39 | 新增清單彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/CreateChecklistModalContent.kt` | 建立空白清單或經 SAF/剪貼簿解析匯入清單並即時預覽微調 | ADR-018 |
 | UI-40 | 清單改名彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/ChecklistActionModals.kt` | 短按資訊卡編輯鈕開啟之清單改名對話框 | 無 |
 | UI-41 | 清單刪除彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/ChecklistActionModals.kt` | 點擊資訊卡刪除鈕開啟並顯示項目數之刪除二次確認框 | 無 |
-| UI-42 | 提醒排程彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderModalContent.kt` | 單項目為清點提醒/即時動態/自動復原三分頁垂直對齊排程窗 (含 24hr 常駐與 Emoji 圖示), 清單為純清點提醒單頁窗並含可靠度警示 | ADR-011, ADR-012, ADR-016 |
+| UI-42 | 提醒排程彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderModalContent.kt` | 單項目為清點提醒/即時動態/自動復原三分頁垂直對齊排程窗 (即時動態頁採單一結束時間滾輪, 時段模式開始時間與重複週期/日期承接清點提醒, 含 24hr 常駐與 Emoji 圖示), 清單為純清點提醒單頁窗並含可靠度警示 | ADR-011, ADR-012, ADR-016 |
 | UI-43 | 3D 時間滾輪 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/TactileDrumWheel.kt` | 時/分 3D 圓柱滾輪, 支援點擊切四格直輸與快滑刻度觸覺音效 | ADR-014 |
 | UI-44 | 時間快捷與週期列 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderConfigContent.kt` | 相對/定點快捷時間晶片 (預設隱藏保留參數擴充), 4 格分頁列 (含膠囊日曆) 與星期循環鈕 | 無 |
 | UI-45 | 項目標籤彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/TagModalsContent.kt` | 短按項目狀態窗標籤面開啟之合併標籤選取窗, 區分實心全域與空心清單 | ADR-010 |

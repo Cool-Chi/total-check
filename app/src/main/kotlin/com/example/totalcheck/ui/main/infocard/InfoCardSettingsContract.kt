@@ -1,6 +1,7 @@
 package com.example.totalcheck.ui.main.infocard
 
 import androidx.compose.runtime.Immutable
+import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import java.time.Instant
@@ -8,6 +9,10 @@ import java.time.ZoneId
 
 internal const val SETTINGS_CARD_COUNT = 5
 private const val MILLIS_PER_MINUTE = 60_000L
+
+internal const val CHECKLIST_LIVE_EMOJI_SLOT_COUNT = 6
+internal const val CHECKLIST_LIVE_EMOJI_DEFAULT_SLOT_INDEX = 0
+internal const val CHECKLIST_LIVE_EMOJI_MORE_SLOT_INDEX = 5
 
 internal fun logicalCardIndex(virtualPage: Int): Int {
     return ((virtualPage % SETTINGS_CARD_COUNT) + SETTINGS_CARD_COUNT) % SETTINGS_CARD_COUNT
@@ -24,9 +29,39 @@ internal data class ChecklistLiveSessionActions(
     val onStartManualLiveSession: () -> Unit = {},
     val onStopLiveSession: () -> Unit = {},
     val onToggleAlwaysOn: (Boolean) -> Unit = {},
-    val onOpenEmojiPicker: () -> Unit = {},
+    val onSelectLiveIconEmoji: (String?) -> Unit = {},
     val onNotificationPermissionDenied: () -> Unit = {},
 )
+
+internal data class ChecklistLiveEmojiSlotState(
+    val selectedSlotIndex: Int,
+    val trailingSlotEmoji: String?,
+)
+
+/**
+ * 解析 UI-22d 行內固定 6 格即時動態圖示列之高亮槽位:
+ * - Slot 0: 預設通知鈴鐺 (selectedEmoji == null)
+ * - Slot 1..4: 4 個清單常用 Emoji ([EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS])
+ * - Slot 5: 其餘預設圖示或已存自訂 Emoji (高亮並直接於第 6 格顯示該 Emoji)
+ */
+internal fun resolveChecklistLiveEmojiSlotState(selectedEmoji: String?): ChecklistLiveEmojiSlotState {
+    val normalized = EmojiIconRenderer.sanitizeSingleEmoji(selectedEmoji)
+        ?: return ChecklistLiveEmojiSlotState(
+            selectedSlotIndex = CHECKLIST_LIVE_EMOJI_DEFAULT_SLOT_INDEX,
+            trailingSlotEmoji = null,
+        )
+    val primaryIndex = EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS.indexOf(normalized)
+    if (primaryIndex >= 0) {
+        return ChecklistLiveEmojiSlotState(
+            selectedSlotIndex = primaryIndex + 1,
+            trailingSlotEmoji = null,
+        )
+    }
+    return ChecklistLiveEmojiSlotState(
+        selectedSlotIndex = CHECKLIST_LIVE_EMOJI_MORE_SLOT_INDEX,
+        trailingSlotEmoji = normalized,
+    )
+}
 
 /**
  * 判斷指定即時動態工作階段於 [nowMillis] 當下是否進行中:

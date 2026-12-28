@@ -216,6 +216,8 @@ internal class FakeMainRepositoryPort(
     override suspend fun resetChecklistItems(checklistId: Long): List<Long> = emptyList()
     override suspend fun restoreCheckedStates(itemIds: List<Long>) {}
 
+    var onUpsertReminderResult: ((ReminderEntity) -> UpsertReminderResult)? = null
+
     override suspend fun upsertReminder(
         checklistId: Long,
         itemId: Long?,
@@ -246,6 +248,7 @@ internal class FakeMainRepositoryPort(
         recordedCalls.add(
             "upsertReminder:$checklistId:$itemId:$liveUpdateEnabled:$windowEndMinuteOfDay:$liveIconEmoji"
         )
+        onUpsertReminderResult?.let { return it(saved) }
         return UpsertReminderResult(reminder = saved, wasRolledOverToTomorrow = false)
     }
 

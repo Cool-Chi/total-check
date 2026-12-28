@@ -567,6 +567,7 @@
     <string name="reminder_live_always_on_title">24h always on</string>
     <string name="reminder_live_always_on_subtitle">Stay live continuously until manually turned off</string>
     <string name="reminder_live_window_end_time_label">End time</string>
+    <string name="reminder_live_start_follows_reminder">Start: %1$s (follows reminder)</string>
     <string name="reminder_live_window_next_day_badge">Next day %1$s</string>
     <string name="reminder_live_window_same_time_error">End time must differ from start time</string>
     <string name="cd_reminder_end_hour_wheel">End time hour wheel</string>
@@ -583,7 +584,7 @@
     <string name="settings_live_update_always_on_armed_status">24h armed</string>
     <string name="settings_live_update_always_on_title">24h always on</string>
     <string name="settings_live_update_icon_label">Icon / Emoji</string>
-    <string name="dialog_checklist_live_emoji_title">Checklist Live Update Icon</string>
+    <string name="cd_checklist_live_more_emojis">More live update icons</string>
     <string name="action_start_live_session_2h">Start Live Update (2h)</string>
     <string name="action_stop_live_session">Stop Live Update</string>
     <string name="snackbar_live_session_started">Live Update started for 2 hours</string>

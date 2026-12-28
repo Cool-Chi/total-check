@@ -21,11 +21,6 @@ internal sealed interface ChecklistModalContent {
         val existingLiveUpdate: ReminderEntity? = null,
         val initialScheduleKind: String = ReminderEntity.KIND_REMINDER,
     ) : ChecklistModalContent
-    data class SelectChecklistLiveEmoji(
-        val checklistId: Long,
-        val checklistName: String,
-        val currentEmoji: String?,
-    ) : ChecklistModalContent
     data class ItemTagPicker(
         val item: CheckItemEntity,
         val checklistId: Long,

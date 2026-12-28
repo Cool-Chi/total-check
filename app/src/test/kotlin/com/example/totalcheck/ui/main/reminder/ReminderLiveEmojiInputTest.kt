@@ -194,9 +194,19 @@ class ReminderLiveEmojiInputTest {
             windowEndMinuteOfDay = 1230,
             liveIconEmoji = "🔑",
         )
+        val pairedReminder = ReminderEntity(
+            id = 20L,
+            checklistId = 10L,
+            itemId = 42L,
+            hour = 9,
+            minute = 45,
+            repeatDaysBitmask = 127,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+        )
         val resolvedWindowed = resolveInitialItemLiveScheduleConfig(
             existingLiveUpdate = windowedLive,
-            existingReminder = null,
+            existingReminder = pairedReminder,
             fallbackStartHour = 8,
             fallbackStartMinute = 0,
             todayEpochDay = 20_500L,
@@ -204,12 +214,26 @@ class ReminderLiveEmojiInputTest {
         assertTrue(resolvedWindowed.hasExistingLiveUpdate)
         assertFalse(resolvedWindowed.isFromLegacyReminder)
         assertFalse(resolvedWindowed.isAlwaysOn)
-        assertEquals(18, resolvedWindowed.startHour)
-        assertEquals(15, resolvedWindowed.startMinute)
-        assertEquals(62, resolvedWindowed.repeatDaysBitmask)
+        assertEquals(9, resolvedWindowed.startHour)
+        assertEquals(45, resolvedWindowed.startMinute)
+        assertEquals(127, resolvedWindowed.repeatDaysBitmask)
         assertEquals(1230, resolvedWindowed.windowEndMinuteOfDay)
         assertTrue(resolvedWindowed.hasCustomizedWindowEnd)
         assertEquals("🔑", resolvedWindowed.liveIconEmoji)
+
+        val resolvedWindowedNoReminder = resolveInitialItemLiveScheduleConfig(
+            existingLiveUpdate = windowedLive,
+            existingReminder = null,
+            fallbackStartHour = 8,
+            fallbackStartMinute = 0,
+            todayEpochDay = 20_500L,
+        )
+        assertTrue(resolvedWindowedNoReminder.hasExistingLiveUpdate)
+        assertEquals(8, resolvedWindowedNoReminder.startHour)
+        assertEquals(0, resolvedWindowedNoReminder.startMinute)
+        assertEquals(0, resolvedWindowedNoReminder.repeatDaysBitmask)
+        assertEquals(1230, resolvedWindowedNoReminder.windowEndMinuteOfDay)
+        assertTrue(resolvedWindowedNoReminder.hasCustomizedWindowEnd)
 
         val legacyLiveReminder = ReminderEntity(
             id = 23L,
@@ -242,7 +266,7 @@ class ReminderLiveEmojiInputTest {
 
         val resolvedDefault = resolveInitialItemLiveScheduleConfig(
             existingLiveUpdate = alwaysOnLive.copy(isEnabled = false),
-            existingReminder = legacyLiveReminder.copy(liveUpdateEnabled = false),
+            existingReminder = legacyLiveReminder.copy(isEnabled = false, liveUpdateEnabled = false),
             fallbackStartHour = 23,
             fallbackStartMinute = 30,
             todayEpochDay = 20_500L,
@@ -254,6 +278,33 @@ class ReminderLiveEmojiInputTest {
         assertEquals(30, resolvedDefault.startMinute)
         assertEquals(30, resolvedDefault.windowEndMinuteOfDay)
         assertNull(resolvedDefault.liveIconEmoji)
+    }
+
+    @Test
+    fun resolveInitialItemLiveScheduleConfig_inheritsReminderTargetDateWhenOneShot() {
+        val oneShotReminder = ReminderEntity(
+            id = 24L,
+            checklistId = 10L,
+            itemId = 42L,
+            hour = 14,
+            minute = 0,
+            repeatDaysBitmask = 0,
+            targetDateEpochDay = 20_510L,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+        )
+        val resolved = resolveInitialItemLiveScheduleConfig(
+            existingLiveUpdate = null,
+            existingReminder = oneShotReminder,
+            fallbackStartHour = 8,
+            fallbackStartMinute = 0,
+            todayEpochDay = 20_500L,
+        )
+        assertEquals(14, resolved.startHour)
+        assertEquals(0, resolved.startMinute)
+        assertEquals(0, resolved.repeatDaysBitmask)
+        assertEquals(20_510L, resolved.targetDateEpochDay)
+        assertEquals(900, resolved.windowEndMinuteOfDay)
     }
 
     @Test
@@ -288,7 +339,7 @@ class ReminderLiveEmojiInputTest {
     }
 
     @Test
-    fun reminderLiveWheelTimeRef_tracksThreeTabsIndependently() {
+    fun reminderLiveWheelTimeRef_tracksThreeTabsAndMapsLiveTabToSingleEndWheel() {
         val ref = ReminderLiveWheelTimeRef(
             remHour = 8,
             remMinute = 10,
@@ -296,8 +347,6 @@ class ReminderLiveEmojiInputTest {
             arMinute = 50,
             windowEndHour = 10,
             windowEndMinute = 15,
-            liveHour = 9,
-            liveMinute = 15,
         )
 
         ref.updateStartHour(ItemScheduleTab.LIVE_UPDATE, 14)
@@ -305,7 +354,7 @@ class ReminderLiveEmojiInputTest {
 
         assertEquals(8 to 10, ref.readStartTime(ItemScheduleTab.REMINDER))
         assertEquals(14 to 45, ref.readStartTime(ItemScheduleTab.LIVE_UPDATE))
+        assertEquals(14 to 45, ref.readWindowEndTime())
         assertEquals(23 to 50, ref.readStartTime(ItemScheduleTab.AUTO_RESTORE))
-        assertEquals(10 to 15, ref.readWindowEndTime())
     }
 }

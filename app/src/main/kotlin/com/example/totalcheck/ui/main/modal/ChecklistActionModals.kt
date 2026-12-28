@@ -49,10 +49,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
-import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ChecklistEntity
-import com.example.totalcheck.ui.main.reminder.ReminderLiveEmojiPickerSection
 import com.example.totalcheck.ui.main.tactile.TactileButton
 import com.example.totalcheck.ui.main.tactile.slideOutCancelClickable
 
@@ -466,95 +464,5 @@ private fun MigrateTargetChecklistRow(
                 modifier = Modifier.size(18.dp)
             )
         }
-    }
-}
-
-/**
- * UI-22d 清單即時動態 Emoji 圖示輕量選擇彈窗:
- * 複用 [ReminderLiveEmojiPickerSection] 單排高頻捷徑與自訂單一 Emoji 輸入框,
- * 確認後即時寫入清單偏好並同步重繪進行中之清單即時動態通知.
- */
-@Composable
-internal fun ChecklistLiveEmojiPickerModalBody(
-    modalContent: ChecklistModalContent.SelectChecklistLiveEmoji,
-    sessionKey: Int,
-    isOpen: Boolean,
-    panelProgressProvider: () -> Float,
-    translateYPx: Float,
-    isReducedMotion: Boolean,
-    primaryFocus: FocusRequester,
-    cancelFocus: FocusRequester,
-    confirmFocus: FocusRequester,
-    onExpectImeChange: (Boolean) -> Unit,
-    onPrimaryInputFocusedChange: (Boolean) -> Unit,
-    onDismissRequest: () -> Unit,
-    onRequestClose: (restoreFocus: Boolean) -> Unit,
-    onSaveChecklistLiveEmoji: (checklistId: Long, emoji: String?) -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    var selectedEmoji by remember(sessionKey) {
-        mutableStateOf(EmojiIconRenderer.sanitizeSingleEmoji(modalContent.currentEmoji))
-    }
-
-    ModalPanelContainer(
-        panelProgressProvider = panelProgressProvider,
-        translateYPx = translateYPx,
-        isReducedMotion = isReducedMotion,
-        hasTextInput = false,
-        confirmEnabled = true,
-        primaryFocus = primaryFocus,
-        cancelFocus = cancelFocus,
-        confirmFocus = confirmFocus,
-        onDismissRequest = onDismissRequest,
-        headerContent = {
-            Text(
-                text = stringResource(R.string.dialog_checklist_live_emoji_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colorScheme.primaryContainer.copy(alpha = 0.72f)
-            ) {
-                Text(
-                    text = modalContent.checklistName,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onPrimaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-        },
-        footerContent = { onFocusIndexChanged ->
-            Spacer(modifier = Modifier.height(18.dp))
-            ModalActionRow(
-                cancelFocus = cancelFocus,
-                confirmFocus = confirmFocus,
-                confirmLabel = stringResource(R.string.action_save),
-                confirmEnabled = true,
-                isDestructive = false,
-                onFocusIndexChanged = onFocusIndexChanged,
-                onCancel = { if (isOpen) onRequestClose(true) },
-                onConfirm = {
-                    if (isOpen) {
-                        onSaveChecklistLiveEmoji(modalContent.checklistId, selectedEmoji)
-                    }
-                }
-            )
-        }
-    ) { _ ->
-        ReminderLiveEmojiPickerSection(
-            selectedEmoji = selectedEmoji,
-            onSelectEmoji = { selectedEmoji = it },
-            onInputFocusChanged = { focused ->
-                onPrimaryInputFocusedChange(focused)
-                onExpectImeChange(focused)
-            },
-        )
     }
 }

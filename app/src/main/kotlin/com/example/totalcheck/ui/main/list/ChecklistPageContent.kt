@@ -106,7 +106,6 @@ internal fun ChecklistPageContent(
 
     val currentChecklistState = rememberUpdatedState(checklist)
     val currentChecklistReminderState = rememberUpdatedState(checklistReminder)
-    val currentChecklistLiveIconEmojiState = rememberUpdatedState(checklistLiveIconEmoji)
     val currentFilterState = rememberUpdatedState(filterState)
     val currentItemsState = rememberUpdatedState(items)
     val currentItemRemindersByIdState = rememberUpdatedState(itemRemindersById)
@@ -289,7 +288,6 @@ internal fun ChecklistPageContent(
         stagingJobs = stagingJobs,
         currentChecklistState = currentChecklistState,
         currentChecklistReminderState = currentChecklistReminderState,
-        currentChecklistLiveIconEmojiState = currentChecklistLiveIconEmojiState,
         currentFilterState = currentFilterState,
         currentItemsState = currentItemsState,
         isReducedMotionState = isReducedMotionState,
@@ -358,7 +356,7 @@ internal fun ChecklistPageContent(
                 onStartManualLiveSession = infoCardCallbacks.onStartManualLiveSession,
                 onStopLiveSession = infoCardCallbacks.onStopLiveSession,
                 onToggleChecklistAlwaysOnLiveUpdate = infoCardCallbacks.onToggleChecklistAlwaysOnLiveUpdate,
-                onOpenChecklistLiveEmojiPicker = infoCardCallbacks.onOpenChecklistLiveEmojiPicker,
+                onSelectChecklistLiveIconEmoji = infoCardCallbacks.onSelectChecklistLiveIconEmoji,
                 onLiveUpdatePermissionDenied = infoCardCallbacks.onLiveUpdatePermissionDenied,
                 reminderButtonFocusRequester = reminderButtonFocusRequester,
                 renameButtonFocusRequester = renameButtonFocusRequester,

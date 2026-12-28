@@ -154,10 +154,6 @@ internal fun TotalCheckScopedModalWiring(
                 feedbackCoordinator.showReminderDeleted(ReminderEntity.KIND_LIVE_UPDATE)
             }
         },
-        onSaveChecklistLiveEmoji = { checklistId, emoji ->
-            coordinator.closeModal(restoreFocus = true)
-            viewModel.setChecklistLiveIconEmoji(checklistId, emoji)
-        },
         onSendTestReminder = { checklistId, itemId, hour, minute, repeatDaysBitmask, onlyIfUnchecked ->
             viewModel.sendTestReminderNotification(
                 checklistId = checklistId,

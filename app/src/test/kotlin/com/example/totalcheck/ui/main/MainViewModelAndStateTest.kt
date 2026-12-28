@@ -16,6 +16,7 @@ import com.example.totalcheck.data.preferences.QuickAddNotificationSettings
 import com.example.totalcheck.data.preferences.ThemeConfig
 import com.example.totalcheck.data.repository.ReminderLongPressOutcome
 import com.example.totalcheck.data.repository.ReminderLongPressResult
+import com.example.totalcheck.data.repository.UpsertReminderResult
 import com.example.totalcheck.testutil.FakeMainLiveUpdatePort
 import com.example.totalcheck.testutil.FakeMainNotificationPort
 import com.example.totalcheck.testutil.FakeMainPreferencesPort
@@ -1329,6 +1330,7 @@ class MainViewModelAndStateTest {
                             source = LiveSessionSource.SCHEDULED,
                             dismissed = false,
                             iconEmoji = "💊",
+                            isAlwaysOn = true,
                         ),
                     ),
                 )
@@ -1378,6 +1380,103 @@ class MainViewModelAndStateTest {
 
                 assertTrue(disableCallbackRan)
                 assertTrue("disableLiveUpdate:1:10" in repo.recordedCalls)
+                assertEquals(listOf(1L to 10L), livePort.stoppedTargets)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mainViewModel_saveReminderSyncsOrStopsPairedItemLiveSession() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val syncedLive = ReminderEntity(
+                    id = 81L,
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 9,
+                    minute = 0,
+                    repeatDaysBitmask = 127,
+                    isEnabled = true,
+                    scheduleKind = "LIVE_UPDATE",
+                    liveUpdateEnabled = true,
+                    windowEndMinuteOfDay = 600,
+                    liveIconEmoji = "💊",
+                )
+                val repo = FakeMainRepositoryPort(
+                    initialChecklists = listOf(ChecklistEntity(id = 1L, name = "Daily", sortOrder = 0)),
+                    initialItems = listOf(CheckItemEntity(id = 10L, checklistId = 1L, label = "Meds", isChecked = false)),
+                )
+                val prefs = FakeMainPreferencesPort(
+                    initialActiveLiveSessions = listOf(
+                        ActiveLiveSessionRecord(
+                            checklistId = 1L,
+                            itemId = 10L,
+                            startAtMillis = 1_000L,
+                            endAtMillis = 600_000L,
+                            source = LiveSessionSource.SCHEDULED,
+                            dismissed = false,
+                            iconEmoji = "💊",
+                        ),
+                    ),
+                )
+                val livePort = FakeMainLiveUpdatePort()
+                val vm = MainViewModel(
+                    repository = repo,
+                    preferences = prefs,
+                    widgetPort = FakeMainWidgetPort(),
+                    notificationPort = FakeMainNotificationPort(),
+                    liveUpdatePort = livePort,
+                    defaultDispatcher = dispatcher,
+                    ioDispatcher = dispatcher,
+                    uptimeMillisProvider = { testScheduler.currentTime },
+                )
+                runCurrent()
+
+                // Case 1: paired finite KIND_LIVE_UPDATE synced with new reminder start time -> re-evaluates Live Session
+                repo.onUpsertReminderResult = { saved ->
+                    UpsertReminderResult(
+                        reminder = saved,
+                        wasRolledOverToTomorrow = false,
+                        syncedLiveUpdate = syncedLive,
+                    )
+                }
+                vm.saveReminder(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 9,
+                    minute = 0,
+                    repeatDaysBitmask = 127,
+                    onlyIfUnchecked = true,
+                    scheduleKind = "REMINDER",
+                )
+                runCurrent()
+                assertEquals(listOf(81L), livePort.evaluatedReminders.map { it.id })
+                assertTrue(livePort.stoppedTargets.isEmpty())
+
+                // Case 2: start == end collision auto-disables paired KIND_LIVE_UPDATE -> stops active item Live Session
+                livePort.evaluatedReminders.clear()
+                repo.onUpsertReminderResult = { saved ->
+                    UpsertReminderResult(
+                        reminder = saved,
+                        wasRolledOverToTomorrow = false,
+                        disabledLiveUpdate = syncedLive,
+                    )
+                }
+                vm.saveReminder(
+                    checklistId = 1L,
+                    itemId = 10L,
+                    hour = 10,
+                    minute = 0,
+                    repeatDaysBitmask = 127,
+                    onlyIfUnchecked = true,
+                    scheduleKind = "REMINDER",
+                )
+                runCurrent()
+                assertTrue(livePort.evaluatedReminders.isEmpty())
                 assertEquals(listOf(1L to 10L), livePort.stoppedTargets)
             }
         } finally {

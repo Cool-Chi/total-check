@@ -8,11 +8,253 @@ import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
 import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
+import com.example.totalcheck.data.preferences.UserPreferencesRepository
 import com.example.totalcheck.data.repository.ChecklistRepository
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+
+internal enum class ReminderFireNotificationAction {
+    SEND_STANDARD_NOTIFICATION,
+    OVERRIDE_WITH_ALWAYS_ON_LIVE,
+    OVERRIDE_WITH_WINDOWED_LIVE,
+    OVERRIDE_WITH_LEGACY_LIVE,
+    OVERRIDE_REFRESH_ACTIVE_SESSION,
+}
+
+internal data class ReminderFireLiveOverrideDecision(
+    val action: ReminderFireNotificationAction,
+    val liveSchedule: ReminderEntity? = null,
+    val windowEndEpochMillis: Long? = null,
+)
+
+/**
+ * 純 Kotlin 通知覆蓋判定:
+ * 當 KIND_REMINDER 到點時, 若同目標 (同 checklistId + itemId 嚴格隔離) 已啟用 24hr 常駐即時動態,
+ * 或當下落在 KIND_LIVE_UPDATE / 舊相容時段視窗內, 或已有未滑除未過期之活躍即時動態 Session,
+ * 一律由即時動態覆蓋並跳過一般提醒通知, 嚴禁同時彈出兩條通知.
+ */
+internal fun resolveReminderFireLiveOverrideDecision(
+    firingReminder: ReminderEntity,
+    targetLiveSchedule: ReminderEntity?,
+    activeSessions: List<ActiveLiveSessionRecord>,
+    nowMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): ReminderFireLiveOverrideDecision {
+    val targetChecklistId = firingReminder.checklistId
+    val targetItemId = firingReminder.itemId?.takeIf { it > 0L }
+
+    val matchingLiveSchedule = targetLiveSchedule?.takeIf { schedule ->
+        schedule.isEnabled &&
+            schedule.liveUpdateEnabled &&
+            schedule.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE &&
+            schedule.checklistId == targetChecklistId &&
+            (schedule.itemId?.takeIf { it > 0L } == targetItemId)
+    }
+    if (matchingLiveSchedule != null) {
+        if (LiveSessionWindowMath.isAlwaysOnLiveReminder(matchingLiveSchedule)) {
+            return ReminderFireLiveOverrideDecision(
+                action = ReminderFireNotificationAction.OVERRIDE_WITH_ALWAYS_ON_LIVE,
+                liveSchedule = matchingLiveSchedule,
+            )
+        }
+        val activeBounds = LiveSessionWindowMath.resolveActiveWindowForNow(
+            reminder = matchingLiveSchedule,
+            nowMillis = nowMillis,
+            zone = zone,
+        )
+        if (activeBounds != null && activeBounds.endAtMillis > nowMillis) {
+            return ReminderFireLiveOverrideDecision(
+                action = ReminderFireNotificationAction.OVERRIDE_WITH_WINDOWED_LIVE,
+                liveSchedule = matchingLiveSchedule,
+                windowEndEpochMillis = activeBounds.endAtMillis,
+            )
+        }
+    }
+
+    if (firingReminder.scheduleKind == ReminderEntity.KIND_REMINDER &&
+        LiveSessionWindowMath.isEligibleLiveSessionReminder(firingReminder)
+    ) {
+        val endAtMillis = LiveSessionWindowMath.computeWindowEndEpochMillis(
+            reminder = firingReminder,
+            startEpochMillis = nowMillis,
+            zone = zone,
+        )
+        if (endAtMillis != null && endAtMillis > nowMillis) {
+            return ReminderFireLiveOverrideDecision(
+                action = ReminderFireNotificationAction.OVERRIDE_WITH_LEGACY_LIVE,
+                liveSchedule = firingReminder,
+                windowEndEpochMillis = endAtMillis,
+            )
+        }
+    }
+
+    val targetSessionKey = ActiveLiveSessionRecord.sessionKeyFor(
+        checklistId = targetChecklistId,
+        itemId = targetItemId,
+    )
+    val hasActiveSession = activeSessions.any { record ->
+        record.sessionKey == targetSessionKey &&
+            !record.dismissed &&
+            (record.isAlwaysOn || nowMillis < record.endAtMillis)
+    }
+    if (hasActiveSession) {
+        return ReminderFireLiveOverrideDecision(
+            action = ReminderFireNotificationAction.OVERRIDE_REFRESH_ACTIVE_SESSION,
+        )
+    }
+
+    return ReminderFireLiveOverrideDecision(
+        action = ReminderFireNotificationAction.SEND_STANDARD_NOTIFICATION,
+    )
+}
+
+internal interface ReminderFirePort {
+    suspend fun getReminderById(reminderId: Long): ReminderEntity?
+    suspend fun getTargetLiveUpdateSchedule(checklistId: Long, itemId: Long?): ReminderEntity?
+    suspend fun readActiveLiveSessions(): List<ActiveLiveSessionRecord>
+    suspend fun disableAndClearTargetDate(reminderId: Long)
+    suspend fun setReminderEnabled(reminderId: Long, isEnabled: Boolean, triggerEpochMillis: Long)
+    fun scheduleReminder(reminder: ReminderEntity)
+    fun cancelReminder(reminderId: Long)
+    suspend fun applyAutoRestoreForItem(itemId: Long)
+    suspend fun sendStandardReminderNotification(reminder: ReminderEntity): Boolean
+    suspend fun startAlwaysOnLiveSession(checklistId: Long, itemId: Long?, iconEmoji: String?)
+    suspend fun startScheduledLiveSession(checklistId: Long, endAtMillis: Long, itemId: Long?, iconEmoji: String?)
+    suspend fun refreshActiveLiveSessions()
+    suspend fun syncWidgetsNow()
+    suspend fun syncLiveUpdatesNow()
+}
+
+/**
+ * 純 Kotlin 可測之 ACTION_FIRE_REMINDER 核心流程:
+ * 1. 先完成單次停用或週期下次鬧鐘重排 (確保重複鬧鐘鏈絕不因覆蓋而中斷);
+ * 2. 依 scheduleKind 分派自動復原, 獨立即時動態或清點提醒 (即時動態生效時覆蓋一般通知);
+ * 3. 最後同步小工具與即時動態狀態.
+ */
+internal suspend fun executeFireReminder(
+    reminderId: Long,
+    port: ReminderFirePort,
+    nowMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+) {
+    if (reminderId <= 0L) return
+    val reminder = port.getReminderById(reminderId) ?: return
+    if (!reminder.isEnabled) return
+    if (LiveSessionWindowMath.isAlwaysOnLiveReminder(reminder)) {
+        port.cancelReminder(reminder.id)
+        port.syncLiveUpdatesNow()
+        return
+    }
+
+    val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
+    if (maskedDays == 0) {
+        port.disableAndClearTargetDate(reminder.id)
+    } else {
+        val nextTrigger = ReminderScheduler.computeNextTriggerEpochMillis(
+            hour = reminder.hour,
+            minute = reminder.minute,
+            repeatDaysBitmask = maskedDays,
+            nowMillis = nowMillis,
+            zone = zone,
+        )
+        val updated = reminder.copy(
+            isEnabled = true,
+            triggerEpochMillis = nextTrigger,
+        )
+        port.setReminderEnabled(
+            reminderId = updated.id,
+            isEnabled = true,
+            triggerEpochMillis = nextTrigger,
+        )
+        port.scheduleReminder(updated)
+    }
+
+    when (reminder.scheduleKind) {
+        ReminderEntity.KIND_AUTO_RESTORE -> {
+            val itemIdTarget = reminder.itemId
+            if (itemIdTarget != null) {
+                port.applyAutoRestoreForItem(itemIdTarget)
+            }
+        }
+        ReminderEntity.KIND_LIVE_UPDATE -> {
+            if (LiveSessionWindowMath.isEligibleLiveSessionReminder(reminder)) {
+                val endAtMillis = LiveSessionWindowMath.computeWindowEndEpochMillis(
+                    reminder = reminder,
+                    startEpochMillis = nowMillis,
+                    zone = zone,
+                )
+                if (endAtMillis != null && endAtMillis > nowMillis) {
+                    runSuspendCatching {
+                        port.startScheduledLiveSession(
+                            checklistId = reminder.checklistId,
+                            endAtMillis = endAtMillis,
+                            itemId = reminder.itemId,
+                            iconEmoji = reminder.liveIconEmoji,
+                        )
+                    }
+                }
+            }
+        }
+        else -> {
+            val targetLiveSchedule = runSuspendCatching {
+                port.getTargetLiveUpdateSchedule(reminder.checklistId, reminder.itemId)
+            }.getOrNull()
+            val activeSessions = runSuspendCatching {
+                port.readActiveLiveSessions()
+            }.getOrDefault(emptyList())
+            val decision = resolveReminderFireLiveOverrideDecision(
+                firingReminder = reminder,
+                targetLiveSchedule = targetLiveSchedule,
+                activeSessions = activeSessions,
+                nowMillis = nowMillis,
+                zone = zone,
+            )
+            when (decision.action) {
+                ReminderFireNotificationAction.OVERRIDE_WITH_ALWAYS_ON_LIVE -> {
+                    val liveSchedule = decision.liveSchedule
+                    if (liveSchedule != null) {
+                        runSuspendCatching {
+                            port.startAlwaysOnLiveSession(
+                                checklistId = liveSchedule.checklistId,
+                                itemId = liveSchedule.itemId,
+                                iconEmoji = liveSchedule.liveIconEmoji,
+                            )
+                        }
+                    }
+                }
+                ReminderFireNotificationAction.OVERRIDE_WITH_WINDOWED_LIVE,
+                ReminderFireNotificationAction.OVERRIDE_WITH_LEGACY_LIVE -> {
+                    val liveSchedule = decision.liveSchedule
+                    val endAtMillis = decision.windowEndEpochMillis
+                    if (liveSchedule != null && endAtMillis != null && endAtMillis > nowMillis) {
+                        runSuspendCatching {
+                            port.startScheduledLiveSession(
+                                checklistId = liveSchedule.checklistId,
+                                endAtMillis = endAtMillis,
+                                itemId = liveSchedule.itemId,
+                                iconEmoji = liveSchedule.liveIconEmoji,
+                            )
+                        }
+                    }
+                }
+                ReminderFireNotificationAction.OVERRIDE_REFRESH_ACTIVE_SESSION -> {
+                    runSuspendCatching {
+                        port.refreshActiveLiveSessions()
+                    }
+                }
+                ReminderFireNotificationAction.SEND_STANDARD_NOTIFICATION -> {
+                    port.sendStandardReminderNotification(reminder)
+                }
+            }
+        }
+    }
+    port.syncWidgetsNow()
+    port.syncLiveUpdatesNow()
+}
 
 class ReminderBroadcastReceiver : BroadcastReceiver() {
 
@@ -33,93 +275,99 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
 
             when (action) {
                 ACTION_FIRE_REMINDER -> {
-                    if (reminderId <= 0L) return@withBroadcastWakeLock
-                    val reminder = reminderDao.getReminderById(reminderId) ?: return@withBroadcastWakeLock
-                    if (!reminder.isEnabled) return@withBroadcastWakeLock
-                    if (LiveSessionWindowMath.isAlwaysOnLiveReminder(reminder)) {
-                        ReminderScheduler.cancelReminder(appContext, reminder.id)
-                        repository.syncLiveUpdatesNow()
-                        return@withBroadcastWakeLock
-                    }
+                    val prefsRepo = UserPreferencesRepository(appContext)
+                    val firePort = object : ReminderFirePort {
+                        override suspend fun getReminderById(reminderId: Long): ReminderEntity? =
+                            reminderDao.getReminderById(reminderId)
 
-                    val maskedDays = reminder.repeatDaysBitmask and ReminderFormatter.DAILY_MASK
-                    if (maskedDays == 0) {
-                        // One-time reminder (including specific-date): auto-disable and clear targetDate after firing.
-                        reminderDao.disableAndClearTargetDate(reminder.id)
-                    } else {
-                        // Recurring reminder: compute and schedule next occurrence.
-                        val nextTrigger = ReminderScheduler.computeNextTriggerEpochMillis(
-                            hour = reminder.hour,
-                            minute = reminder.minute,
-                            repeatDaysBitmask = maskedDays
-                        )
-                        val updated = reminder.copy(
-                            isEnabled = true,
-                            triggerEpochMillis = nextTrigger
-                        )
-                        reminderDao.setReminderEnabled(
-                            id = updated.id,
-                            isEnabled = true,
-                            triggerEpochMillis = nextTrigger
-                        )
-                        ReminderScheduler.scheduleReminder(appContext, updated)
-                    }
+                        override suspend fun getTargetLiveUpdateSchedule(
+                            checklistId: Long,
+                            itemId: Long?,
+                        ): ReminderEntity? = if (itemId == null) {
+                            reminderDao.getChecklistLevelSchedule(checklistId, ReminderEntity.KIND_LIVE_UPDATE)
+                        } else {
+                            reminderDao.getItemLevelReminder(itemId, ReminderEntity.KIND_LIVE_UPDATE)
+                        }
 
-                    when (reminder.scheduleKind) {
-                        ReminderEntity.KIND_AUTO_RESTORE -> {
-                            val itemIdTarget = reminder.itemId
-                            if (itemIdTarget != null) {
-                                repository.applyAutoRestoreForItem(itemIdTarget)
-                            }
+                        override suspend fun readActiveLiveSessions(): List<ActiveLiveSessionRecord> =
+                            prefsRepo.readActiveLiveSessions()
+
+                        override suspend fun disableAndClearTargetDate(reminderId: Long) {
+                            reminderDao.disableAndClearTargetDate(reminderId)
                         }
-                        ReminderEntity.KIND_LIVE_UPDATE -> {
-                            if (LiveSessionWindowMath.isEligibleLiveSessionReminder(reminder)) {
-                                val nowMillis = System.currentTimeMillis()
-                                val endAtMillis = LiveSessionWindowMath.computeWindowEndEpochMillis(
-                                    reminder = reminder,
-                                    startEpochMillis = nowMillis,
-                                )
-                                if (endAtMillis != null && endAtMillis > nowMillis) {
-                                    runSuspendCatching {
-                                        LiveSessionCoordinator.startScheduledSession(
-                                            context = appContext,
-                                            checklistId = reminder.checklistId,
-                                            endAtMillis = endAtMillis,
-                                            itemId = reminder.itemId,
-                                            iconEmoji = reminder.liveIconEmoji,
-                                        )
-                                    }
-                                }
-                            }
+
+                        override suspend fun setReminderEnabled(
+                            reminderId: Long,
+                            isEnabled: Boolean,
+                            triggerEpochMillis: Long,
+                        ) {
+                            reminderDao.setReminderEnabled(reminderId, isEnabled, triggerEpochMillis)
                         }
-                        else -> {
-                            val didNotify = NotificationHelper.evaluateAndNotifyIfNeeded(
+
+                        override fun scheduleReminder(reminder: ReminderEntity) {
+                            ReminderScheduler.scheduleReminder(appContext, reminder)
+                        }
+
+                        override fun cancelReminder(reminderId: Long) {
+                            ReminderScheduler.cancelReminder(appContext, reminderId)
+                        }
+
+                        override suspend fun applyAutoRestoreForItem(itemId: Long) {
+                            repository.applyAutoRestoreForItem(itemId)
+                        }
+
+                        override suspend fun sendStandardReminderNotification(reminder: ReminderEntity): Boolean =
+                            NotificationHelper.evaluateAndNotifyIfNeeded(
                                 context = appContext,
                                 reminder = reminder,
-                                isTestNotification = false
+                                isTestNotification = false,
                             )
-                            if (didNotify && LiveSessionWindowMath.isEligibleLiveSessionReminder(reminder)) {
-                                val nowMillis = System.currentTimeMillis()
-                                val endAtMillis = LiveSessionWindowMath.computeWindowEndEpochMillis(
-                                    reminder = reminder,
-                                    startEpochMillis = nowMillis,
-                                )
-                                if (endAtMillis != null && endAtMillis > nowMillis) {
-                                    runSuspendCatching {
-                                        LiveSessionCoordinator.startScheduledSession(
-                                            context = appContext,
-                                            checklistId = reminder.checklistId,
-                                            endAtMillis = endAtMillis,
-                                            itemId = reminder.itemId,
-                                            iconEmoji = reminder.liveIconEmoji,
-                                        )
-                                    }
-                                }
-                            }
+
+                        override suspend fun startAlwaysOnLiveSession(
+                            checklistId: Long,
+                            itemId: Long?,
+                            iconEmoji: String?,
+                        ) {
+                            LiveSessionCoordinator.startAlwaysOnSession(
+                                context = appContext,
+                                checklistId = checklistId,
+                                itemId = itemId,
+                                iconEmoji = iconEmoji,
+                            )
+                        }
+
+                        override suspend fun startScheduledLiveSession(
+                            checklistId: Long,
+                            endAtMillis: Long,
+                            itemId: Long?,
+                            iconEmoji: String?,
+                        ) {
+                            LiveSessionCoordinator.startScheduledSession(
+                                context = appContext,
+                                checklistId = checklistId,
+                                endAtMillis = endAtMillis,
+                                itemId = itemId,
+                                iconEmoji = iconEmoji,
+                            )
+                        }
+
+                        override suspend fun refreshActiveLiveSessions() {
+                            LiveSessionCoordinator.syncAllActiveSessionsNow(appContext)
+                        }
+
+                        override suspend fun syncWidgetsNow() {
+                            repository.syncWidgetsNow()
+                        }
+
+                        override suspend fun syncLiveUpdatesNow() {
+                            repository.syncLiveUpdatesNow()
                         }
                     }
-                    repository.syncWidgetsNow()
-                    repository.syncLiveUpdatesNow()
+                    executeFireReminder(
+                        reminderId = reminderId,
+                        port = firePort,
+                        nowMillis = System.currentTimeMillis(),
+                    )
                 }
 
                     ACTION_FIRE_SNOOZE -> {

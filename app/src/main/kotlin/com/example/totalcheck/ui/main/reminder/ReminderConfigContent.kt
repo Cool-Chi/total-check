@@ -88,27 +88,14 @@ internal fun ReminderConfigBody(
     onTargetDateEpochDayChange: (Long?) -> Unit = {},
     onOpenDatePicker: () -> Unit = {},
     liveAlwaysOn: Boolean = false,
-    windowEndHour: Int = 0,
-    windowEndMinute: Int = 0,
-    isEndTimeExpanded: Boolean = false,
-    isEndDirectInputMode: Boolean = false,
-    endSmartTimeState: SmartTimeInputState = SmartTimeInputState(),
-    endInvalidShakeSignal: Int = 0,
+    inheritedStartHour: Int = selectedHour,
+    inheritedStartMinute: Int = selectedMinute,
     onToggleLiveAlwaysOn: (Boolean) -> Unit = {},
-    onToggleEndTimeExpanded: () -> Unit = {},
-    onWindowEndHourChange: (Int) -> Unit = {},
-    onWindowEndMinuteChange: (Int) -> Unit = {},
-    onEndSmartTimeStateChange: (SmartTimeInputState) -> Unit = {},
-    onEnterEndDirectInput: () -> Unit = {},
-    onExitEndDirectInput: (imeWasFocusLost: Boolean) -> Unit = {},
-    onEndDirectInputFocusChanged: (Boolean) -> Unit = {},
     liveIconEmoji: String? = null,
     onLiveIconEmojiChange: (String?) -> Unit = {},
     onEmojiInputFocusChanged: (Boolean) -> Unit = {},
     onLiveHourTick: (Int) -> Unit = {},
     onLiveMinuteTick: (Int) -> Unit = {},
-    onLiveWindowEndHourTick: (Int) -> Unit = {},
-    onLiveWindowEndMinuteTick: (Int) -> Unit = {},
     reliabilityContent: @Composable () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -286,7 +273,13 @@ internal fun ReminderConfigBody(
                             sessionKey = wheelSessionKey,
                             value = selectedHour,
                             rangeSize = 24,
-                            contentDescription = stringResource(R.string.cd_reminder_hour_wheel),
+                            contentDescription = stringResource(
+                                if (isLiveUpdateTab) {
+                                    R.string.cd_reminder_end_hour_wheel
+                                } else {
+                                    R.string.cd_reminder_hour_wheel
+                                }
+                            ),
                             onValueSettled = onHourChange,
                             onCenterTap = openDirectInput,
                             onLiveTickChanged = onLiveHourTick,
@@ -309,7 +302,13 @@ internal fun ReminderConfigBody(
                             value = selectedMinute,
                             rangeSize = 60,
                             enableDualSpeed = true,
-                            contentDescription = stringResource(R.string.cd_reminder_minute_wheel),
+                            contentDescription = stringResource(
+                                if (isLiveUpdateTab) {
+                                    R.string.cd_reminder_end_minute_wheel
+                                } else {
+                                    R.string.cd_reminder_minute_wheel
+                                }
+                            ),
                             onValueSettled = onMinuteChange,
                             onCenterTap = openDirectInput,
                             onLiveTickChanged = onLiveMinuteTick,
@@ -398,50 +397,19 @@ internal fun ReminderConfigBody(
         }
 
         if (isLiveUpdateTab) {
-            // ── Tab 1: 單項目獨立即時動態設定區 (KIND_LIVE_UPDATE) ──
+            // ── Tab 1: 單項目獨立即時動態設定區 (KIND_LIVE_UPDATE，頂部滾輪即結束時間) ──
             ReminderLiveUpdateTabSection(
-                sessionKey = sessionKey,
-                startHour = selectedHour,
-                startMinute = selectedMinute,
+                startHour = inheritedStartHour,
+                startMinute = inheritedStartMinute,
                 isAlwaysOn = liveAlwaysOn,
-                windowEndHour = windowEndHour,
-                windowEndMinute = windowEndMinute,
-                isEndTimeExpanded = isEndTimeExpanded,
-                isEndDirectInputMode = isEndDirectInputMode,
-                endSmartTimeState = endSmartTimeState,
-                endInvalidShakeSignal = endInvalidShakeSignal,
-                repeatMask = repeatMask,
-                selectedTargetDateEpochDay = selectedTargetDateEpochDay,
-                bulkPresetWaveKey = bulkPresetWaveKey,
-                bulkPresetTriggeredAt = bulkPresetTriggeredAt,
-                primaryFocus = primaryFocus,
-                activeCancelSignal = activeCancelSignal,
-                systemImeHideSignal = systemImeHideSignal,
+                windowEndHour = selectedHour,
+                windowEndMinute = selectedMinute,
                 onToggleAlwaysOn = onToggleLiveAlwaysOn,
-                onToggleEndTimeExpanded = onToggleEndTimeExpanded,
-                onWindowEndHourChange = onWindowEndHourChange,
-                onWindowEndMinuteChange = onWindowEndMinuteChange,
-                onEndSmartTimeStateChange = onEndSmartTimeStateChange,
-                onEnterEndDirectInput = onEnterEndDirectInput,
-                onExitEndDirectInput = onExitEndDirectInput,
-                onEndDirectInputFocusChanged = onEndDirectInputFocusChanged,
-                onRepeatMaskChange = onRepeatMaskChange,
-                onTargetDateEpochDayChange = onTargetDateEpochDayChange,
-                onTriggerBulkPresetWave = { triggeredAt ->
-                    bulkPresetTriggeredAt = triggeredAt
-                    bulkPresetWaveKey++
-                },
-                onOpenDatePicker = {
-                    commitBeforeQuickAction()
-                    onOpenDatePicker()
-                },
                 liveIconEmoji = liveIconEmoji,
                 onLiveIconEmojiChange = onLiveIconEmojiChange,
                 onEmojiInputFocusChanged = onEmojiInputFocusChanged,
                 hasExistingLiveUpdate = hasExistingReminder,
                 onDeleteExistingLiveUpdate = onDeleteExisting,
-                onLiveWindowEndHourTick = onLiveWindowEndHourTick,
-                onLiveWindowEndMinuteTick = onLiveWindowEndMinuteTick,
             )
         } else {
             // ── Block C: Four-State LiquidTabBar & Staggered Weekday Circles ──

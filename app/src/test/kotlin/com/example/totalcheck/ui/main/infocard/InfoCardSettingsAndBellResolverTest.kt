@@ -1,11 +1,13 @@
 package com.example.totalcheck.ui.main.infocard
 
+import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistLiveIconEmojiCodec
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -311,6 +313,7 @@ class InfoCardSettingsAndBellResolverTest {
             endAtMillis = 7_201_000L,
             source = LiveSessionSource.MANUAL,
             dismissed = false,
+            isAlwaysOn = false,
         )
         assertTrue(isLiveSessionCurrentlyActive(twoHourManualSession, nowMillis = 7_200_999L))
         assertFalse(isLiveSessionCurrentlyActive(twoHourManualSession, nowMillis = 7_201_000L))
@@ -318,14 +321,14 @@ class InfoCardSettingsAndBellResolverTest {
     }
 
     @Test
-    fun checklistLiveSessionActions_wiresAlwaysOnToggleAndEmojiPickerCallbacks() {
+    fun checklistLiveSessionActions_wiresAlwaysOnToggleAndInlineEmojiCallback() {
         var toggledState: Boolean? = null
-        var emojiPickerOpened = 0
+        val selectedEmojis = ArrayList<String?>()
         val actions = ChecklistLiveSessionActions(
             onStartManualLiveSession = {},
             onStopLiveSession = {},
             onToggleAlwaysOn = { toggledState = it },
-            onOpenEmojiPicker = { emojiPickerOpened += 1 },
+            onSelectLiveIconEmoji = { selectedEmojis.add(it) },
             onNotificationPermissionDenied = {},
         )
 
@@ -333,8 +336,58 @@ class InfoCardSettingsAndBellResolverTest {
         assertEquals(true, toggledState)
         actions.onToggleAlwaysOn(false)
         assertEquals(false, toggledState)
-        actions.onOpenEmojiPicker()
-        assertEquals(1, emojiPickerOpened)
+        actions.onSelectLiveIconEmoji("🎒")
+        actions.onSelectLiveIconEmoji(null)
+        assertEquals(listOf("🎒", null), selectedEmojis)
+    }
+
+    @Test
+    fun resolveChecklistLiveEmojiSlotState_mapsDefaultPrimaryExtraAndCatalogInvariants() {
+        assertEquals(6, CHECKLIST_LIVE_EMOJI_SLOT_COUNT)
+        assertEquals(4, EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS.size)
+        assertEquals(12, EmojiIconRenderer.CHECKLIST_EXTRA_LIVE_EMOJIS.size)
+        assertEquals(16, EmojiIconRenderer.LIVE_ICON_EMOJI_PRESETS.size)
+        assertTrue(
+            EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS.toSet()
+                .intersect(EmojiIconRenderer.CHECKLIST_EXTRA_LIVE_EMOJIS.toSet())
+                .isEmpty(),
+        )
+        assertEquals(
+            EmojiIconRenderer.LIVE_ICON_EMOJI_PRESETS.toSet(),
+            (EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS + EmojiIconRenderer.CHECKLIST_EXTRA_LIVE_EMOJIS).toSet(),
+        )
+
+        val defaultState = resolveChecklistLiveEmojiSlotState(null)
+        assertEquals(0, defaultState.selectedSlotIndex)
+        assertNull(defaultState.trailingSlotEmoji)
+
+        val blankState = resolveChecklistLiveEmojiSlotState("   ")
+        assertEquals(0, blankState.selectedSlotIndex)
+        assertNull(blankState.trailingSlotEmoji)
+
+        val slot1 = resolveChecklistLiveEmojiSlotState("🎒")
+        assertEquals(1, slot1.selectedSlotIndex)
+        assertNull(slot1.trailingSlotEmoji)
+
+        val slot2 = resolveChecklistLiveEmojiSlotState("🔑")
+        assertEquals(2, slot2.selectedSlotIndex)
+        assertNull(slot2.trailingSlotEmoji)
+
+        val slot3 = resolveChecklistLiveEmojiSlotState("💳")
+        assertEquals(3, slot3.selectedSlotIndex)
+        assertNull(slot3.trailingSlotEmoji)
+
+        val slot4 = resolveChecklistLiveEmojiSlotState("☂️")
+        assertEquals(4, slot4.selectedSlotIndex)
+        assertNull(slot4.trailingSlotEmoji)
+
+        val extraSlot = resolveChecklistLiveEmojiSlotState("💊")
+        assertEquals(5, extraSlot.selectedSlotIndex)
+        assertEquals("💊", extraSlot.trailingSlotEmoji)
+
+        val legacyCustomSlot = resolveChecklistLiveEmojiSlotState("🚀")
+        assertEquals(5, legacyCustomSlot.selectedSlotIndex)
+        assertEquals("🚀", legacyCustomSlot.trailingSlotEmoji)
     }
 
     @Test

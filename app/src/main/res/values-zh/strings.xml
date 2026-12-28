@@ -567,6 +567,7 @@
     <string name="reminder_live_always_on_title">24hr 不間斷常駐</string>
     <string name="reminder_live_always_on_subtitle">持續常駐顯示即時動態, 直到手動關閉</string>
     <string name="reminder_live_window_end_time_label">結束時間</string>
+    <string name="reminder_live_start_follows_reminder">開始時間: %1$s (跟隨清點提醒)</string>
     <string name="reminder_live_window_next_day_badge">隔日 %1$s</string>
     <string name="reminder_live_window_same_time_error">結束時間不可與開始時間相同</string>
     <string name="cd_reminder_end_hour_wheel">結束時間小時滾輪</string>
@@ -583,7 +584,7 @@
     <string name="settings_live_update_always_on_armed_status">24hr 常駐待命</string>
     <string name="settings_live_update_always_on_title">24hr 常駐</string>
     <string name="settings_live_update_icon_label">圖示 / Emoji</string>
-    <string name="dialog_checklist_live_emoji_title">清單即時動態圖示</string>
+    <string name="cd_checklist_live_more_emojis">更多即時動態圖示</string>
     <string name="action_start_live_session_2h">啟動即時動態 (2 小時)</string>
     <string name="action_stop_live_session">結束即時動態</string>
     <string name="snackbar_live_session_started">已啟動即時動態 (2 小時)</string>
