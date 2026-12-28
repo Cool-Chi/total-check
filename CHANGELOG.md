@@ -6,6 +6,29 @@
 
 ## [Unreleased]
 
+## [v1.2.7] - 2026-12-28
+
+> 獨立即時動態核心 (`KIND_LIVE_UPDATE`) 與設定體驗重構: 免升 Room `v8` 實現清點提醒/即時動態/自動復原三者完全獨立正交, 支援單項目與清單 24hr 不間斷常駐即時動態與覆蓋一般通知互斥保護, 單項目 `UI-42` 升級為三頁垂直對齊單滾輪設計, 隱藏 `UI-44` 快速偏移列並將清單即時動態收斂至 `UI-22d` 行內圖示與 2 小時/24hr 控制介面.
+
+### 新增與核心架構
+- **獨立即時動態排程類型 (`ReminderEntity.KIND_LIVE_UPDATE`, 免升 Room `v8`)**:
+  - 於 `ReminderEntity` 新增 `KIND_LIVE_UPDATE = "LIVE_UPDATE"`, 使清點提醒 (`KIND_REMINDER`), 即時動態 (`KIND_LIVE_UPDATE`) 與自動復原 (`KIND_AUTO_RESTORE`) 三者完全獨立正交, 儲存或關閉任一設定皆互不覆蓋干擾, 同時完整向後相容升級前既有之 `KIND_REMINDER` 時段即時動態資料.
+  - 支援單項目與清單 **24hr 不間斷常駐即時動態** (`windowEndMinuteOfDay == null`): 單項目於勾選已備並度過 4 秒反悔寬限期收島後仍維持資料庫常駐設定, 待手動取消勾選, 自動復原或裝置重開機後自動重新上島; 超級島與通知欄副標改顯示精簡 `常駐中` / `Always on` 且固定字色不觸發臨期 `+30 分` 延長鈕.
+- **即時動態覆蓋一般提醒通知互斥保護**:
+  - 當 `KIND_REMINDER` 鬧鐘觸發時, 若同目標 (單項目或清單) 已啟用 24hr 常駐, 正處於即時動態有效時段視窗內或已有活躍 Session, 改由即時動態直接覆蓋並刷新上島, 跳過發送一般提醒通知以徹底避免同時彈出雙條通知, 同時維持週期提醒下次鬧鐘正常重排不中斷.
+
+### 介面與互動改善
+- **單項目 `UI-42` 三頁垂直對齊與單滾輪即時動態分頁**:
+  - 預設隱藏 `UI-44` 快速偏移按鈕列 (保留原元件以參數控制供未來可選化, 不動 `TactileDrumWheel` 物理核心).
+  - 單項目 `UI-42` 改為「清點提醒 / 即時動態 / 自動復原」三頁垂直對齊分頁 (`LiquidTabBar`), 切換分頁時滾輪垂直位置零跳動; 中間「即時動態」分頁比照自動復原採右下角儲存與底部關閉按鈕操作, 並簡化為單一「結束時間」滾輪 (開始時間自動承接並跟隨清點提醒時間, 顯示跟隨標示並保留同起訖防呆), 同時內建 24hr 不間斷常駐開關與自訂 Emoji 選擇器; 清單版 `UI-42` 回歸純清點提醒設定.
+- **改版 `UI-22d` 資訊卡「即時通知」設定卡與行內圖示選取**:
+  - 將清單即時動態操作收斂於 `UI-22d`, 提供預設 **2 小時 (`120` 分鐘)** 手動啟用/結束按鈕, 24hr 常駐開關, 以及參考標籤設定卡互動風格之**行內常用圖示列 + 更多 (`...`) 輕量選單** (徹底移除嵌套彈窗), 選取自訂 Emoji 後即時持久化並重繪進行中之超級島.
+- **同步 `UI-16` / `UI-28` 波弧鈴鐺判定與嚴格隔離**:
+  - 清單級 `UI-16` 與單項目級 `UI-28` 鈴鐺同步支援 `KIND_LIVE_UPDATE` (並向後相容舊版提醒即時動態) 顯示 `Icons.Rounded.NotificationsActive`, 同時嚴格維持 `UI-16` 不受單項目即時動態影響之隔離契約與 `ADR-011` 優先序.
+
+### 文件與工程品質
+- **三語系, 元件清冊與純 JVM 測試補強**: 三語系同步補齊並精簡鍵值 (各 566 鍵 0 差集), 同步更新 `docs/COMPONENTS.md`; 補齊 `KIND_LIVE_UPDATE` 正交讀寫, 24hr 常駐單項目/清單生命週期, 通知覆蓋互斥, `UI-42` 三分頁單滾輪, `UI-22d` 行內圖示選取與 `UI-16`/`UI-28` 鈴鐺隔離單元測試 (累計 24 suites / 255 tests 全過, `assembleDebugAndroidTest` 與 `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.6] - 2026-12-28
 
 > 超級島展開態與通知欄焦點卡片原生 `RemoteViews` DIY 重構, 統一單項目與清單等寬中性灰膠囊互動規格, 導入 7 格滑動視窗純定位條並簡化 `UI-22d` 即時通知設定卡.
@@ -169,7 +192,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.6...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.7...HEAD
+[v1.2.7]: https://github.com/Cool-Chi/total-check/compare/v1.2.6...v1.2.7
 [v1.2.6]: https://github.com/Cool-Chi/total-check/compare/v1.2.5...v1.2.6
 [v1.2.5]: https://github.com/Cool-Chi/total-check/compare/v1.2.4...v1.2.5
 [v1.2.4]: https://github.com/Cool-Chi/total-check/compare/v1.2.3...v1.2.4
