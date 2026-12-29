@@ -6,6 +6,29 @@
 
 ## [Unreleased]
 
+## [v1.2.8] - 2026-12-29
+
+> 全 App 統一純白 2D 圖示庫與 `UI-22d` / `UI-42` 體驗升級: 建立 20 組實心/空心成對 XML VectorDrawable 圖示系統與免升 Room `v7` 之 `LiveIconSpec` 編解碼協定, 三層即時動態渲染器全面接入深淺表面自動著色與 1..2 字素簇繪製, 抽出共用 6 格液態圖示軌與向下展開 4x5 分組浮窗, 並重構 `UI-22d` 對齊標籤設定卡雙列骨架與即時倒數互動.
+
+### 新增與核心架構
+- **全 App 統一 20 組純白 2D 圖示庫與免遷移 `LiveIconSpec` 協定**:
+  - 新增純 Kotlin `AppIconCatalog` (4 大語意分組 `MARK`/`CARRY`/`LIFE`/`WORK` x 每組 5 鍵共 20 組, 內建分場景常用清單與舊鍵 `"bolt"`/`"flight"`/`"build"` 相容映射), 40 支標準 `24dp` 實心/空心成對 XML VectorDrawable (`ic_app_<key>_solid/outlined.xml`), 以及 `AppIconDrawableRegistry` 資源映射表.
+  - 新增免升 Room `v8` 之 `LiveIconSpec` Token 協定 (`null` 預設鈴鐺 / `icon:<key>` 圖示庫 / `text:<1..2字素簇>` 自訂文字或 Emoji), 舊資料庫與舊備份殘留之裸 Emoji 自動回退為預設鈴鐺; 同步更新 `ChecklistTransferCodec` / `AppBackupCodec` 與 `ReminderRepository` 完整保留 `icon:` 與 `text:` Token.
+- **三層即時動態渲染器接入深淺面自動著色與清單彈性時長後端**:
+  - 新增 `LiveIconBitmapRenderer` 離線繪製 `96x96 ARGB_8888` 透明底 Bitmap (深色表面著純白 `#FFFFFF`, 淺色通知表面著深灰 `#1C1C1E`, 彩色 Emoji 保留原色; 支援 1 字居中與 2 字縮放粗體置中).
+  - `LiveSessionCoordinator` 全路徑接入 `LiveIconSpec` 規範化, 新增 `DURATION_1_HOUR_MINUTES` (`60L`) / `DURATION_4_HOURS_MINUTES` (`240L`) 常數與 `stopSession(..., disableAlwaysOnSchedule = true)` 常駐單鍵安全收尾契約; `HyperIslandLiveRenderer`, `Android16LiveUpdateRenderer` 與 `LegacyOngoingLiveRenderer` 全面改用 `LiveIconBitmapRenderer` 並完整保留 HyperOS 3 DIY Mode 與 7 格定位條契約.
+
+### 介面與互動改善
+- **全 App 共用圖示選取原語 (`AppIconPickerRow` & `AppIconLibraryPopup`) 與標籤系統統一**:
+  - 將標籤圖示來源 (`TagIconCatalog`) 全面切換至統一 20 組 VectorDrawable (全域實心 / 清單空心), 抽出共用 6 格非滑動雙彈簧液態軌道 `AppIconPickerRow` (支援純圖示模式與含預設鈴鐺模式, 第 6 格支援非常用圖示或 1..2 字預覽高亮) 與向下展開優先 4x5 分組捲動浮窗 `AppIconLibraryPopup`, 並移除舊 `LiquidFixedTagIconRow.kt` 與 `MoreTagIconsPopup.kt`.
+- **重構 `UI-22d` 清單即時通知設定卡對齊標籤卡骨架**:
+  - 採上列左側三段式時長選取器 (`1 時` / `4 時` / `常駐`) 與進行中單行等寬數字 (`tnum`) `HH:MM:SS` 即時倒數 / `常駐進行中` 狀態顯示, 上列右側配置「啟動 / 結束」操作鈕, 下列直接掛載共用 6 格液態圖示軌 (預設鈴鐺 + 清單常用 4 鍵 + 更多浮窗), 切換圖示即時刷新超級島.
+- **整合 `UI-42` 單項目即時動態共用圖示軌與 2 字自訂輸入框**:
+  - 移除舊 16 顆橫向捲動 Emoji 膠囊列, 改為掛載共用 `AppIconPickerRow` (預設鈴鐺 + 單項目常用 4 鍵 + 更多浮窗) 並於下方保留單行 1..2 字素簇自訂文字/Emoji 輸入框與清除鈕, 維持 `UI-42` 三分頁頂部滾輪垂直對齊不位移.
+
+### 文件與工程品質
+- **三語系, 治理文件同步與測試補強**: 三語系同步更新為 598 鍵 (`595 <string> + 3 <string-array>`, 0 差集); 同步更新 `docs/ARCHITECTURE.md`, `docs/DATA_CONTRACTS.md`, `docs/COMPONENTS.md`, `docs/DESIGN_SYSTEM.md`, `docs/decisions/ADR-010.md` 與 `ADR-016.md`; 新增 5 支測試檔 (`AppIconCatalogTest`, `LiveIconSpecTest`, `LiveIconBitmapRendererTest`, `StandardLiveRenderersIconTest`, `AppIconPickerAndTagCatalogTest`) 搭配 Robolectric `@GraphicsMode(NATIVE)` 真實像素驗證 (累計 29 suites / 276 tests 全過, `assembleDebugAndroidTest` 與 `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.7] - 2026-12-28
 
 > 獨立即時動態核心 (`KIND_LIVE_UPDATE`) 與設定體驗重構: 免升 Room `v8` 實現清點提醒/即時動態/自動復原三者完全獨立正交, 支援單項目與清單 24hr 不間斷常駐即時動態與覆蓋一般通知互斥保護, 單項目 `UI-42` 升級為三頁垂直對齊單滾輪設計, 隱藏 `UI-44` 快速偏移列並將清單即時動態收斂至 `UI-22d` 行內圖示與 2 小時/24hr 控制介面.
@@ -192,7 +215,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.7...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.8...HEAD
+[v1.2.8]: https://github.com/Cool-Chi/total-check/compare/v1.2.7...v1.2.8
 [v1.2.7]: https://github.com/Cool-Chi/total-check/compare/v1.2.6...v1.2.7
 [v1.2.6]: https://github.com/Cool-Chi/total-check/compare/v1.2.5...v1.2.6
 [v1.2.5]: https://github.com/Cool-Chi/total-check/compare/v1.2.4...v1.2.5

@@ -7,11 +7,11 @@
 | :--- | :--- |
 | **專案名稱** | TotalCheck (繁中顯示: **隨身清點板**) |
 | **Application ID** | `com.example.totalcheck` |
-| **目前版本** | `v1.2.7` (`versionCode = 10207`) |
-| **當前階段** | `v1.2.7` 正式封版完成 (新增 `ReminderEntity.KIND_LIVE_UPDATE` 使清點提醒/即時動態/自動復原三者完全獨立正交且免升 Room `v8`, 支援單項目與清單 24hr 不間斷常駐即時動態並於單項目勾選已備 4 秒反悔收島後維持設定待未備或重開機自動回島, 隱藏 `UI-44` 快速偏移列保留未來可選化, 單項目 `UI-42` 重構為三頁垂直對齊分頁並將中間「即時動態」改為單一結束時間滾輪承接清點提醒開始時間且採比照自動復原之儲存/關閉互動, 新增即時動態覆蓋一般提醒通知互斥保護避免重複觸發雙通知, 清單即時動態收斂至 `UI-22d` 提供 2 小時啟用鈕, 24hr 常駐開關與行內常用圖示列加更多選單並移除嵌套彈窗, 同步 `UI-16`/`UI-28` 波弧鈴鐺判定與隔離) |
+| **目前版本** | `v1.2.8` (`versionCode = 10208`) |
+| **當前階段** | `v1.2.8` 正式封版完成 (建立全 App 統一 20 組 4x5 語意純白 2D 實心/空心 XML VectorDrawable 圖示庫與免升 Room `v7` 之 `LiveIconSpec` `icon:`/`text:` 編解碼協定, 三層即時動態渲染器全面接入 `LiveIconBitmapRenderer` 實現深淺通知表面自動著色與舊版裸 Emoji 自動回退預設鈴鐺, 抽出全 App 共用 6 格非滑動液態圖示軌 `AppIconPickerRow` 與向下展開優先 4x5 分組捲動浮窗 `AppIconLibraryPopup`, 重構 `UI-22d` 對齊標籤設定卡雙列骨架並提供 `1 時`/`4 時`/`常駐` 分段選取器與 `HH:MM:SS` 即時倒數, 整合 `UI-42` 單項目即時動態共用圖示軌與 1..2 字素簇自訂文字/Emoji 輸入框, 並完成 `docs/` 分冊對齊) |
 | **工具鏈與建置** | AGP `9.0.1`, Kotlin Compose `2.3.20`, KSP `2.3.6`, Compose BOM `2026.03.01`, Room `2.8.5`, DataStore `1.3.0`, `hyperisland_kit` `0.4.5` (核准純離線套件), JVM 17, `minSdk 26` / `targetSdk 36` / `compileSdk 36`, Release R8 + ShrinkResources, `app/compose_stability.conf` |
-| **現行實測基準** | `.kt` 214 支 (`main` 187 / `test` 26 / `androidTest` 1); 單元測試 24 suites / 255 tests (0 failures, 含真實 SQLite Room Migration `v1->v7`, `ChecklistDao`, file-backed DataStore, `KIND_LIVE_UPDATE` 正交排程與 24hr 常駐生命週期/覆蓋通知互斥測試, 超級島日/夜間原生 `RemoteViews` DIY 展開卡片、7 格滑動視窗純定位條、`64dp×34dp` 等寬膠囊與 Robolectric `miui.focus.*` extras 合併契約, 滾輪無鎖單手勢物理/非重組 Ref 同步, `UI-42` 三分頁單滾輪與 `UI-22d` 2hr/24hr/行內圖示選取測試, 以及 `UI-16`/`UI-28` 動態波弧鈴鐺隔離契約); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `v7` `exportSchema = true` (`app/schemas/`); 三語系 566 鍵 (`563 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 57 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
-| **最後更新** | 2026-12-28 |
+| **現行實測基準** | `.kt` 223 支 (`main` 191 / `test` 31 / `androidTest` 1); 單元測試 29 suites / 276 tests (0 failures, 含真實 SQLite Room Migration `v1->v7`, `ChecklistDao`, file-backed DataStore, 統一 20 組圖示目錄與 `LiveIconSpec` 編解碼/2 字素簇截斷, Robolectric `@GraphicsMode(NATIVE)` 40 支 VectorDrawable 與三層渲染器深淺面 `#FFFFFF`/`#1C1C1E` 像素著色驗證, `KIND_LIVE_UPDATE` 正交排程與 24hr 常駐/60m/240m 彈性時長契約, 超級島日/夜間原生 `RemoteViews` DIY 展開卡片、7 格滑動視窗純定位條與 `miui.focus.*` extras 合併契約, 滾輪無鎖單手勢物理/非重組 Ref 同步, `UI-42` 三分頁單滾輪與 `UI-22d` 雙列時長倒數/共用圖示軌測試, 以及 `UI-16`/`UI-28` 動態波弧鈴鐺隔離契約); `assembleDebugAndroidTest`, `lintDebug` (0 Errors) 與 `assembleRelease` (R8) 全數通過; 靜態守門 7 項日常 + Guard 8 (`-Release`) 全綠 (含 Guard 1 `-CheckMergedManifest`, Guard 3 遞迴排除註解掃描, Guard 6 0 豁免 0 債務); Room `v7` `exportSchema = true` (`app/schemas/`); 三語系 598 鍵 (`595 <string> + 3 <string-array>`) 100% 對齊且非空/佔位符一致; 現役 UI 元件 57 項; 離線權限 8 項 (0 `INTERNET`); ADR 19 筆 |
+| **最後更新** | 2026-12-29 |
 
 ---
 
@@ -48,6 +48,7 @@
 | **v1.2.5** | `v1.2.5` | 實機體驗與發版管線收尾: 3D 時間滾輪 (`UI-43`) 改寫無鎖單手勢狀態機與自然慣性衰減物理, 並以非重組純 Kotlin Ref 即時鎖定未停穩確認讀值; 單項目臨期改採左側中性系統灰純文字膠囊 (`#3E3E40`) 與右側 `✓`/`↶` 深色玻璃細邊框圓鈕; 修復清單鈴鐺 (`UI-16`) 誤顯波弧並清理關閉提醒後之殘留欄位; 強化 `.github/workflows/release.yml` 併發排隊與草稿發版流程 | 已完成 | 無 |
 | **v1.2.6** | `v1.2.6` | 超級島展開態原生 `RemoteViews` DIY 重構與 `UI-22d` 簡化: 建立日/夜間焦點卡片版面 (`live_island_card_dark/light.xml`) 與 `64dp×34dp` 等寬中性深灰純文字膠囊, 單項目與清單上半部副標全面對齊且臨期 `+30 分` 固定浮現於 `已備` 左側, 清單下半部改採等寬圓角 Chevron 切換鈕與 7 格滑動視窗純定位條並於剩餘 <= 1 項自動收合, 自 `UI-22d` 移除進度樣式切換 UI (保留 DataStore 與 JSON 備份向後相容) 並同步治理文件 | 已完成 | 無 |
 | **v1.2.7** | `v1.2.7` | 獨立即時動態核心 (`KIND_LIVE_UPDATE`) 與互動體驗重構: 免升 Room `v8` 實現清點提醒/即時動態/自動復原三者完全獨立正交, 支援單項目與清單 24hr 不間斷常駐即時動態與勾選已備 4 秒反悔收島後保留設定自動回島, 隱藏 `UI-44` 快速偏移列, 單項目 `UI-42` 重構為三頁垂直對齊分頁並將中間「即時動態」改為單一結束時間滾輪承接清點提醒開始時間, 新增即時動態覆蓋一般提醒通知互斥保護, 清單即時動態收斂至 `UI-22d` (2 小時啟用鈕, 24hr 常駐開關與行內常用圖示列加更多選單) 並同步 `UI-16`/`UI-28` 波弧鈴鐺判定 | 已完成 | 無 |
+| **v1.2.8** | `v1.2.8` | 全 App 統一純白 2D 圖示庫與 `UI-22d` / `UI-42` 體驗升級: 建立 20 組 (4x5 語意分組, 40 支實心/空心 XML VectorDrawable) 統一圖示庫與免升 Room `v7` 之 `LiveIconSpec` (`icon:`/`text:` 1..2 字素簇, 舊裸 Emoji 自動回退預設鈴鐺), 三層即時動態渲染器接入 `LiveIconBitmapRenderer` 深淺面自動著色與 60m/240m/常駐收尾契約, 抽出共用 `AppIconPickerRow` 與向下展開 4x5 `AppIconLibraryPopup`, 重構 `UI-22d` 對齊標籤卡雙列骨架 (`1 時`/`4 時`/`常駐` 與 `HH:MM:SS` 即時倒數) 並整合 `UI-42` 共用圖示軌與 2 字自訂輸入框 | 已完成 | 無 |
 
 > 已完成里程碑 (`v1.1.0` Phase 1~9, `v1.2.0` Phase 0~4) 之詳細 Checklist 與檔案快照僅留本機歸檔 (`docs/archive/PROJECT_STATE_ARCHIVE.md`, 未入版控); 各版變更與測試規模見 `CHANGELOG.md` (歷史見 `docs/archive/CHANGELOG_ARCHIVE.md`).
 
@@ -71,19 +72,19 @@
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/` | `MainViewModel` 狀態切片, 樂觀佇列, 標籤 / 備份 / 即時動態協作, 主畫面根容器 (`UI-01`), 標題列 (`UI-03`~`UI-06`), 骨架屏 (`UI-02`) 與延後浮層 Activity (`UI-50`) |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/tabbar/` | 頁籤列 (`UI-07`~`UI-10`), 拖曳排序與動態擴容 |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/list/` | 雙向堆疊零重組列表 (`UI-23`), 項目膠囊卡片, 行內編輯置中, 拖曳排序與長按刪除 |
-| `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/` | 進度資訊卡 (`UI-11`~`UI-18`), 1:1 推移設定面板 (`UI-19`~`UI-22c`) 與手動上島操作區 |
+| `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/` | 進度資訊卡 (`UI-11`~`UI-18`), 1:1 推移設定面板 (`UI-19`~`UI-22d`) 與 `UI-22d` 雙列即時通知設定卡 (時長分段選取, `HH:MM:SS` 即時倒數與共用圖示軌) |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/input/` | 底部快速輸入列 (`UI-35`), 語音輸入按鈕與剪貼簿匯入接線 |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/speech/` | 純離線語音辨識控制器, 語系比對與 Android 13+ 模型診斷 |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/` | 提醒設定彈窗 (`UI-42`), 3D 時間滾輪 (`UI-43`), 即時動態時段視窗, 可靠度健檢與延後介面 |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/colorpicker/` | 雙角色自訂色彩彈窗 (`UI-47d`, Guard 3 唯一色盤白名單) 與即時預覽 |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/tactile/` | 滑出取消按壓修飾符 (`ADR-009`), 段落感觸覺波形引擎與純離線 16 語意操作音效 |
-| `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/` | 記憶鍵盤高度彈窗宿主 (`UI-37`), 清單 / 標籤 / 新增彈窗與隱藏即時動態診斷面板 (`UI-52`) |
+| `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/` | 記憶鍵盤高度彈窗宿主 (`UI-37`), 清單 / 標籤 / 新增彈窗, 全 App 共用圖示選取原語 (`AppIconPickerRow`, `AppIconLibraryPopup`), 標籤圖示門面 (`TagIconCatalog`) 與隱藏即時動態診斷面板 (`UI-52`) |
 | `app/src/main/kotlin/com/example/totalcheck/ui/main/settings/global/` | 全域設定面板 (`UI-47c`), 常駐快速新增設定卡 (`UI-51`) 與全量備份還原介面 |
-| `app/src/main/kotlin/com/example/totalcheck/data/common/` | `runSuspendCatching` 防吞取消工具與 32 位元位移 `PendingIntent` 編碼 |
+| `app/src/main/kotlin/com/example/totalcheck/data/common/` | `runSuspendCatching` 防吞取消工具, 32 位元位移 `PendingIntent` 編碼與全 App 20 組實心/空心 VectorDrawable 映射表 (`AppIconDrawableRegistry`) |
 | `app/src/main/kotlin/com/example/totalcheck/data/io/` | SAF 串流讀取與 `2 MB` 上限防 OOM 工具 |
-| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/` | 跨午夜時段計算, 三層策略降級渲染器, `LiveSessionCoordinator`, 常駐快速新增與廣播接收器 |
+| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/` | 跨午夜時段計算, 三層策略降級渲染器, 深淺通知表面與 1..2 字素簇離線圖示繪製器 (`LiveIconBitmapRenderer`), `LiveSessionCoordinator`, 常駐快速新增與廣播接收器 |
 | `app/src/main/kotlin/com/example/totalcheck/data/local/` | Room `v7` 資料庫單例, 實體, DAO 與無損遷移鏈 |
-| `app/src/main/kotlin/com/example/totalcheck/data/model/` | 純 Kotlin 雙層標籤模型 (`#list:` Token 與 JSON 編解碼) |
+| `app/src/main/kotlin/com/example/totalcheck/data/model/` | 純 Kotlin 雙層標籤模型 (`#list:` Token 與 JSON 編解碼), 全 App 統一圖示目錄 (`AppIconCatalog`) 與即時動態免遷移圖示協定 (`LiveIconSpec`) |
 | `app/src/main/kotlin/com/example/totalcheck/data/parser/` | 零 `android.*` 依賴之雙模式文字解析器與清單 / 全量備份編解碼器 |
 | `app/src/main/kotlin/com/example/totalcheck/data/preferences/` | Preferences DataStore, 備份偏好分流與同步冷啟動語系快取 |
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/` | 精準鬧鐘排程, 格式化, 可靠度健檢, 喚醒鎖與背景廣播接收器 |
