@@ -100,7 +100,7 @@ fun CapsuleProgressModule(
     activeLiveSession: ActiveLiveSessionRecord? = null,
     activeChecklistLiveUpdate: ReminderEntity? = null,
     checklistLiveIconEmoji: String? = null,
-    onStartManualLiveSession: () -> Unit = {},
+    onStartManualLiveSession: (Long) -> Unit = {},
     onStopLiveSession: () -> Unit = {},
     onToggleChecklistAlwaysOnLiveUpdate: (Boolean) -> Unit = {},
     onSelectChecklistLiveIconEmoji: (String?) -> Unit = {},

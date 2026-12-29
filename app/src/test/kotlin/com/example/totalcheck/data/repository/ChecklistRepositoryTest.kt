@@ -697,11 +697,11 @@ class ChecklistRepositoryTest {
             onlyIfUnchecked = true,
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 540,
-            liveIconEmoji = "🎒",
+            liveIconEmoji = "icon:luggage",
         ).reminder
         assertTrue(validWindowRem.liveUpdateEnabled)
         assertEquals(540, validWindowRem.windowEndMinuteOfDay)
-        assertEquals("🎒", validWindowRem.liveIconEmoji)
+        assertEquals("icon:luggage", validWindowRem.liveIconEmoji)
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
 
         val validItemWindowRem = h.repo.upsertReminder(
@@ -714,11 +714,11 @@ class ChecklistRepositoryTest {
             scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 555,
-            liveIconEmoji = "🔑",
+            liveIconEmoji = "icon:key",
         ).reminder
         assertTrue(validItemWindowRem.liveUpdateEnabled)
         assertEquals(555, validItemWindowRem.windowEndMinuteOfDay)
-        assertEquals("🔑", validItemWindowRem.liveIconEmoji)
+        assertEquals("icon:key", validItemWindowRem.liveIconEmoji)
 
         val autoRestoreRem = h.repo.upsertReminder(
             checklistId = listId,
@@ -763,7 +763,7 @@ class ChecklistRepositoryTest {
                             repeatDaysBitmask = ReminderFormatter.DAILY_MASK,
                             liveUpdateEnabled = true,
                             windowEndMinuteOfDay = 30,
-                            liveIconEmoji = "🌙",
+                            liveIconEmoji = "text:🌙",
                         ),
                         TransferReminderSpec(
                             itemLocalId = 1,
@@ -773,7 +773,7 @@ class ChecklistRepositoryTest {
                             scheduleKind = "REMINDER",
                             liveUpdateEnabled = true,
                             windowEndMinuteOfDay = 510,
-                            liveIconEmoji = "🔑",
+                            liveIconEmoji = "icon:key",
                         ),
                     ),
                 )
@@ -786,10 +786,10 @@ class ChecklistRepositoryTest {
         val restoredItemRem = restoredReminders.first { it.itemId != null }
         assertTrue(restoredChecklistRem.liveUpdateEnabled)
         assertEquals(30, restoredChecklistRem.windowEndMinuteOfDay)
-        assertEquals("🌙", restoredChecklistRem.liveIconEmoji)
+        assertEquals("text:🌙", restoredChecklistRem.liveIconEmoji)
         assertTrue(restoredItemRem.liveUpdateEnabled)
         assertEquals(510, restoredItemRem.windowEndMinuteOfDay)
-        assertEquals("🔑", restoredItemRem.liveIconEmoji)
+        assertEquals("icon:key", restoredItemRem.liveIconEmoji)
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
 
         // Background receiver direct sync hook
@@ -840,7 +840,7 @@ class ChecklistRepositoryTest {
             minute = 0,
             repeatDaysBitmask = 0,
             windowEndMinuteOfDay = null,
-            liveIconEmoji = "💳",
+            liveIconEmoji = "icon:wallet",
         ).reminder
 
         assertEquals("LIVE_UPDATE", itemAlwaysOn.scheduleKind)
@@ -848,7 +848,7 @@ class ChecklistRepositoryTest {
         assertTrue(itemAlwaysOn.liveUpdateEnabled)
         assertNull(itemAlwaysOn.windowEndMinuteOfDay)
         assertEquals(0L, itemAlwaysOn.triggerEpochMillis)
-        assertEquals("💳", itemAlwaysOn.liveIconEmoji)
+        assertEquals("icon:wallet", itemAlwaysOn.liveIconEmoji)
         assertTrue("24hr always-on must not schedule ringing alarm", h.ports.scheduled.isEmpty())
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("live_update_notify"))
 
@@ -925,13 +925,13 @@ class ChecklistRepositoryTest {
             minute = 0,
             repeatDaysBitmask = 0,
             windowEndMinuteOfDay = null,
-            liveIconEmoji = "🎒",
+            liveIconEmoji = "icon:luggage",
         ).reminder
         assertEquals("LIVE_UPDATE", checklistAlwaysOn.scheduleKind)
         assertTrue(checklistAlwaysOn.isEnabled)
         assertTrue(checklistAlwaysOn.liveUpdateEnabled)
         assertNull(checklistAlwaysOn.windowEndMinuteOfDay)
-        assertEquals("🎒", checklistAlwaysOn.liveIconEmoji)
+        assertEquals("icon:luggage", checklistAlwaysOn.liveIconEmoji)
         assertTrue(h.ports.scheduled.isEmpty())
         assertNotNull(h.reminderDao.getChecklistLevelSchedule(listId, "REMINDER"))
         assertNotNull(h.reminderDao.getChecklistLevelSchedule(listId, "LIVE_UPDATE"))
@@ -965,7 +965,7 @@ class ChecklistRepositoryTest {
                     scheduleKind = "LIVE_UPDATE",
                     liveUpdateEnabled = true,
                     windowEndMinuteOfDay = null,
-                    liveIconEmoji = "🎒",
+                    liveIconEmoji = "icon:luggage",
                 ),
                 TransferReminderSpec(
                     itemLocalId = 1,
@@ -977,7 +977,7 @@ class ChecklistRepositoryTest {
                     scheduleKind = "LIVE_UPDATE",
                     liveUpdateEnabled = true,
                     windowEndMinuteOfDay = 600,
-                    liveIconEmoji = "🔑",
+                    liveIconEmoji = "icon:key",
                 ),
             ),
         )
@@ -994,7 +994,7 @@ class ChecklistRepositoryTest {
         assertTrue(alwaysOn.liveUpdateEnabled)
         assertNull(alwaysOn.windowEndMinuteOfDay)
         assertEquals(0L, alwaysOn.triggerEpochMillis)
-        assertEquals("🎒", alwaysOn.liveIconEmoji)
+        assertEquals("icon:luggage", alwaysOn.liveIconEmoji)
 
         assertEquals("LIVE_UPDATE", finite.scheduleKind)
         assertTrue(finite.isEnabled)
@@ -1034,7 +1034,7 @@ class ChecklistRepositoryTest {
             minute = 0,
             repeatDaysBitmask = 62,
             windowEndMinuteOfDay = 600,
-            liveIconEmoji = "💊",
+            liveIconEmoji = "icon:medical",
         ).reminder
 
         // 2. Update item KIND_REMINDER to 09:15 daily -> paired finite KIND_LIVE_UPDATE syncs start/repeat in same tx
@@ -1058,7 +1058,7 @@ class ChecklistRepositoryTest {
         assertEquals(15, syncedLive.minute)
         assertEquals(127, syncedLive.repeatDaysBitmask)
         assertEquals(600, syncedLive.windowEndMinuteOfDay)
-        assertEquals("💊", syncedLive.liveIconEmoji)
+        assertEquals("icon:medical", syncedLive.liveIconEmoji)
         assertTrue(syncedLive.triggerEpochMillis > initialNow)
         assertEquals(listOf(syncedResult.reminder.id, syncedLive.id), h.ports.scheduled.map { it.id })
         assertTrue(h.events.indexOf("tx_commit") < h.events.indexOf("schedule:${syncedLive.id}"))

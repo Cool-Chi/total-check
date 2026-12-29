@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -282,13 +283,11 @@ internal fun ProgressSummaryContent(
                 }
             }
             val isFilterActive = filterState.isActiveForChecklist(checklistId)
-            val filterIcon = if (activeFilterTagDef != null) {
-                TagIconCatalog.resolveTagIcon(
-                    iconKey = activeFilterTagDef.iconKey,
-                    scope = activeFilterTagDef.scope
+            val filterTagIconRes = activeFilterTagDef?.let { tagDef ->
+                TagIconCatalog.resolveTagIconRes(
+                    iconKey = tagDef.iconKey,
+                    scope = tagDef.scope
                 )
-            } else {
-                Icons.Rounded.FilterList
             }
             val filterLongClickLabel = stringResource(R.string.a11y_filter_by_tag)
             val filterContentDesc = if (activeFilterTagDef != null) {
@@ -327,11 +326,19 @@ internal fun ProgressSummaryContent(
                     }
                 )
             ) {
-                Icon(
-                    imageVector = filterIcon,
-                    contentDescription = filterContentDesc,
-                    modifier = Modifier.size(18.dp)
-                )
+                if (filterTagIconRes != null) {
+                    Icon(
+                        painter = painterResource(filterTagIconRes),
+                        contentDescription = filterContentDesc,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.FilterList,
+                        contentDescription = filterContentDesc,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
 
             Row(

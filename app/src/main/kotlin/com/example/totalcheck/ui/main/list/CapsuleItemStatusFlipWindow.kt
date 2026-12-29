@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -392,9 +393,11 @@ internal fun CapsuleItemStatusFlipWindow(
                         1 -> {
                             val tag = resolvedTags[0]
                             Icon(
-                                imageVector = TagIconCatalog.resolveTagIcon(
-                                    iconKey = tag.iconKey,
-                                    scope = tag.scope
+                                painter = painterResource(
+                                    TagIconCatalog.resolveTagIconRes(
+                                        iconKey = tag.iconKey,
+                                        scope = tag.scope
+                                    )
                                 ),
                                 contentDescription = null,
                                 tint = backContentColor,
@@ -412,9 +415,11 @@ internal fun CapsuleItemStatusFlipWindow(
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
                                 Icon(
-                                    imageVector = TagIconCatalog.resolveTagIcon(
-                                        iconKey = firstTag.iconKey,
-                                        scope = firstTag.scope
+                                    painter = painterResource(
+                                        TagIconCatalog.resolveTagIconRes(
+                                            iconKey = firstTag.iconKey,
+                                            scope = firstTag.scope
+                                        )
                                     ),
                                     contentDescription = null,
                                     tint = backContentColor,
@@ -427,9 +432,11 @@ internal fun CapsuleItemStatusFlipWindow(
                                         .background(backDividerColor)
                                 )
                                 Icon(
-                                    imageVector = TagIconCatalog.resolveTagIcon(
-                                        iconKey = secondTag.iconKey,
-                                        scope = secondTag.scope
+                                    painter = painterResource(
+                                        TagIconCatalog.resolveTagIconRes(
+                                            iconKey = secondTag.iconKey,
+                                            scope = secondTag.scope
+                                        )
                                     ),
                                     contentDescription = null,
                                     tint = backContentColor,

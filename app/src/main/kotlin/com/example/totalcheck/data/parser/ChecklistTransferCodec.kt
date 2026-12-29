@@ -5,6 +5,7 @@ import com.example.totalcheck.data.local.ChecklistEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.reminder.ReminderFormatter
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.model.TagDefinition
 import org.json.JSONArray
@@ -515,69 +516,11 @@ object ChecklistTransferCodec {
     }
 
     /**
-     * 純 Kotlin 單一字素簇清洗工具 (0 android.* 依賴):
-     * 去除前後空白與控制字元, 保留單一 Emoji 字素簇 (含 ZWJ 連字, 膚色修飾符, 區域旗幟, 鍵帽與變體選擇器).
-     * 若輸入為空或不含有效字元則回傳 null.
+     * 純 Kotlin 即時動態圖示規格清洗工具 (0 android.* 依賴):
+     * 委派至 [LiveIconSpec.decode] 驗證並保留 "icon:<key>" 與 "text:<1..2字素簇>" 協定,
+     * 舊版不具前綴之裸 Emoji, 空白, 非法鍵與控制字元一律安全回退為 null (預設鈴鐺).
      */
     fun sanitizeLiveIconEmoji(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
-        if (trimmed.any { it.code < 0x20 || it.code == 0x7F }) return null
-
-        var start = 0
-        while (start < trimmed.length) {
-            val cp = trimmed.codePointAt(start)
-            if (cp >= 0x20 && cp != 0x7F && !Character.isWhitespace(cp)) break
-            start += Character.charCount(cp)
-        }
-        if (start >= trimmed.length) return null
-
-        val firstCp = trimmed.codePointAt(start)
-        var end = start + Character.charCount(firstCp)
-
-        // Regional indicator flag pair (e.g. two U+1F1E6..U+1F1FF code points)
-        if (isRegionalIndicator(firstCp) && end < trimmed.length) {
-            val nextCp = trimmed.codePointAt(end)
-            if (isRegionalIndicator(nextCp)) {
-                end += Character.charCount(nextCp)
-            }
-        }
-
-        while (end < trimmed.length) {
-            val cp = trimmed.codePointAt(end)
-            when {
-                isEmojiExtensionCodePoint(cp) -> {
-                    end += Character.charCount(cp)
-                }
-                cp == CODEPOINT_ZWJ -> {
-                    val afterZwj = end + Character.charCount(cp)
-                    if (afterZwj >= trimmed.length) break
-                    val joinedCp = trimmed.codePointAt(afterZwj)
-                    if (joinedCp < 0x20 || joinedCp == 0x7F || Character.isWhitespace(joinedCp)) break
-                    end = afterZwj + Character.charCount(joinedCp)
-                }
-                else -> break
-            }
-            if (end - start >= MAX_LIVE_ICON_EMOJI_UTF16_LEN) break
-        }
-
-        val cluster = trimmed.substring(start, end)
-            .take(MAX_LIVE_ICON_EMOJI_UTF16_LEN)
-            .trim()
-        return cluster.takeIf { it.isNotEmpty() }
+        return LiveIconSpec.decode(raw).encode()
     }
-
-    private fun isRegionalIndicator(cp: Int): Boolean = cp in 0x1F1E6..0x1F1FF
-
-    private fun isEmojiExtensionCodePoint(cp: Int): Boolean {
-        return cp == 0xFE0F ||
-            cp == 0xFE0E ||
-            cp == 0x20E3 ||
-            cp in 0x1F3FB..0x1F3FF ||
-            cp in 0xE0020..0xE007F
-    }
-
-    private const val CODEPOINT_ZWJ = 0x200D
-    private const val MAX_LIVE_ICON_EMOJI_UTF16_LEN = 24
 }

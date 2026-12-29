@@ -462,6 +462,7 @@ internal fun InfoCardSettingsPanelContent(
                     )
 
                     else -> ChecklistLiveUpdateSettingsCard(
+                        checklistId = checklistId,
                         activeLiveSession = activeLiveSession,
                         actions = liveSessionActions,
                         cardTestTag = "settings_card_live_update"

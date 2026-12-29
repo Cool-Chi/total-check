@@ -34,8 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -235,7 +237,9 @@ internal fun ItemTagPickerModalBody(
                         )
                     ) {
                         Icon(
-                            imageVector = TagIconCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
+                            painter = painterResource(
+                                TagIconCatalog.resolveTagIconRes(tagDef.iconKey, tagDef.scope)
+                            ),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -341,7 +345,8 @@ internal fun SelectFilterTagModalBody(
         ) {
             FilterTagOptionRow(
                 label = stringResource(R.string.filter_tag_all_items),
-                icon = Icons.Rounded.FilterList,
+                iconVector = Icons.Rounded.FilterList,
+                iconDrawableRes = null,
                 isSelected = activeTagToken == null,
                 testTag = "filter_tag_option_all",
                 onClick = {
@@ -351,7 +356,8 @@ internal fun SelectFilterTagModalBody(
             mergedTags.forEach { tagDef ->
                 FilterTagOptionRow(
                     label = tagDef.name,
-                    icon = TagIconCatalog.resolveTagIcon(tagDef.iconKey, tagDef.scope),
+                    iconVector = null,
+                    iconDrawableRes = TagIconCatalog.resolveTagIconRes(tagDef.iconKey, tagDef.scope),
                     isSelected = activeTagToken == tagDef.storageToken,
                     testTag = "filter_tag_option_${tagDef.scope.name.lowercase()}_${tagDef.name}",
                     onClick = {
@@ -366,7 +372,8 @@ internal fun SelectFilterTagModalBody(
 @Composable
 private fun FilterTagOptionRow(
     label: String,
-    icon: ImageVector,
+    iconVector: ImageVector?,
+    @DrawableRes iconDrawableRes: Int?,
     isSelected: Boolean,
     testTag: String,
     onClick: () -> Unit
@@ -395,12 +402,22 @@ private fun FilterTagOptionRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isSelected) colorScheme.onTertiaryContainer else colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+            val iconTint = if (isSelected) colorScheme.onTertiaryContainer else colorScheme.onSurfaceVariant
+            if (iconDrawableRes != null) {
+                Icon(
+                    painter = painterResource(iconDrawableRes),
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else if (iconVector != null) {
+                Icon(
+                    imageVector = iconVector,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,

@@ -303,14 +303,25 @@ internal class TotalCheckFeedbackCoordinator(
         showMessage(message)
     }
 
-    fun showManualLiveSessionOutcome(outcome: ManualLiveSessionStartOutcome) {
-        val messageRes = when (outcome) {
-            ManualLiveSessionStartOutcome.Started -> R.string.snackbar_live_session_started
-            ManualLiveSessionStartOutcome.EmptyChecklist -> R.string.snackbar_live_session_empty_checklist
-            ManualLiveSessionStartOutcome.AlreadyCompleted -> R.string.snackbar_live_session_all_completed
-            ManualLiveSessionStartOutcome.Failed -> R.string.snackbar_live_session_start_failed
+    fun showManualLiveSessionOutcome(
+        outcome: ManualLiveSessionStartOutcome,
+        durationMinutes: Long = 60L,
+    ) {
+        when (outcome) {
+            ManualLiveSessionStartOutcome.Started -> {
+                val hours = (durationMinutes / 60L).coerceAtLeast(1L).toInt()
+                showMessage(R.string.snackbar_live_session_started_hours, hours)
+            }
+            ManualLiveSessionStartOutcome.EmptyChecklist -> {
+                showMessage(R.string.snackbar_live_session_empty_checklist)
+            }
+            ManualLiveSessionStartOutcome.AlreadyCompleted -> {
+                showMessage(R.string.snackbar_live_session_all_completed)
+            }
+            ManualLiveSessionStartOutcome.Failed -> {
+                showMessage(R.string.snackbar_live_session_start_failed)
+            }
         }
-        showMessage(messageRes)
     }
 
     fun showAppBackupRestored(

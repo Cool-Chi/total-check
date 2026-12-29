@@ -1,6 +1,5 @@
 package com.example.totalcheck.ui.main.reminder
 
-import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.local.ReminderEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,59 +8,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure JVM tests covering UI-42 single-item Live Update Emoji picker input normalization
- * and preset catalog invariants.
+ * Pure JVM tests covering UI-42 single-item Live Update icon spec input normalization
+ * (1..2 grapheme custom text/Emoji -> "text:<content>", library icon -> "icon:<key>",
+ * legacy bare Emoji -> null) and 3-tab schedule initialization invariants.
  */
 class ReminderLiveEmojiInputTest {
 
     @Test
-    fun normalizeLiveEmojiInput_returnsNullForBlankWhitespaceAndControlChars() {
-        assertNull(normalizeLiveEmojiInput(previousEmoji = null, rawInput = ""))
-        assertNull(normalizeLiveEmojiInput(previousEmoji = null, rawInput = "   \t\n  "))
-        assertNull(normalizeLiveEmojiInput(previousEmoji = "💊", rawInput = ""))
-        assertNull(normalizeLiveEmojiInput(previousEmoji = "💊", rawInput = "   "))
-        assertNull(normalizeLiveEmojiInput(previousEmoji = null, rawInput = "\u0000\u0007\u001F"))
+    fun resolveItemLiveIconInputChange_returnsNullForBlankWhitespaceAndControlChars() {
+        assertNull(resolveItemLiveIconInputChange(""))
+        assertNull(resolveItemLiveIconInputChange("   \t\n  "))
+        assertNull(resolveItemLiveIconInputChange("\u0000\u0007\u001F"))
     }
 
     @Test
-    fun normalizeLiveEmojiInput_preservesSingleComplexGraphemeClustersIntact() {
-        assertEquals("💊", normalizeLiveEmojiInput(previousEmoji = null, rawInput = "💊"))
-        assertEquals("☂️", normalizeLiveEmojiInput(previousEmoji = null, rawInput = "☂️"))
-        assertEquals("👍🏽", normalizeLiveEmojiInput(previousEmoji = null, rawInput = "👍🏽"))
-        assertEquals("🇹🇼", normalizeLiveEmojiInput(previousEmoji = null, rawInput = "🇹🇼"))
-        assertEquals("👨‍👩‍👧", normalizeLiveEmojiInput(previousEmoji = null, rawInput = "👨‍👩‍👧"))
-        assertEquals("🔋", normalizeLiveEmojiInput(previousEmoji = null, rawInput = " \n\t 🔋 \r "))
-    }
-
-    @Test
-    fun normalizeLiveEmojiInput_replacesPreviousEmojiOnAppendOrPrepend() {
-        // Appending a new emoji to an already-populated input replaces with the newly typed emoji
-        assertEquals("🔑", normalizeLiveEmojiInput(previousEmoji = "💊", rawInput = "💊🔑"))
-        // Prepending a new emoji also replaces with the newly typed emoji
-        assertEquals("🔑", normalizeLiveEmojiInput(previousEmoji = "💊", rawInput = "🔑💊"))
-        // Variation-selector emoji replacement
-        assertEquals("🕶️", normalizeLiveEmojiInput(previousEmoji = "☂️", rawInput = "☂️🕶️"))
-        // Appending only whitespace keeps the existing emoji
-        assertEquals("💊", normalizeLiveEmojiInput(previousEmoji = "💊", rawInput = "💊   "))
-    }
-
-    @Test
-    fun normalizeLiveEmojiInput_takesFirstGraphemeClusterWhenPastingMultipleIntoEmptyField() {
-        assertEquals("💊", normalizeLiveEmojiInput(previousEmoji = null, rawInput = "💊🔑💳"))
-        assertEquals("🇹🇼", normalizeLiveEmojiInput(previousEmoji = null, rawInput = "🇹🇼🇯🇵"))
-    }
-
-    @Test
-    fun presetCatalog_hasSixteenUniqueValidSingleEmojiEntries() {
-        assertEquals(16, LIVE_ICON_EMOJI_PRESETS.size)
-        assertEquals(16, LIVE_ICON_EMOJI_PRESETS.distinct().size)
-        assertTrue("💊" in LIVE_ICON_EMOJI_PRESETS)
-        assertTrue("🔑" in LIVE_ICON_EMOJI_PRESETS)
-        assertTrue("☂️" in LIVE_ICON_EMOJI_PRESETS)
-        assertTrue("⏰" in LIVE_ICON_EMOJI_PRESETS)
-        LIVE_ICON_EMOJI_PRESETS.forEach { preset ->
-            assertEquals(preset, EmojiIconRenderer.sanitizeSingleEmoji(preset))
-        }
+    fun resolveItemLiveIconInputChange_encodesOneToTwoGraphemeClustersForTextAndEmoji() {
+        assertEquals("text:藥", resolveItemLiveIconInputChange("藥"))
+        assertEquals("text:帶藥", resolveItemLiveIconInputChange("帶藥"))
+        assertEquals("text:帶藥", resolveItemLiveIconInputChange("帶藥出門"))
+        assertEquals("text:OK", resolveItemLiveIconInputChange("OK!"))
+        assertEquals("text:💊", resolveItemLiveIconInputChange(" 💊 "))
+        assertEquals("text:☂️", resolveItemLiveIconInputChange("☂️"))
+        assertEquals("text:👍🏽", resolveItemLiveIconInputChange("👍🏽"))
+        assertEquals("text:🔑🎒", resolveItemLiveIconInputChange("🔑🎒☂️"))
+        assertEquals("text:🇹🇼🇯🇵", resolveItemLiveIconInputChange("🇹🇼🇯🇵🇺🇸"))
+        assertEquals("text:👨‍👩‍👧‍👦🇹🇼", resolveItemLiveIconInputChange("👨‍👩‍👧‍👦🇹🇼💊"))
     }
 
     @Test
@@ -76,7 +47,7 @@ class ReminderLiveEmojiInputTest {
             scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 900,
-            liveIconEmoji = "💊",
+            liveIconEmoji = "icon:medical",
         )
 
         val resolved = resolveInitialReminderLiveConfig(
@@ -93,7 +64,7 @@ class ReminderLiveEmojiInputTest {
     }
 
     @Test
-    fun resolveInitialReminderLiveConfig_enabledReminderPreservesLiveConfigAndRespectsItemScope() {
+    fun resolveInitialReminderLiveConfig_enabledReminderPreservesLiveIconSpecAndRespectsItemScope() {
         val enabledLive = ReminderEntity(
             id = 8L,
             checklistId = 10L,
@@ -104,7 +75,7 @@ class ReminderLiveEmojiInputTest {
             scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 645,
-            liveIconEmoji = "💊",
+            liveIconEmoji = "icon:medical",
         )
 
         val itemResolved = resolveInitialReminderLiveConfig(
@@ -116,7 +87,7 @@ class ReminderLiveEmojiInputTest {
         assertTrue(itemResolved.liveUpdateEnabled)
         assertEquals(645, itemResolved.windowEndMinuteOfDay)
         assertTrue(itemResolved.hasCustomizedWindowEnd)
-        assertEquals("💊", itemResolved.liveIconEmoji)
+        assertEquals("icon:medical", itemResolved.liveIconEmoji)
 
         val checklistResolved = resolveInitialReminderLiveConfig(
             existingReminder = enabledLive.copy(itemId = null),
@@ -128,6 +99,15 @@ class ReminderLiveEmojiInputTest {
         assertEquals(645, checklistResolved.windowEndMinuteOfDay)
         assertTrue(checklistResolved.hasCustomizedWindowEnd)
         assertNull(checklistResolved.liveIconEmoji)
+
+        // Legacy bare Emoji decodes to DefaultBell (null)
+        val legacyBareEmojiResolved = resolveInitialReminderLiveConfig(
+            existingReminder = enabledLive.copy(liveIconEmoji = "💊"),
+            initialStartHour = 9,
+            initialStartMinute = 15,
+            isItemScoped = true,
+        )
+        assertNull(legacyBareEmojiResolved.liveIconEmoji)
     }
 
     @Test
@@ -163,7 +143,7 @@ class ReminderLiveEmojiInputTest {
             scheduleKind = "LIVE_UPDATE",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = null,
-            liveIconEmoji = "💊",
+            liveIconEmoji = "icon:medical",
         )
         val resolvedAlwaysOn = resolveInitialItemLiveScheduleConfig(
             existingLiveUpdate = alwaysOnLive,
@@ -179,7 +159,7 @@ class ReminderLiveEmojiInputTest {
         assertEquals(30, resolvedAlwaysOn.startMinute)
         assertEquals(630, resolvedAlwaysOn.windowEndMinuteOfDay)
         assertFalse(resolvedAlwaysOn.hasCustomizedWindowEnd)
-        assertEquals("💊", resolvedAlwaysOn.liveIconEmoji)
+        assertEquals("icon:medical", resolvedAlwaysOn.liveIconEmoji)
 
         val windowedLive = ReminderEntity(
             id = 22L,
@@ -192,7 +172,7 @@ class ReminderLiveEmojiInputTest {
             scheduleKind = "LIVE_UPDATE",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 1230,
-            liveIconEmoji = "🔑",
+            liveIconEmoji = "text:帶藥",
         )
         val pairedReminder = ReminderEntity(
             id = 20L,
@@ -219,7 +199,7 @@ class ReminderLiveEmojiInputTest {
         assertEquals(127, resolvedWindowed.repeatDaysBitmask)
         assertEquals(1230, resolvedWindowed.windowEndMinuteOfDay)
         assertTrue(resolvedWindowed.hasCustomizedWindowEnd)
-        assertEquals("🔑", resolvedWindowed.liveIconEmoji)
+        assertEquals("text:帶藥", resolvedWindowed.liveIconEmoji)
 
         val resolvedWindowedNoReminder = resolveInitialItemLiveScheduleConfig(
             existingLiveUpdate = windowedLive,
@@ -235,6 +215,7 @@ class ReminderLiveEmojiInputTest {
         assertEquals(1230, resolvedWindowedNoReminder.windowEndMinuteOfDay)
         assertTrue(resolvedWindowedNoReminder.hasCustomizedWindowEnd)
 
+        // Legacy bare Emoji in migrated reminder automatically falls back to DefaultBell (null)
         val legacyLiveReminder = ReminderEntity(
             id = 23L,
             checklistId = 10L,
@@ -262,7 +243,7 @@ class ReminderLiveEmojiInputTest {
         assertEquals(45, resolvedLegacy.startMinute)
         assertEquals(127, resolvedLegacy.repeatDaysBitmask)
         assertEquals(540, resolvedLegacy.windowEndMinuteOfDay)
-        assertEquals("☂️", resolvedLegacy.liveIconEmoji)
+        assertNull(resolvedLegacy.liveIconEmoji)
 
         val resolvedDefault = resolveInitialItemLiveScheduleConfig(
             existingLiveUpdate = alwaysOnLive.copy(isEnabled = false),

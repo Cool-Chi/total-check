@@ -961,15 +961,7 @@ class LiveSessionCoordinatorTest {
     }
 
     @Test
-    fun emojiIconRenderer_sanitizesEmojiSequencesAndRejectsInvalidInput() {
-        assertNull(EmojiIconRenderer.sanitizeSingleEmoji(null))
-        assertNull(EmojiIconRenderer.sanitizeSingleEmoji(""))
-        assertNull(EmojiIconRenderer.sanitizeSingleEmoji("   "))
-        assertNull(EmojiIconRenderer.sanitizeSingleEmoji("\u0007"))
-        assertEquals("💊", EmojiIconRenderer.sanitizeSingleEmoji(" 💊 "))
-        assertEquals("☀️", EmojiIconRenderer.sanitizeSingleEmoji("☀️"))
-        assertEquals("🇹🇼", EmojiIconRenderer.sanitizeSingleEmoji("🇹🇼"))
-        assertEquals("👨‍👩‍👧‍👦", EmojiIconRenderer.sanitizeSingleEmoji("👨‍👩‍👧‍👦"))
+    fun emojiIconRenderer_preservesBitmapSizeSpecConstants() {
         assertEquals(96, EmojiIconRenderer.DEFAULT_SIZE_PX)
         assertEquals(48, EmojiIconRenderer.FORWARD_DOT_SIZE_PX)
     }

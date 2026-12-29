@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.totalcheck.R
+import com.example.totalcheck.data.model.AppIconCatalog
 import com.example.totalcheck.data.model.TagCatalog
 import com.example.totalcheck.data.model.TagDefinition
 import com.example.totalcheck.data.model.TagScope
@@ -271,12 +273,15 @@ internal fun ColumnScope.TagPoolEditorSection(
         )
     }
 
-    // 固定 6 格非滑動液態圖示選擇列（5 個系統固定常用圖示＋第 6 格「⋯」氣泡浮窗格選取更多圖示）
-    LiquidFixedTagIconRow(
-        scope = scope,
-        selectedKey = selectedIconKey,
-        onSelectKey = onSelectIconKey,
-        modifier = Modifier.fillMaxWidth()
+    // 固定 6 格非滑動液態圖示選擇列 (5 個標籤常用圖示 + 第 6 格「⋯」4x5 語意分組浮窗)
+    AppIconPickerRow(
+        mode = AppIconPickerMode.PURE_ICONS,
+        frequentKeys = AppIconCatalog.TAG_FREQUENT_KEYS,
+        outlined = scope == TagScope.CHECKLIST,
+        selectedTagIconKey = selectedIconKey,
+        onSelectIconKey = onSelectIconKey,
+        testTagPrefix = "settings_tag_icon_$scopeKey",
+        modifier = Modifier.fillMaxWidth(),
     )
 
     // 標籤晶片池
@@ -423,9 +428,11 @@ private fun TagPoolChipFlowGrid(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = TagIconCatalog.resolveTagIcon(
-                                iconKey = tagDef.iconKey,
-                                scope = tagDef.scope
+                            painter = painterResource(
+                                TagIconCatalog.resolveTagIconRes(
+                                    iconKey = tagDef.iconKey,
+                                    scope = tagDef.scope
+                                )
                             ),
                             contentDescription = null,
                             tint = if (isSelectedForEdit) {

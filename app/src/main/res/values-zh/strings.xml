@@ -597,6 +597,40 @@
     <string name="snackbar_live_update_deleted">已關閉即時動態</string>
     <string name="snackbar_live_always_on_enabled">已開啟清單 24hr 常駐即時動態</string>
     <string name="snackbar_live_always_on_disabled">已關閉清單 24hr 常駐即時動態</string>
+    <string name="snackbar_live_session_started_hours">已啟動即時動態 (%1$d 小時)</string>
+    <string name="live_update_duration_1h">1 時</string>
+    <string name="live_update_duration_4h">4 時</string>
+    <string name="live_update_duration_always">常駐</string>
+    <string name="live_update_btn_start">啟動</string>
+    <string name="live_update_btn_stop">結束</string>
+    <string name="live_update_status_always_on_active">常駐進行中</string>
+    <string name="live_update_custom_text_placeholder">輸入 1 至 2 字或 Emoji</string>
+
+    <!-- Unified App Icon Catalog -->
+    <string name="icon_category_mark">標記</string>
+    <string name="icon_category_carry">隨身</string>
+    <string name="icon_category_life">生活</string>
+    <string name="icon_category_work">事務</string>
+    <string name="icon_label_star">星號</string>
+    <string name="icon_label_favorite">最愛</string>
+    <string name="icon_label_bookmark">書籤</string>
+    <string name="icon_label_flag">旗標</string>
+    <string name="icon_label_offer">標籤</string>
+    <string name="icon_label_luggage">行李</string>
+    <string name="icon_label_key">鑰匙</string>
+    <string name="icon_label_wallet">錢包</string>
+    <string name="icon_label_umbrella">雨傘</string>
+    <string name="icon_label_commute">通勤</string>
+    <string name="icon_label_home">居家</string>
+    <string name="icon_label_cart">購物</string>
+    <string name="icon_label_restaurant">餐飲</string>
+    <string name="icon_label_medical">藥品</string>
+    <string name="icon_label_fitness">運動</string>
+    <string name="icon_label_work">工作</string>
+    <string name="icon_label_folder">資料夾</string>
+    <string name="icon_label_lightbulb">靈感</string>
+    <string name="icon_label_school">學習</string>
+    <string name="icon_label_alarm">鬧鐘</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">正在載入清單資料</string>

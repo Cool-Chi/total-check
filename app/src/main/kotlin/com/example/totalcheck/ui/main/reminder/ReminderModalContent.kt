@@ -33,9 +33,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.totalcheck.R
-import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.reminder.ReminderFormatter
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.ui.main.modal.ChecklistModalContent
@@ -220,7 +220,7 @@ internal fun resolveInitialReminderLiveConfig(
         windowEndMinuteOfDay = validWindowEnd ?: defaultEndMinute,
         hasCustomizedWindowEnd = validWindowEnd != null,
         liveIconEmoji = if (isItemScoped) {
-            EmojiIconRenderer.sanitizeSingleEmoji(activeExisting.liveIconEmoji)
+            LiveIconSpec.decode(activeExisting.liveIconEmoji).encode()
         } else {
             null
         },
@@ -279,7 +279,7 @@ internal fun resolveInitialItemLiveScheduleConfig(
             targetDateEpochDay = if (isAlwaysOn) null else inheritedTargetDate,
             windowEndMinuteOfDay = validWindowEnd ?: defaultEndForInherited,
             hasCustomizedWindowEnd = validWindowEnd != null,
-            liveIconEmoji = EmojiIconRenderer.sanitizeSingleEmoji(activeLive.liveIconEmoji),
+            liveIconEmoji = LiveIconSpec.decode(activeLive.liveIconEmoji).encode(),
         )
     }
 
@@ -297,7 +297,7 @@ internal fun resolveInitialItemLiveScheduleConfig(
             targetDateEpochDay = inheritedTargetDate,
             windowEndMinuteOfDay = validWindowEnd ?: defaultEndForInherited,
             hasCustomizedWindowEnd = validWindowEnd != null,
-            liveIconEmoji = EmojiIconRenderer.sanitizeSingleEmoji(legacyLiveReminder.liveIconEmoji),
+            liveIconEmoji = LiveIconSpec.decode(legacyLiveReminder.liveIconEmoji).encode(),
         )
     }
 
@@ -815,7 +815,7 @@ internal fun ConfigureReminderModalBody(
                                 } else {
                                     LiveSessionWindowMath.minuteOfDay(saveEndHour, saveEndMinute)
                                 }
-                                val saveEmoji = EmojiIconRenderer.sanitizeSingleEmoji(liveIconEmoji)
+                                val saveEmoji = LiveIconSpec.decode(liveIconEmoji).encode()
                                 val saveRepeatMask = if (liveAlwaysOn) 0 else remMask
                                 val saveTargetDate = if (!liveAlwaysOn && (remMask and ReminderFormatter.DAILY_MASK) == 0) {
                                     remTargetDateEpochDay

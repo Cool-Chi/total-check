@@ -559,7 +559,7 @@ class ParserAndCodecTest {
             scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 570,
-            liveIconEmoji = "🎒",
+            liveIconEmoji = "icon:luggage",
         )
         val itemWindowReminder = ReminderEntity(
             id = 101L,
@@ -573,7 +573,7 @@ class ParserAndCodecTest {
             scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 540,
-            liveIconEmoji = "🔑",
+            liveIconEmoji = "icon:key",
         )
         // AUTO_RESTORE reminders must be sanitized to liveUpdateEnabled=false, windowEnd=null, liveIconEmoji=null
         val itemAutoRestore = ReminderEntity(
@@ -617,10 +617,10 @@ class ParserAndCodecTest {
         assertEquals(3, backupReminders.size)
         assertTrue(backupReminders[0].liveUpdateEnabled)
         assertEquals(570, backupReminders[0].windowEndMinuteOfDay)
-        assertEquals("🎒", backupReminders[0].liveIconEmoji)
+        assertEquals("icon:luggage", backupReminders[0].liveIconEmoji)
         assertTrue(backupReminders[1].liveUpdateEnabled)
         assertEquals(540, backupReminders[1].windowEndMinuteOfDay)
-        assertEquals("🔑", backupReminders[1].liveIconEmoji)
+        assertEquals("icon:key", backupReminders[1].liveIconEmoji)
         assertFalse(backupReminders[2].liveUpdateEnabled)
         assertNull(backupReminders[2].windowEndMinuteOfDay)
         assertNull(backupReminders[2].liveIconEmoji)
@@ -640,10 +640,10 @@ class ParserAndCodecTest {
         assertEquals(3, transferReminders.size)
         assertTrue(transferReminders[0].liveUpdateEnabled)
         assertEquals(570, transferReminders[0].windowEndMinuteOfDay)
-        assertEquals("🎒", transferReminders[0].liveIconEmoji)
+        assertEquals("icon:luggage", transferReminders[0].liveIconEmoji)
         assertTrue(transferReminders[1].liveUpdateEnabled)
         assertEquals(540, transferReminders[1].windowEndMinuteOfDay)
-        assertEquals("🔑", transferReminders[1].liveIconEmoji)
+        assertEquals("icon:key", transferReminders[1].liveIconEmoji)
         assertFalse(transferReminders[2].liveUpdateEnabled)
         assertNull(transferReminders[2].windowEndMinuteOfDay)
         assertNull(transferReminders[2].liveIconEmoji)
@@ -784,9 +784,12 @@ class ParserAndCodecTest {
         assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji(null))
         assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji("   "))
         assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji("a\nb"))
-        assertEquals("🔑", ChecklistTransferCodec.sanitizeLiveIconEmoji("  🔑  "))
-        assertEquals("👨‍👩‍👧‍👦", ChecklistTransferCodec.sanitizeLiveIconEmoji("👨‍👩‍👧‍👦"))
-        assertEquals("🇹🇼", ChecklistTransferCodec.sanitizeLiveIconEmoji("🇹🇼"))
+        assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji("🔑"))
+        assertNull(ChecklistTransferCodec.sanitizeLiveIconEmoji("icon:unknown_key"))
+        assertEquals("icon:luggage", ChecklistTransferCodec.sanitizeLiveIconEmoji("  icon:luggage  "))
+        assertEquals("icon:key", ChecklistTransferCodec.sanitizeLiveIconEmoji("icon:key"))
+        assertEquals("text:帶藥", ChecklistTransferCodec.sanitizeLiveIconEmoji("text:帶藥出門"))
+        assertEquals("text:👨‍👩‍👧‍👦🇹🇼", ChecklistTransferCodec.sanitizeLiveIconEmoji("text:👨‍👩‍👧‍👦🇹🇼"))
 
         // Checklist session and multiple item sessions under the same checklistId coexist via sessionKey
         val checklistRecord = ActiveLiveSessionRecord(
@@ -902,7 +905,7 @@ class ParserAndCodecTest {
             scheduleKind = "LIVE_UPDATE",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = null,
-            liveIconEmoji = "🎒",
+            liveIconEmoji = "icon:luggage",
         )
         val finiteItemSchedule = ReminderEntity(
             id = 201L,
@@ -916,7 +919,7 @@ class ParserAndCodecTest {
             scheduleKind = "LIVE_UPDATE",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 600,
-            liveIconEmoji = "🔑",
+            liveIconEmoji = "text:帶藥",
         )
 
         val backupJson = AppBackupCodec.buildAppBackupJson(
@@ -939,11 +942,11 @@ class ParserAndCodecTest {
         assertEquals("LIVE_UPDATE", backupRems[0].scheduleKind)
         assertTrue(backupRems[0].liveUpdateEnabled)
         assertNull(backupRems[0].windowEndMinuteOfDay)
-        assertEquals("🎒", backupRems[0].liveIconEmoji)
+        assertEquals("icon:luggage", backupRems[0].liveIconEmoji)
         assertEquals("LIVE_UPDATE", backupRems[1].scheduleKind)
         assertTrue(backupRems[1].liveUpdateEnabled)
         assertEquals(600, backupRems[1].windowEndMinuteOfDay)
-        assertEquals("🔑", backupRems[1].liveIconEmoji)
+        assertEquals("text:帶藥", backupRems[1].liveIconEmoji)
 
         val transferJson = ChecklistTransferCodec.buildFullChecklistJson(
             checklist = checklist,
@@ -959,8 +962,10 @@ class ParserAndCodecTest {
         assertEquals("LIVE_UPDATE", transferRems[0].scheduleKind)
         assertTrue(transferRems[0].liveUpdateEnabled)
         assertNull(transferRems[0].windowEndMinuteOfDay)
+        assertEquals("icon:luggage", transferRems[0].liveIconEmoji)
         assertEquals("LIVE_UPDATE", transferRems[1].scheduleKind)
         assertTrue(transferRems[1].liveUpdateEnabled)
         assertEquals(600, transferRems[1].windowEndMinuteOfDay)
+        assertEquals("text:帶藥", transferRems[1].liveIconEmoji)
     }
 }

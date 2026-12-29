@@ -580,10 +580,16 @@ class MainViewModelAndStateTest {
                 assertTrue(livePort.startedSessions.isEmpty())
 
                 var startedOutcome: ManualLiveSessionStartOutcome? = null
-                vm.startManualLiveSession(3L) { startedOutcome = it }
+                vm.startManualLiveSession(3L, durationMinutes = 60L) { startedOutcome = it }
                 runCurrent()
                 assertEquals(ManualLiveSessionStartOutcome.Started, startedOutcome)
-                assertEquals(listOf(3L to 120L), livePort.startedSessions)
+                assertEquals(listOf(3L to 60L), livePort.startedSessions)
+
+                var startedFourHours: ManualLiveSessionStartOutcome? = null
+                vm.startManualLiveSession(3L, durationMinutes = 240L) { startedFourHours = it }
+                runCurrent()
+                assertEquals(ManualLiveSessionStartOutcome.Started, startedFourHours)
+                assertEquals(listOf(3L to 60L, 3L to 240L), livePort.startedSessions)
             }
         } finally {
             Dispatchers.resetMain()
@@ -700,17 +706,17 @@ class MainViewModelAndStateTest {
                     onlyIfUnchecked = true,
                     liveUpdateEnabled = true,
                     windowEndMinuteOfDay = 600,
-                    liveIconEmoji = "💊",
+                    liveIconEmoji = "icon:medical",
                 ) { saved, _ -> callbackReminder = saved }
                 runCurrent()
 
-                assertEquals("💊", repo.lastUpsertedReminder?.liveIconEmoji)
+                assertEquals("icon:medical", repo.lastUpsertedReminder?.liveIconEmoji)
                 assertEquals(10L, repo.lastUpsertedReminder?.itemId)
-                assertEquals("💊", callbackReminder?.liveIconEmoji)
+                assertEquals("icon:medical", callbackReminder?.liveIconEmoji)
                 assertEquals(1, livePort.evaluatedReminders.size)
                 assertEquals(1L, livePort.evaluatedReminders[0].checklistId)
                 assertEquals(10L, livePort.evaluatedReminders[0].itemId)
-                assertEquals("💊", livePort.evaluatedReminders[0].liveIconEmoji)
+                assertEquals("icon:medical", livePort.evaluatedReminders[0].liveIconEmoji)
                 assertTrue(livePort.stoppedTargets.isEmpty())
             }
         } finally {
@@ -1165,12 +1171,12 @@ class MainViewModelAndStateTest {
                             scheduleKind = "LIVE_UPDATE",
                             liveUpdateEnabled = true,
                             windowEndMinuteOfDay = null,
-                            liveIconEmoji = "🎒",
+                            liveIconEmoji = "icon:luggage",
                         ),
                     ),
                 )
                 val prefs = FakeMainPreferencesPort(
-                    initialChecklistLiveIconEmojis = mapOf(1L to "🎒"),
+                    initialChecklistLiveIconEmojis = mapOf(1L to "icon:luggage"),
                     initialActiveLiveSessions = listOf(
                         ActiveLiveSessionRecord(
                             checklistId = 1L,
@@ -1179,7 +1185,7 @@ class MainViewModelAndStateTest {
                             endAtMillis = 0L,
                             source = LiveSessionSource.SCHEDULED,
                             dismissed = false,
-                            iconEmoji = "🎒",
+                            iconEmoji = "icon:luggage",
                             isAlwaysOn = true,
                         ),
                     ),
@@ -1205,7 +1211,7 @@ class MainViewModelAndStateTest {
 
                 assertEquals(ManualLiveSessionStartOutcome.Started, startOutcome)
                 assertEquals(listOf(1L to 120L), livePort.startedSessions)
-                assertEquals(listOf(1L to "🎒"), livePort.startedSessionEmojis)
+                assertEquals(listOf(1L to "icon:luggage"), livePort.startedSessionEmojis)
 
                 var stopped = false
                 vm.stopLiveSession(checklistId = 1L) { stopped = it }
@@ -1259,17 +1265,27 @@ class MainViewModelAndStateTest {
                 assertTrue(savedAlwaysOn.isEnabled)
                 assertEquals(1, livePort.evaluatedReminders.size)
 
-                // 2. Update checklist Emoji -> persists to DataStore, updates active KIND_LIVE_UPDATE, and triggers live redraw
+                // 2. Update checklist icon token -> persists to DataStore, updates active KIND_LIVE_UPDATE, and triggers live redraw
                 var emojiUpdated = false
-                vm.setChecklistLiveIconEmoji(checklistId = 2L, emoji = "✈️") { emojiUpdated = true }
+                vm.setChecklistLiveIconEmoji(checklistId = 2L, emoji = "icon:commute") { emojiUpdated = true }
                 runCurrent()
 
                 assertTrue(emojiUpdated)
-                assertEquals(mapOf(2L to "✈️"), vm.liveUpdateState.value.checklistLiveIconEmojis)
-                assertEquals("✈️", repo.remindersFlow.value.single().liveIconEmoji)
-                assertEquals(listOf(2L to "✈️"), livePort.updatedChecklistEmojis)
+                assertEquals(mapOf(2L to "icon:commute"), vm.liveUpdateState.value.checklistLiveIconEmojis)
+                assertEquals("icon:commute", repo.remindersFlow.value.single().liveIconEmoji)
+                assertEquals(listOf(2L to "icon:commute"), livePort.updatedChecklistEmojis)
 
-                // 3. Disable 24h always-on -> disables schedule and stops active always-on session
+                // 3. Stop while armed (even before activeLiveSessions emits) disables always-on schedule
+                var stoppedArmed = false
+                vm.stopLiveSession(checklistId = 2L) { stoppedArmed = it }
+                runCurrent()
+
+                assertTrue(stoppedArmed)
+                assertFalse(repo.remindersFlow.value.single().isEnabled)
+
+                // 4. Re-enable and disable 24h always-on while active session exists
+                vm.toggleChecklistAlwaysOnLiveUpdate(checklistId = 2L, enabled = true)
+                runCurrent()
                 prefs.activeLiveSessionsFlow.value = listOf(
                     ActiveLiveSessionRecord(
                         checklistId = 2L,
@@ -1278,7 +1294,7 @@ class MainViewModelAndStateTest {
                         endAtMillis = 0L,
                         source = LiveSessionSource.SCHEDULED,
                         dismissed = false,
-                        iconEmoji = "✈️",
+                        iconEmoji = "icon:commute",
                         isAlwaysOn = true,
                     ),
                 )
@@ -1288,7 +1304,7 @@ class MainViewModelAndStateTest {
 
                 assertTrue(disableResult)
                 assertFalse(repo.remindersFlow.value.single().isEnabled)
-                assertEquals(listOf(2L), livePort.stoppedChecklistIds)
+                assertEquals(listOf(2L, 2L), livePort.stoppedChecklistIds)
             }
         } finally {
             Dispatchers.resetMain()
@@ -1358,16 +1374,17 @@ class MainViewModelAndStateTest {
                     repeatDaysBitmask = 0,
                     targetDateEpochDay = null,
                     windowEndMinuteOfDay = null,
-                    liveIconEmoji = "💊",
+                    liveIconEmoji = "icon:medical",
                     legacyReminderToClearLiveFlag = legacyReminder,
                 ) { _, _ -> saveCallbackRan = true }
                 runCurrent()
 
                 assertTrue(saveCallbackRan)
-                assertTrue(repo.recordedCalls.any { it.startsWith("saveLiveUpdate:1:10:true:") })
+                assertTrue(repo.recordedCalls.any { it.startsWith("saveLiveUpdate:1:10:true:") && it.endsWith(":icon:medical") })
                 assertTrue(repo.recordedCalls.any { it.startsWith("upsertReminder:1:10:false:null:null") })
                 assertEquals(1, livePort.evaluatedReminders.size)
                 assertEquals("LIVE_UPDATE", livePort.evaluatedReminders.single().scheduleKind)
+                assertEquals("icon:medical", livePort.evaluatedReminders.single().liveIconEmoji)
 
                 // Disable item Live Update -> disables record and stops item live session
                 var disableCallbackRan = false

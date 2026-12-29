@@ -597,6 +597,40 @@
     <string name="snackbar_live_update_deleted">Live Update turned off</string>
     <string name="snackbar_live_always_on_enabled">Checklist 24h Live Update enabled</string>
     <string name="snackbar_live_always_on_disabled">Checklist 24h Live Update disabled</string>
+    <string name="snackbar_live_session_started_hours">Live Update started (%1$dh)</string>
+    <string name="live_update_duration_1h">1h</string>
+    <string name="live_update_duration_4h">4h</string>
+    <string name="live_update_duration_always">Always</string>
+    <string name="live_update_btn_start">Start</string>
+    <string name="live_update_btn_stop">Stop</string>
+    <string name="live_update_status_always_on_active">Always on</string>
+    <string name="live_update_custom_text_placeholder">Custom 1 to 2 chars or Emoji</string>
+
+    <!-- Unified App Icon Catalog -->
+    <string name="icon_category_mark">Mark</string>
+    <string name="icon_category_carry">Carry</string>
+    <string name="icon_category_life">Life</string>
+    <string name="icon_category_work">Work</string>
+    <string name="icon_label_star">Star</string>
+    <string name="icon_label_favorite">Favorite</string>
+    <string name="icon_label_bookmark">Bookmark</string>
+    <string name="icon_label_flag">Flag</string>
+    <string name="icon_label_offer">Tag</string>
+    <string name="icon_label_luggage">Luggage</string>
+    <string name="icon_label_key">Key</string>
+    <string name="icon_label_wallet">Wallet</string>
+    <string name="icon_label_umbrella">Umbrella</string>
+    <string name="icon_label_commute">Commute</string>
+    <string name="icon_label_home">Home</string>
+    <string name="icon_label_cart">Shopping cart</string>
+    <string name="icon_label_restaurant">Dining</string>
+    <string name="icon_label_medical">Medical</string>
+    <string name="icon_label_fitness">Fitness</string>
+    <string name="icon_label_work">Work</string>
+    <string name="icon_label_folder">Folder</string>
+    <string name="icon_label_lightbulb">Idea</string>
+    <string name="icon_label_school">Study</string>
+    <string name="icon_label_alarm">Alarm</string>
 
     <!-- Skeleton -->
     <string name="skeleton_loading_state">Loading checklists</string>

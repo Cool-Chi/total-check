@@ -1,13 +1,13 @@
 package com.example.totalcheck.ui.main
 
 import com.example.totalcheck.data.common.runSuspendCatching
-import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.liveupdate.LiveSessionCoordinator
 import com.example.totalcheck.data.liveupdate.LiveSessionStartStatus
 import com.example.totalcheck.data.liveupdate.LiveSessionWindowMath
 import com.example.totalcheck.data.liveupdate.QuickAddSyncOutcome
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveSessionSource
@@ -87,7 +87,7 @@ internal class LiveUpdateViewModelCoordinator(
 
             val savedEmoji = runSuspendCatching {
                 preferences.checklistLiveIconEmojis.first()[checklistId]
-            }.getOrNull()?.let { EmojiIconRenderer.sanitizeSingleEmoji(it) }
+            }.getOrNull()?.let { LiveIconSpec.decode(it).encode() }
 
             val status = runSuspendCatching {
                 liveUpdatePort.startManualSession(
@@ -124,8 +124,20 @@ internal class LiveUpdateViewModelCoordinator(
             val isAlwaysOnSession = sessions.any { record ->
                 !record.isItemSession && record.checklistId == checklistId && record.isAlwaysOn
             }
+            val hasEnabledAlwaysOnSchedule = if (isAlwaysOnSession) {
+                true
+            } else {
+                runSuspendCatching {
+                    repository.getAllReminders().any { reminder ->
+                        reminder.checklistId == checklistId &&
+                            reminder.itemId == null &&
+                            reminder.isEnabled &&
+                            reminder.scheduleKind == ReminderEntity.KIND_LIVE_UPDATE
+                    }
+                }.getOrDefault(false)
+            }
             var disabledAlwaysOn = false
-            if (isAlwaysOnSession) {
+            if (hasEnabledAlwaysOnSchedule) {
                 disabledAlwaysOn = runSuspendCatching {
                     repository.disableLiveUpdateSchedule(checklistId = checklistId, itemId = null) != null
                 }.getOrDefault(false)
@@ -150,7 +162,7 @@ internal class LiveUpdateViewModelCoordinator(
             val succeeded = runSuspendCatching {
                 if (enabled) {
                     val savedEmoji = preferences.checklistLiveIconEmojis.first()[checklistId]
-                        ?.let { EmojiIconRenderer.sanitizeSingleEmoji(it) }
+                        ?.let { LiveIconSpec.decode(it).encode() }
                     val result = repository.saveLiveUpdateSchedule(
                         checklistId = checklistId,
                         itemId = null,
@@ -190,7 +202,7 @@ internal class LiveUpdateViewModelCoordinator(
             onUpdated()
             return
         }
-        val sanitized = EmojiIconRenderer.sanitizeSingleEmoji(emoji)
+        val sanitized = LiveIconSpec.decode(emoji).encode()
         scope.launch {
             runSuspendCatching {
                 preferences.setChecklistLiveIconEmoji(checklistId, sanitized)

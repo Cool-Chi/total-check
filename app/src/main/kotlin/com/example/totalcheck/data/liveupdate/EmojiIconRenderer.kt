@@ -5,8 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
-import com.example.totalcheck.data.parser.ChecklistTransferCodec
 
 internal data class CircleBadgeGeometry(
     val centerPx: Float,
@@ -23,9 +21,8 @@ internal data class CircleBadgeGeometry(
 )
 
 /**
- * 純離線即時動態圖示繪製器 (0 網路依賴, 0 Compose 依賴):
- * 以透明背景直繪單一 Emoji 或向量風格操作圖示 (勾選／復原, 含可選深色毛玻璃圓底與柔和半透明白細邊框)
- * 為高解析 96x96 ARGB_8888 Bitmap, 供 HyperIsland HyperPicture／HyperAction 與標準通知 LargeIcon 使用.
+ * 純離線即時動態操作按鈕與進度滑塊繪製器 (0 網路依賴, 0 Compose 依賴):
+ * 提供勾選按鈕圓形徽章與進度條光暈滑塊 Bitmap 繪製, 供 UI-52 診斷實驗使用.
  */
 object EmojiIconRenderer {
 
@@ -33,35 +30,8 @@ object EmojiIconRenderer {
     const val FORWARD_DOT_SIZE_PX = 48
     const val DEFAULT_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
     internal const val DEFAULT_CIRCLE_BORDER_ARGB: Int = 0x59FFFFFF
-    val LIVE_ICON_EMOJI_PRESETS: List<String> = listOf(
-        "💊",
-        "🔑",
-        "💳",
-        "☂️",
-        "🎒",
-        "🔋",
-        "💧",
-        "🍱",
-        "🎧",
-        "📱",
-        "🕶️",
-        "🧴",
-        "📄",
-        "👟",
-        "🚇",
-        "⏰",
-    )
-    val CHECKLIST_PRIMARY_LIVE_EMOJIS: List<String> = listOf(
-        "🎒",
-        "🔑",
-        "💳",
-        "☂️",
-    )
-    val CHECKLIST_EXTRA_LIVE_EMOJIS: List<String> = LIVE_ICON_EMOJI_PRESETS
-        .filterNot { it in CHECKLIST_PRIMARY_LIVE_EMOJIS }
     private const val MIN_SIZE_PX = 24
     private const val MAX_SIZE_PX = 256
-    private const val GLYPH_TEXT_SIZE_RATIO = 0.76f
     private const val CHECK_STROKE_WIDTH_RATIO = 0.11f
     private const val UNDO_STROKE_WIDTH_RATIO = 0.105f
     private const val CIRCLE_EDGE_INSET_RATIO = 0.09f
@@ -137,70 +107,6 @@ object EmojiIconRenderer {
         }
     }
 
-    /**
-     * 單一字素簇清洗輔助工具 (委派至純 Kotlin 實作以與備份編解碼器規則 100% 一致).
-     */
-    fun sanitizeSingleEmoji(raw: String?): String? {
-        return ChecklistTransferCodec.sanitizeLiveIconEmoji(raw)
-    }
-
-    /**
-     * 純 Kotlin Emoji 視覺垂直居中基線計算：
-     * 優先以實際字形邊界框中心 ((boundsTop + boundsBottom) / 2f) 校正畫布中心，
-     * 當字型邊界為空時安全回退至 fontMetrics ascent/descent 中點。
-     */
-    internal fun computeVerticalCenteredBaselineY(
-        canvasHeightPx: Float,
-        boundsTop: Int,
-        boundsBottom: Int,
-        hasNonEmptyBounds: Boolean,
-        fontAscent: Float,
-        fontDescent: Float,
-    ): Float {
-        val centerY = canvasHeightPx / 2f
-        return if (hasNonEmptyBounds) {
-            centerY - ((boundsTop + boundsBottom) / 2f)
-        } else {
-            centerY - ((fontAscent + fontDescent) / 2f)
-        }
-    }
-
-    /**
-     * 將單一 Emoji 繪製於透明背景 Bitmap; 若輸入無效或繪製失敗回傳 null 以退回預設鈴鐺圖示.
-     */
-    fun renderToBitmap(
-        rawEmoji: String?,
-        sizePx: Int = DEFAULT_SIZE_PX,
-    ): Bitmap? {
-        val emoji = sanitizeSingleEmoji(rawEmoji) ?: return null
-        val safeSize = sizePx.coerceIn(MIN_SIZE_PX, MAX_SIZE_PX)
-        return runCatching {
-            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(Color.TRANSPARENT)
-            val canvas = Canvas(bitmap)
-            val paint = Paint(
-                Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.SUBPIXEL_TEXT_FLAG
-            ).apply {
-                color = Color.WHITE
-                textAlign = Paint.Align.CENTER
-                textSize = safeSize * GLYPH_TEXT_SIZE_RATIO
-            }
-            val bounds = Rect()
-            paint.getTextBounds(emoji, 0, emoji.length, bounds)
-            val metrics = paint.fontMetrics
-            val centerX = safeSize / 2f
-            val baselineY = computeVerticalCenteredBaselineY(
-                canvasHeightPx = safeSize.toFloat(),
-                boundsTop = bounds.top,
-                boundsBottom = bounds.bottom,
-                hasNonEmptyBounds = !bounds.isEmpty && bounds.height() > 0,
-                fontAscent = metrics.ascent,
-                fontDescent = metrics.descent,
-            )
-            canvas.drawText(emoji, centerX, baselineY, paint)
-            bitmap
-        }.getOrNull()
-    }
 
     /**
      * 以原生 Canvas + Paint 離線繪製高解析向量風格勾選圖示 (✓),

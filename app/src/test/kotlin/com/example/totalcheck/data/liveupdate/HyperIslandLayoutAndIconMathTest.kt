@@ -335,29 +335,6 @@ class HyperIslandLayoutAndIconMathTest {
     }
 
     @Test
-    fun computeVerticalCenteredBaselineY_nonEmptyAndEmptyBounds_followOpticalCenterFormula() {
-        val baselineNonEmpty = EmojiIconRenderer.computeVerticalCenteredBaselineY(
-            canvasHeightPx = 96f,
-            boundsTop = -60,
-            boundsBottom = 10,
-            hasNonEmptyBounds = true,
-            fontAscent = -72f,
-            fontDescent = 20f,
-        )
-        assertEquals(73.0f, baselineNonEmpty, 0.001f)
-
-        val baselineEmpty = EmojiIconRenderer.computeVerticalCenteredBaselineY(
-            canvasHeightPx = 96f,
-            boundsTop = 0,
-            boundsBottom = 0,
-            hasNonEmptyBounds = false,
-            fontAscent = -68f,
-            fontDescent = 16f,
-        )
-        assertEquals(74.0f, baselineEmpty, 0.001f)
-    }
-
-    @Test
     fun resolveItemCircleActionStyle_normalExpiringAndUndo_unifyToNeutralDarkGrayForPocCompatibility() {
         val accents = listOf(
             0xFF2563EB.toInt(),

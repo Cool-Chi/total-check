@@ -1,6 +1,5 @@
 package com.example.totalcheck.ui.main.infocard
 
-import com.example.totalcheck.data.liveupdate.EmojiIconRenderer
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.ChecklistLiveIconEmojiCodec
@@ -192,21 +191,22 @@ class InfoCardSettingsAndBellResolverTest {
     }
 
     @Test
-    fun checklistLiveSessionActions_exposesOnlyStartStopAndPermissionCallbacks() {
-        var startCount = 0
+    fun checklistLiveSessionActions_exposesDurationStartStopAndPermissionCallbacks() {
+        val startedDurations = ArrayList<Long>()
         var stopCount = 0
         var deniedCount = 0
         val actions = ChecklistLiveSessionActions(
-            onStartManualLiveSession = { startCount += 1 },
+            onStartManualLiveSession = { minutes -> startedDurations.add(minutes) },
             onStopLiveSession = { stopCount += 1 },
             onNotificationPermissionDenied = { deniedCount += 1 },
         )
 
-        actions.onStartManualLiveSession()
+        actions.onStartManualLiveSession(60L)
+        actions.onStartManualLiveSession(240L)
         actions.onStopLiveSession()
         actions.onNotificationPermissionDenied()
 
-        assertEquals(1, startCount)
+        assertEquals(listOf(60L, 240L), startedDurations)
         assertEquals(1, stopCount)
         assertEquals(1, deniedCount)
     }
@@ -321,14 +321,14 @@ class InfoCardSettingsAndBellResolverTest {
     }
 
     @Test
-    fun checklistLiveSessionActions_wiresAlwaysOnToggleAndInlineEmojiCallback() {
+    fun checklistLiveSessionActions_wiresAlwaysOnToggleAndLiveIconSpecCallback() {
         var toggledState: Boolean? = null
-        val selectedEmojis = ArrayList<String?>()
+        val selectedSpecs = ArrayList<String?>()
         val actions = ChecklistLiveSessionActions(
             onStartManualLiveSession = {},
             onStopLiveSession = {},
             onToggleAlwaysOn = { toggledState = it },
-            onSelectLiveIconEmoji = { selectedEmojis.add(it) },
+            onSelectLiveIconEmoji = { selectedSpecs.add(it) },
             onNotificationPermissionDenied = {},
         )
 
@@ -336,72 +336,53 @@ class InfoCardSettingsAndBellResolverTest {
         assertEquals(true, toggledState)
         actions.onToggleAlwaysOn(false)
         assertEquals(false, toggledState)
-        actions.onSelectLiveIconEmoji("🎒")
+        actions.onSelectLiveIconEmoji("icon:luggage")
         actions.onSelectLiveIconEmoji(null)
-        assertEquals(listOf("🎒", null), selectedEmojis)
+        assertEquals(listOf("icon:luggage", null), selectedSpecs)
     }
 
     @Test
-    fun resolveChecklistLiveEmojiSlotState_mapsDefaultPrimaryExtraAndCatalogInvariants() {
-        assertEquals(6, CHECKLIST_LIVE_EMOJI_SLOT_COUNT)
-        assertEquals(4, EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS.size)
-        assertEquals(12, EmojiIconRenderer.CHECKLIST_EXTRA_LIVE_EMOJIS.size)
-        assertEquals(16, EmojiIconRenderer.LIVE_ICON_EMOJI_PRESETS.size)
-        assertTrue(
-            EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS.toSet()
-                .intersect(EmojiIconRenderer.CHECKLIST_EXTRA_LIVE_EMOJIS.toSet())
-                .isEmpty(),
-        )
-        assertEquals(
-            EmojiIconRenderer.LIVE_ICON_EMOJI_PRESETS.toSet(),
-            (EmojiIconRenderer.CHECKLIST_PRIMARY_LIVE_EMOJIS + EmojiIconRenderer.CHECKLIST_EXTRA_LIVE_EMOJIS).toSet(),
-        )
-
-        val defaultState = resolveChecklistLiveEmojiSlotState(null)
-        assertEquals(0, defaultState.selectedSlotIndex)
-        assertNull(defaultState.trailingSlotEmoji)
-
-        val blankState = resolveChecklistLiveEmojiSlotState("   ")
-        assertEquals(0, blankState.selectedSlotIndex)
-        assertNull(blankState.trailingSlotEmoji)
-
-        val slot1 = resolveChecklistLiveEmojiSlotState("🎒")
-        assertEquals(1, slot1.selectedSlotIndex)
-        assertNull(slot1.trailingSlotEmoji)
-
-        val slot2 = resolveChecklistLiveEmojiSlotState("🔑")
-        assertEquals(2, slot2.selectedSlotIndex)
-        assertNull(slot2.trailingSlotEmoji)
-
-        val slot3 = resolveChecklistLiveEmojiSlotState("💳")
-        assertEquals(3, slot3.selectedSlotIndex)
-        assertNull(slot3.trailingSlotEmoji)
-
-        val slot4 = resolveChecklistLiveEmojiSlotState("☂️")
-        assertEquals(4, slot4.selectedSlotIndex)
-        assertNull(slot4.trailingSlotEmoji)
-
-        val extraSlot = resolveChecklistLiveEmojiSlotState("💊")
-        assertEquals(5, extraSlot.selectedSlotIndex)
-        assertEquals("💊", extraSlot.trailingSlotEmoji)
-
-        val legacyCustomSlot = resolveChecklistLiveEmojiSlotState("🚀")
-        assertEquals(5, legacyCustomSlot.selectedSlotIndex)
-        assertEquals("🚀", legacyCustomSlot.trailingSlotEmoji)
+    fun checklistLiveDurationOption_definesOneHourFourHoursAndAlwaysOnSpec() {
+        assertEquals(3, ChecklistLiveDurationOption.entries.size)
+        assertEquals(60L, ChecklistLiveDurationOption.ONE_HOUR.durationMinutes)
+        assertEquals(240L, ChecklistLiveDurationOption.FOUR_HOURS.durationMinutes)
+        assertNull(ChecklistLiveDurationOption.ALWAYS_ON.durationMinutes)
     }
 
     @Test
-    fun checklistLiveIconEmojiCodec_roundTripsAndFiltersInvalidEntries() {
+    fun formatLiveCountdownHms_formatsPreciseSecondsAndClampsExpiredToZero() {
+        assertEquals("00:00:00", formatLiveCountdownHms(-5_000L))
+        assertEquals("00:00:00", formatLiveCountdownHms(0L))
+        assertEquals("00:00:01", formatLiveCountdownHms(1L))
+        assertEquals("00:00:01", formatLiveCountdownHms(1_000L))
+        assertEquals("00:00:59", formatLiveCountdownHms(59_000L))
+        assertEquals("00:01:00", formatLiveCountdownHms(59_001L))
+        assertEquals("01:01:01", formatLiveCountdownHms(3_661_000L))
+        assertEquals("04:00:00", formatLiveCountdownHms(14_400_000L))
+    }
+
+    @Test
+    fun checklistLiveIconEmojiCodec_roundTripsLiveIconSpecTokensAndFiltersLegacyBareEmoji() {
         val encoded = ChecklistLiveIconEmojiCodec.serializeMap(
             mapOf(
-                1L to "🎒",
-                2L to "☂️",
-                0L to "🔑",
-                3L to "   ",
+                1L to "icon:luggage",
+                2L to "icon:umbrella",
+                3L to "text:帶藥",
+                4L to "🎒",
+                0L to "icon:key",
+                5L to "   ",
+                6L to "icon:unknown_key",
             ),
         )
         val decoded = ChecklistLiveIconEmojiCodec.deserializeMap(encoded)
-        assertEquals(mapOf(1L to "🎒", 2L to "☂️"), decoded)
+        assertEquals(
+            mapOf(
+                1L to "icon:luggage",
+                2L to "icon:umbrella",
+                3L to "text:帶藥",
+            ),
+            decoded,
+        )
         assertEquals(emptyMap<Long, String>(), ChecklistLiveIconEmojiCodec.deserializeMap("{invalid json"))
     }
 }

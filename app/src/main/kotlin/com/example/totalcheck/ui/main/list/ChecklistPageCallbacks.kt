@@ -93,7 +93,7 @@ internal class ChecklistPageInfoCardCallbacks(
     val onRenameChecklist: () -> Unit,
     val onLongClickRenameChecklist: () -> Unit,
     val onDeleteChecklist: () -> Unit,
-    val onStartManualLiveSession: () -> Unit,
+    val onStartManualLiveSession: (Long) -> Unit,
     val onStopLiveSession: () -> Unit,
     val onToggleChecklistAlwaysOnLiveUpdate: (Boolean) -> Unit,
     val onSelectChecklistLiveIconEmoji: (String?) -> Unit,
@@ -341,9 +341,9 @@ internal fun rememberChecklistPageInfoCardCallbacks(
         }
     }
     val onStartManualLiveSession = remember(checklistId, viewModel, feedbackCoordinator) {
-        {
-            viewModel.startManualLiveSession(checklistId) { outcome ->
-                feedbackCoordinator.showManualLiveSessionOutcome(outcome)
+        { durationMinutes: Long ->
+            viewModel.startManualLiveSession(checklistId, durationMinutes) { outcome ->
+                feedbackCoordinator.showManualLiveSessionOutcome(outcome, durationMinutes)
             }
         }
     }
@@ -358,14 +358,16 @@ internal fun rememberChecklistPageInfoCardCallbacks(
     }
     val onToggleChecklistAlwaysOnLiveUpdate = remember(checklistId, viewModel, feedbackCoordinator) {
         { enabled: Boolean ->
-            viewModel.toggleChecklistAlwaysOnLiveUpdate(checklistId, enabled) { isNowEnabled ->
-                feedbackCoordinator.showMessage(
-                    if (isNowEnabled) {
-                        R.string.snackbar_live_always_on_enabled
-                    } else {
-                        R.string.snackbar_live_always_on_disabled
-                    }
-                )
+            viewModel.toggleChecklistAlwaysOnLiveUpdate(checklistId, enabled) { succeeded ->
+                if (succeeded) {
+                    feedbackCoordinator.showMessage(
+                        if (enabled) {
+                            R.string.snackbar_live_always_on_enabled
+                        } else {
+                            R.string.snackbar_live_always_on_disabled
+                        }
+                    )
+                }
             }
         }
     }

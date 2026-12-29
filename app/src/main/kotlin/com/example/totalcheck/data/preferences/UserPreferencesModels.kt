@@ -1,5 +1,6 @@
 package com.example.totalcheck.data.preferences
 
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.model.TagDefinition
 
 data class ThemeConfig(
@@ -145,18 +146,14 @@ enum class LiveProgressBarStyle(val storageCode: String) {
 }
 
 /**
- * 本機限定：各清單即時動態自訂圖示 Emoji 映射編解碼器（純 Kotlin，0 org.json、0 android.* 依賴）。
- * 預留單一字串欄位擴充彈性，後續可相容自訂圖示鍵值。
+ * 本機限定: 各清單即時動態自訂圖示規格映射編解碼器 (純 Kotlin, 0 org.json, 0 android.* 依賴).
+ * 透過 [LiveIconSpec] 統一驗證 "icon:<key>" 與 "text:<content>" 協定, 舊版裸 Emoji 自動回退預設鈴鐺.
  */
 object ChecklistLiveIconEmojiCodec {
     const val EMPTY_MAP_JSON = "{}"
-    private const val MAX_RAW_LENGTH = 32
 
     fun normalizeStoredValue(raw: String?): String? {
-        val trimmed = raw?.trim().orEmpty()
-        if (trimmed.isEmpty() || trimmed.length > MAX_RAW_LENGTH) return null
-        if (trimmed.any { it.code < 0x20 }) return null
-        return trimmed
+        return LiveIconSpec.decode(raw).encode()
     }
 
     fun serializeMap(emojis: Map<Long, String>): String {
