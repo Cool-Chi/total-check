@@ -29,6 +29,22 @@ internal data class LiveLocatorBarPalette(
     val inactiveDotArgb: Int,
 )
 
+internal data class LiveLocatorBarLayout(
+    val canvasWidthPx: Int,
+    val canvasHeightPx: Int,
+    val usableWidthPx: Float,
+    val scale: Float,
+    val dotRadiusPx: Float,
+    val microRadiusPx: Float,
+    val capsuleWidthPx: Float,
+    val capsuleHeightPx: Float,
+    val gapPx: Float,
+    val totalWidthPx: Float,
+    val startXPx: Float,
+    val endXPx: Float,
+    val centerYPx: Float,
+)
+
 /**
  * 純離線超級島 7 格滑動視窗定位條渲染器 (0 Compose / 0 UI 依賴, 遵守 Guard 6 / ADR-016):
  * - 節點僅對應剩餘待辦佇列 (remainingCount, currentIndex), 無文字, 非進度條.
@@ -38,8 +54,8 @@ internal data class LiveLocatorBarPalette(
 object LiveLocatorBarRenderer {
 
     const val MAX_VISIBLE_SLOTS = 7
-    const val DEFAULT_WIDTH_PX = 360
-    const val DEFAULT_HEIGHT_PX = 36
+    const val DEFAULT_WIDTH_PX = 540
+    const val DEFAULT_HEIGHT_PX = 40
     const val MICRO_DOT_RADIUS_RATIO = 0.6f
 
     internal const val DARK_ACTIVE_CAPSULE_ARGB: Int = 0xFFFFFFFF.toInt()
@@ -51,10 +67,10 @@ object LiveLocatorBarRenderer {
     private const val MAX_WIDTH_PX = 1080
     private const val MIN_HEIGHT_PX = 16
     private const val MAX_HEIGHT_PX = 128
-    private const val DOT_RADIUS_HEIGHT_RATIO = 0.24f
-    private const val CAPSULE_WIDTH_RADIUS_RATIO = 4.6f
-    private const val SLOT_GAP_RADIUS_RATIO = 1.9f
-    private const val HORIZONTAL_SAFE_INSET_RATIO = 0.04f
+    private const val DOT_RADIUS_HEIGHT_RATIO = 0.28f
+    private const val CAPSULE_WIDTH_RADIUS_RATIO = 7.2f
+    private const val SLOT_GAP_RADIUS_RATIO = 3.6f
+    private const val HORIZONTAL_SAFE_INSET_RATIO = 0.03f
 
     internal fun resolvePalette(isDarkSurface: Boolean): LiveLocatorBarPalette {
         return if (isDarkSurface) {
@@ -140,6 +156,59 @@ object LiveLocatorBarRenderer {
         )
     }
 
+    internal fun computeLayout(
+        model: LiveLocatorBarModel,
+        widthPx: Int = DEFAULT_WIDTH_PX,
+        heightPx: Int = DEFAULT_HEIGHT_PX,
+    ): LiveLocatorBarLayout {
+        val safeWidth = widthPx.coerceIn(MIN_WIDTH_PX, MAX_WIDTH_PX)
+        val safeHeight = heightPx.coerceIn(MIN_HEIGHT_PX, MAX_HEIGHT_PX)
+
+        val baseDotRadius = safeHeight * DOT_RADIUS_HEIGHT_RATIO
+        val baseMicroRadius = baseDotRadius * MICRO_DOT_RADIUS_RATIO
+        val baseCapsuleWidth = baseDotRadius * CAPSULE_WIDTH_RADIUS_RATIO
+        val baseGap = baseDotRadius * SLOT_GAP_RADIUS_RATIO
+
+        fun rawSlotWidth(kind: LocatorSlotKind): Float = when (kind) {
+            LocatorSlotKind.ACTIVE_CAPSULE -> baseCapsuleWidth
+            LocatorSlotKind.NORMAL_DOT -> baseDotRadius * 2f
+            LocatorSlotKind.MICRO_DOT -> baseMicroRadius * 2f
+        }
+
+        val rawTotalWidth = model.slots.fold(0f) { acc, kind -> acc + rawSlotWidth(kind) } +
+            baseGap * (model.slots.size - 1).coerceAtLeast(0)
+        val usableWidth = safeWidth * (1f - HORIZONTAL_SAFE_INSET_RATIO * 2f)
+        val scale = if (rawTotalWidth > usableWidth && rawTotalWidth > 0f) {
+            usableWidth / rawTotalWidth
+        } else {
+            1f
+        }
+
+        val dotRadius = baseDotRadius * scale
+        val microRadius = baseMicroRadius * scale
+        val capsuleWidth = baseCapsuleWidth * scale
+        val capsuleHeight = dotRadius * 2f
+        val gap = baseGap * scale
+        val totalWidth = rawTotalWidth * scale
+        val startX = (safeWidth - totalWidth) / 2f
+
+        return LiveLocatorBarLayout(
+            canvasWidthPx = safeWidth,
+            canvasHeightPx = safeHeight,
+            usableWidthPx = usableWidth,
+            scale = scale,
+            dotRadiusPx = dotRadius,
+            microRadiusPx = microRadius,
+            capsuleWidthPx = capsuleWidth,
+            capsuleHeightPx = capsuleHeight,
+            gapPx = gap,
+            totalWidthPx = totalWidth,
+            startXPx = startX,
+            endXPx = startX + totalWidth,
+            centerYPx = safeHeight / 2f,
+        )
+    }
+
     /**
      * 以高解析透明底 ARGB_8888 Bitmap 自繪純定位條, 透過 RemoteViews.setImageViewBitmap 寫入.
      * 當 remainingCount <= 1 時回傳 null.
@@ -154,43 +223,25 @@ object LiveLocatorBarRenderer {
         val model = computeModel(remainingCount = remainingCount, currentIndex = currentIndex)
         if (!model.visible || model.slots.isEmpty()) return null
 
-        val safeWidth = widthPx.coerceIn(MIN_WIDTH_PX, MAX_WIDTH_PX)
-        val safeHeight = heightPx.coerceIn(MIN_HEIGHT_PX, MAX_HEIGHT_PX)
+        val layout = computeLayout(model = model, widthPx = widthPx, heightPx = heightPx)
         val palette = resolvePalette(isDarkSurface = isDarkSurface)
 
         return runCatching {
-            val bitmap = Bitmap.createBitmap(safeWidth, safeHeight, Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(
+                layout.canvasWidthPx,
+                layout.canvasHeightPx,
+                Bitmap.Config.ARGB_8888,
+            )
             bitmap.eraseColor(Color.TRANSPARENT)
             val canvas = Canvas(bitmap)
 
-            val baseDotRadius = safeHeight * DOT_RADIUS_HEIGHT_RATIO
-            val baseMicroRadius = baseDotRadius * MICRO_DOT_RADIUS_RATIO
-            val baseCapsuleWidth = baseDotRadius * CAPSULE_WIDTH_RADIUS_RATIO
-            val baseGap = baseDotRadius * SLOT_GAP_RADIUS_RATIO
-
-            fun rawSlotWidth(kind: LocatorSlotKind): Float = when (kind) {
-                LocatorSlotKind.ACTIVE_CAPSULE -> baseCapsuleWidth
-                LocatorSlotKind.NORMAL_DOT -> baseDotRadius * 2f
-                LocatorSlotKind.MICRO_DOT -> baseMicroRadius * 2f
-            }
-
-            val rawTotalWidth = model.slots.fold(0f) { acc, kind -> acc + rawSlotWidth(kind) } +
-                baseGap * (model.slots.size - 1).coerceAtLeast(0)
-            val usableWidth = safeWidth * (1f - HORIZONTAL_SAFE_INSET_RATIO * 2f)
-            val scale = if (rawTotalWidth > usableWidth && rawTotalWidth > 0f) {
-                usableWidth / rawTotalWidth
-            } else {
-                1f
-            }
-
-            val dotRadius = baseDotRadius * scale
-            val microRadius = baseMicroRadius * scale
-            val capsuleWidth = baseCapsuleWidth * scale
-            val capsuleHeight = dotRadius * 2f
-            val gap = baseGap * scale
-            val totalWidth = rawTotalWidth * scale
-            val centerY = safeHeight / 2f
-            var cursorX = (safeWidth - totalWidth) / 2f
+            val dotRadius = layout.dotRadiusPx
+            val microRadius = layout.microRadiusPx
+            val capsuleWidth = layout.capsuleWidthPx
+            val capsuleHeight = layout.capsuleHeightPx
+            val gap = layout.gapPx
+            val centerY = layout.centerYPx
+            var cursorX = layout.startXPx
 
             val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.activeCapsuleArgb

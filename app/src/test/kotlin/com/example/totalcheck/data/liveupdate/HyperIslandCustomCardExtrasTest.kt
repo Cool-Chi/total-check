@@ -5,11 +5,15 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.core.os.BundleCompat
@@ -70,6 +74,7 @@ class HyperIslandCustomCardExtrasTest {
         )
 
         val notification = renderer.buildNotification(context = context, snapshot = snapshot)
+        assertNotNull("Checklist notification must keep contentIntent for bottom handle", notification.contentIntent)
         val extras = requireNotNull(notification.extras)
 
         val focusParam = extras.getString("miui.focus.param")
@@ -97,8 +102,9 @@ class HyperIslandCustomCardExtrasTest {
         val extendBtn = inflatedDark.findViewById<TextView>(R.id.live_island_btn_extend)
         val primaryBtn = inflatedDark.findViewById<TextView>(R.id.live_island_btn_primary)
         val navRow = inflatedDark.findViewById<View>(R.id.live_island_nav_row)
-        val locatorView = inflatedDark.findViewById<View>(R.id.live_island_locator_bar)
+        val locatorView = inflatedDark.findViewById<ImageView>(R.id.live_island_locator_bar)
 
+        assertFalse("Checklist card root should rely on notification contentIntent", inflatedDark.hasOnClickListeners())
         assertEquals("行動電源", titleView.text.toString())
         assertEquals(View.VISIBLE, prefixView.visibility)
         assertEquals("隨身包", prefixView.text.toString())
@@ -109,8 +115,15 @@ class HyperIslandCustomCardExtrasTest {
         assertEquals(View.VISIBLE, primaryBtn.visibility)
         assertEquals(View.VISIBLE, navRow.visibility)
         assertEquals(View.VISIBLE, locatorView.visibility)
+        assertTrue(inflatedDark.findViewById<View>(R.id.live_island_btn_prev).hasOnClickListeners())
+        assertTrue(inflatedDark.findViewById<View>(R.id.live_island_btn_next).hasOnClickListeners())
+        val locatorBitmap = (locatorView.drawable as? BitmapDrawable)?.bitmap
+        assertNotNull(locatorBitmap)
+        assertEquals(540, locatorBitmap!!.width)
+        assertEquals(40, locatorBitmap.height)
 
         val inflatedLight = lightRv!!.apply(context, FrameLayout(context))
+        assertFalse("Checklist light card root should rely on notification contentIntent", inflatedLight.hasOnClickListeners())
         assertEquals(
             "行動電源",
             inflatedLight.findViewById<TextView>(R.id.live_island_title).text.toString(),
@@ -170,11 +183,27 @@ class HyperIslandCustomCardExtrasTest {
         )
 
         val expiringNotif = renderer.buildNotification(context = context, snapshot = expiringItem)
-        val expiringRv = BundleCompat.getParcelable(
-            requireNotNull(expiringNotif.extras),
-            "miui.focus.rv.island.expand",
-            RemoteViews::class.java,
-        )!!
+        assertNull("Single-item notification must omit contentIntent to hide bottom handle", expiringNotif.contentIntent)
+        val expiringExtras = requireNotNull(expiringNotif.extras)
+        val expiringLightRv = requireNotNull(
+            BundleCompat.getParcelable(expiringExtras, "miui.focus.rv", RemoteViews::class.java),
+        )
+        val expiringNightRv = requireNotNull(
+            BundleCompat.getParcelable(expiringExtras, "miui.focus.rvNight", RemoteViews::class.java),
+        )
+        val expiringRv = requireNotNull(
+            BundleCompat.getParcelable(expiringExtras, "miui.focus.rv.island.expand", RemoteViews::class.java),
+        )
+        listOf(expiringLightRv, expiringNightRv, expiringRv).forEach { rv ->
+            val inflated = rv.apply(context, FrameLayout(context))
+            val rootView = inflated.findViewById<View>(R.id.live_island_card_root)
+            val extendBtn = inflated.findViewById<View>(R.id.live_island_btn_extend)
+            val primaryBtn = inflated.findViewById<View>(R.id.live_island_btn_primary)
+            assertTrue("Single-item card root must bind openIntent click", rootView.hasOnClickListeners())
+            assertTrue("Extend button must keep independent click", extendBtn.hasOnClickListeners())
+            assertTrue("Primary button must keep independent click", primaryBtn.hasOnClickListeners())
+        }
+
         val expiringView = expiringRv.apply(context, FrameLayout(context))
         assertEquals("攜帶護照", expiringView.findViewById<TextView>(R.id.live_island_title).text.toString())
         assertEquals("出國清單", expiringView.findViewById<TextView>(R.id.live_island_subtitle_prefix).text.toString())
@@ -186,14 +215,17 @@ class HyperIslandCustomCardExtrasTest {
             context = context,
             snapshot = expiringItem.copy(isPendingCloseUndo = true),
         )
+        assertNull("Single-item undo notification must omit contentIntent", undoNotif.contentIntent)
         val undoRv = BundleCompat.getParcelable(
             requireNotNull(undoNotif.extras),
             "miui.focus.rv.island.expand",
             RemoteViews::class.java,
         )!!
         val undoView = undoRv.apply(context, FrameLayout(context))
+        assertTrue(undoView.findViewById<View>(R.id.live_island_card_root).hasOnClickListeners())
         assertEquals(View.GONE, undoView.findViewById<View>(R.id.live_island_btn_extend).visibility)
         assertEquals(View.VISIBLE, undoView.findViewById<View>(R.id.live_island_btn_primary).visibility)
+        assertTrue(undoView.findViewById<View>(R.id.live_island_btn_primary).hasOnClickListeners())
         assertEquals(View.GONE, undoView.findViewById<View>(R.id.live_island_nav_row).visibility)
     }
 
@@ -236,10 +268,27 @@ class HyperIslandCustomCardExtrasTest {
     }
 
     @Test
-    fun buildNotification_lightAndDarkCards_alignAllFourActionCapsulesTo64dpBy34dpSingleLine() {
-        val density = context.resources.displayMetrics.density
-        val expectedWidthPx = Math.round(64f * density)
-        val expectedHeightPx = Math.round(34f * density)
+    fun buildNotification_lightAndDarkCards_enforceRootCenteringTopCapsulesUnifiedNavSpecsAndZeroRawViewNodes() {
+        val metrics = context.resources.displayMetrics
+        val density = metrics.density
+        val expectedTopWidthPx = Math.round(68f * density)
+        val expectedTopHeightPx = Math.round(42f * density)
+        val expectedIconSizePx = Math.round(42f * density)
+        val expectedLocatorHeightPx = Math.round(20f * density)
+        val expectedRootMinHeightPx = Math.round(84f * density)
+        val expectedRootHorizontalPadPx = Math.round(16f * density)
+        val expectedRootVerticalPadPx = Math.round(12f * density)
+        val expectedNavRowHeightPx = Math.round(34f * density)
+        val expectedNavRowTopMarginPx = Math.round(12f * density)
+        val expectedNavRowBottomMarginPx = Math.round(8f * density)
+        val expectedNavBtnWidthPx = Math.round(48f * density)
+        val expectedNavBtnHeightPx = Math.round(34f * density)
+        val expectedNavHorizontalPadPx = Math.round(13f * density)
+        val expectedNavVerticalPadPx = Math.round(6f * density)
+        val expectedChevronIntrinsicPx = Math.round(22f * density)
+        val expectedTitleTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, metrics)
+        val expectedSubtitleTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, metrics)
+        val expectedButtonTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, metrics)
 
         val snapshot = LiveSessionRenderSnapshot(
             checklistId = 10L,
@@ -260,6 +309,7 @@ class HyperIslandCustomCardExtrasTest {
         )
 
         val notification = renderer.buildNotification(context = context, snapshot = snapshot)
+        assertNotNull("Checklist notification must keep contentIntent", notification.contentIntent)
         val extras = requireNotNull(notification.extras)
         val lightRv = requireNotNull(
             BundleCompat.getParcelable(extras, "miui.focus.rv", RemoteViews::class.java),
@@ -271,21 +321,77 @@ class HyperIslandCustomCardExtrasTest {
             BundleCompat.getParcelable(extras, "miui.focus.rv.island.expand", RemoteViews::class.java),
         )
 
-        listOf(lightRv, darkRv, expandRv).forEach { rv ->
-            val inflated = rv.apply(context, FrameLayout(context))
+        listOf(
+            lightRv to false,
+            darkRv to true,
+            expandRv to true,
+        ).forEach { (rv, isDark) ->
+            val inflated = rv.apply(context, FrameLayout(context)) as LinearLayout
+            assertNoRawViewTags(inflated)
+
+            val iconView = inflated.findViewById<ImageView>(R.id.live_island_icon)
+            val titleView = inflated.findViewById<TextView>(R.id.live_island_title)
+            val prefixView = inflated.findViewById<TextView>(R.id.live_island_subtitle_prefix)
+            val timeView = inflated.findViewById<TextView>(R.id.live_island_subtitle_time)
             val extendBtn = inflated.findViewById<TextView>(R.id.live_island_btn_extend)
             val primaryBtn = inflated.findViewById<TextView>(R.id.live_island_btn_primary)
+            val navRow = inflated.findViewById<LinearLayout>(R.id.live_island_nav_row)
             val prevBtn = inflated.findViewById<ImageView>(R.id.live_island_btn_prev)
             val nextBtn = inflated.findViewById<ImageView>(R.id.live_island_btn_next)
+            val locatorView = inflated.findViewById<ImageView>(R.id.live_island_locator_bar)
 
-            listOf<View>(extendBtn, primaryBtn, prevBtn, nextBtn).forEach { button ->
-                assertEquals(expectedWidthPx, button.layoutParams.width)
-                assertEquals(expectedHeightPx, button.layoutParams.height)
+            assertEquals(expectedRootMinHeightPx, inflated.minimumHeight)
+            assertEquals(Gravity.CENTER_VERTICAL, inflated.gravity and Gravity.VERTICAL_GRAVITY_MASK)
+            assertEquals(expectedRootHorizontalPadPx, inflated.paddingStart)
+            assertEquals(expectedRootHorizontalPadPx, inflated.paddingEnd)
+            assertEquals(expectedRootVerticalPadPx, inflated.paddingTop)
+            assertEquals(expectedRootVerticalPadPx, inflated.paddingBottom)
+            assertEquals(expectedIconSizePx, iconView.layoutParams.width)
+            assertEquals(expectedIconSizePx, iconView.layoutParams.height)
+            assertEquals(expectedLocatorHeightPx, locatorView.layoutParams.height)
+
+            assertEquals(expectedTitleTextSizePx, titleView.textSize, 0.05f)
+            assertEquals(expectedSubtitleTextSizePx, prefixView.textSize, 0.05f)
+            assertEquals(expectedSubtitleTextSizePx, timeView.textSize, 0.05f)
+            val expectedSubtitleColor = if (isDark) 0x99FFFFFF.toInt() else 0xFF636366.toInt()
+            assertEquals(expectedSubtitleColor, prefixView.currentTextColor)
+            assertEquals(expectedSubtitleColor, timeView.currentTextColor)
+
+            listOf<View>(extendBtn, primaryBtn).forEach { button ->
+                assertEquals(expectedTopWidthPx, button.layoutParams.width)
+                assertEquals(expectedTopHeightPx, button.layoutParams.height)
             }
+            assertEquals(expectedButtonTextSizePx, extendBtn.textSize, 0.05f)
+            assertEquals(expectedButtonTextSizePx, primaryBtn.textSize, 0.05f)
             assertEquals(1, extendBtn.maxLines)
             assertEquals(1, primaryBtn.maxLines)
             assertEquals(Gravity.CENTER, extendBtn.gravity)
             assertEquals(Gravity.CENTER, primaryBtn.gravity)
+
+            // Finalized Style A unified nav bar assertions
+            assertEquals(View.VISIBLE, navRow.visibility)
+            assertEquals(expectedNavRowHeightPx, navRow.layoutParams.height)
+            val navRowMargins = navRow.layoutParams as ViewGroup.MarginLayoutParams
+            assertEquals(expectedNavRowTopMarginPx, navRowMargins.topMargin)
+            assertEquals(expectedNavRowBottomMarginPx, navRowMargins.bottomMargin)
+            listOf(prevBtn, nextBtn).forEach { btn ->
+                assertEquals(expectedNavBtnWidthPx, btn.layoutParams.width)
+                assertEquals(expectedNavBtnHeightPx, btn.layoutParams.height)
+                assertEquals(expectedNavHorizontalPadPx, btn.paddingStart)
+                assertEquals(expectedNavHorizontalPadPx, btn.paddingEnd)
+                assertEquals(expectedNavVerticalPadPx, btn.paddingTop)
+                assertEquals(expectedNavVerticalPadPx, btn.paddingBottom)
+                assertEquals(ImageView.ScaleType.CENTER_INSIDE, btn.scaleType)
+                assertEquals(Color.TRANSPARENT, (btn.background as? ColorDrawable)?.color)
+                assertNotNull(btn.drawable)
+                assertEquals(expectedChevronIntrinsicPx, btn.drawable.intrinsicWidth)
+                assertEquals(expectedChevronIntrinsicPx, btn.drawable.intrinsicHeight)
+                assertTrue(btn.hasOnClickListeners())
+            }
+            val locatorBitmap = (locatorView.drawable as? BitmapDrawable)?.bitmap
+            assertNotNull(locatorBitmap)
+            assertEquals(540, locatorBitmap!!.width)
+            assertEquals(40, locatorBitmap.height)
         }
     }
 
@@ -460,6 +566,18 @@ class HyperIslandCustomCardExtrasTest {
                 if (nightMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         }
         return context.createConfigurationContext(config)
+    }
+
+    private fun assertNoRawViewTags(root: View) {
+        assertFalse(
+            "RemoteViews layout must not contain raw <View> tag (causes InflateException)",
+            root.javaClass == View::class.java,
+        )
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                assertNoRawViewTags(root.getChildAt(i))
+            }
+        }
     }
 
     private fun findFirstOpaquePixelRgb(bitmap: Bitmap): Int? {

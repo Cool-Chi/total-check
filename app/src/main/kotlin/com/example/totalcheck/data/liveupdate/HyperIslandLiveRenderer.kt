@@ -58,9 +58,10 @@ internal data class HyperIslandCardUiState(
  * - 單項目與清單 100% 共用同一組日/夜間焦點卡片版面 (live_island_card_light / live_island_card_dark),
  *   透過 setCustomRemoteView(light), setCustomNightRemoteView(dark), setCustomIslandExpandRemoteView(dark)
  *   搭配 buildCustomExtras() 合併寫入通知 extras, 同時完整保留小島/未展開大島進度環與資源表.
- * - 上半部統一為左側 Emoji + 中間雙行 (主標 + 對齊精簡副標, 全狀態不隨臨期變色) + 右側純文字中性深灰膠囊
+ * - 上半部統一為左側主圖示 + 中間雙行 (主標 + 對齊精簡副標, 全狀態不隨臨期變色) + 右側毛玻璃半透明膠囊
  *   (最右側固定「已備 / 復原」, 臨期 <= 30 分鐘且非反悔態時於左側按需顯示「+30 分」).
- * - 下半部僅於清單態且剩餘待辦 >= 2 項時顯示 (左箭頭膠囊 + 7 格滑動視窗純定位條 Bitmap + 右箭頭膠囊),
+ * - 下半部僅於清單態且剩餘待辦 >= 2 項時顯示一體式低對比膠囊導覽條
+ *   (左右 22dp 箭頭 + 540x40 7 格滑動視窗純定位條 Bitmap + 8dp 底部握把避讓間距),
  *   其餘狀態 (單項目態或剩餘 <= 1 項) 整排 View.GONE 收合.
  * - 所有靜默更新, 反悔態與重繪一律鎖定 setEnableFloat(false).setIslandFirstFloat(false).setReopen(false).
  */
@@ -213,12 +214,14 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             )
         }
 
+        val cardRootClickIntent = if (snapshot.isItemSession) openIntent else null
         val lightRemoteViews = buildCardRemoteViews(
             packageName = appContext.packageName,
             layoutResId = R.layout.live_island_card_light,
             isDarkSurface = false,
             cardState = cardState,
             iconBitmap = lightIconBitmap,
+            cardRootClickIntent = cardRootClickIntent,
             primaryPendingIntent = primaryPendingIntent,
             extendPendingIntent = extend30mPendingIntent,
             prevPendingIntent = prevPendingIntent,
@@ -230,6 +233,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             isDarkSurface = true,
             cardState = cardState,
             iconBitmap = darkIconBitmap,
+            cardRootClickIntent = cardRootClickIntent,
             primaryPendingIntent = primaryPendingIntent,
             extendPendingIntent = extend30mPendingIntent,
             prevPendingIntent = prevPendingIntent,
@@ -304,9 +308,13 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(progressMax, progressCurrent, false)
-            .setContentIntent(openIntent)
             .setDeleteIntent(dismissIntent)
             .addExtras(mergedExtras)
+        // 清單態保留 setContentIntent (保留 HyperOS 系統底部下拉小窗握把);
+        // 單項目省略 setContentIntent 改由卡片根容器綁定 openIntent, 比照原生手電筒不繪製底部握把.
+        if (!snapshot.isItemSession) {
+            notifBuilder.setContentIntent(openIntent)
+        }
         if (snapshot.isAlwaysOn) {
             notifBuilder
                 .setShowWhen(false)
@@ -347,12 +355,16 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         isDarkSurface: Boolean,
         cardState: HyperIslandCardUiState,
         iconBitmap: Bitmap?,
+        cardRootClickIntent: PendingIntent?,
         primaryPendingIntent: PendingIntent?,
         extendPendingIntent: PendingIntent?,
         prevPendingIntent: PendingIntent?,
         nextPendingIntent: PendingIntent?,
     ): RemoteViews {
         return RemoteViews(packageName, layoutResId).apply {
+            if (cardRootClickIntent != null) {
+                setOnClickPendingIntent(R.id.live_island_card_root, cardRootClickIntent)
+            }
             if (iconBitmap != null) {
                 setImageViewBitmap(R.id.live_island_icon, iconBitmap)
             } else {
@@ -386,15 +398,20 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 setViewVisibility(R.id.live_island_btn_primary, View.GONE)
             }
 
-            if (cardState.showNavigationRow && prevPendingIntent != null && nextPendingIntent != null) {
-                setViewVisibility(R.id.live_island_nav_row, View.VISIBLE)
-                setOnClickPendingIntent(R.id.live_island_btn_prev, prevPendingIntent)
-                setOnClickPendingIntent(R.id.live_island_btn_next, nextPendingIntent)
+            if (
+                cardState.showNavigationRow &&
+                cardState.locatorRemainingCount >= 2 &&
+                prevPendingIntent != null &&
+                nextPendingIntent != null
+            ) {
                 val locatorBitmap = LiveLocatorBarRenderer.renderToBitmap(
                     remainingCount = cardState.locatorRemainingCount,
                     currentIndex = cardState.locatorCurrentIndex,
                     isDarkSurface = isDarkSurface,
                 )
+                setViewVisibility(R.id.live_island_nav_row, View.VISIBLE)
+                setOnClickPendingIntent(R.id.live_island_btn_prev, prevPendingIntent)
+                setOnClickPendingIntent(R.id.live_island_btn_next, nextPendingIntent)
                 if (locatorBitmap != null) {
                     setViewVisibility(R.id.live_island_locator_bar, View.VISIBLE)
                     setImageViewBitmap(R.id.live_island_locator_bar, locatorBitmap)

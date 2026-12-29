@@ -613,6 +613,7 @@ internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
     val stoppedTargets = ArrayList<Pair<Long, Long?>>()
     val evaluatedReminders = ArrayList<ReminderEntity>()
     var syncActiveSessionsCount = 0
+    var syncActiveSessionsSilentCount = 0
     var syncQuickAddCount = 0
     var nextStartStatus: LiveSessionStartStatus = LiveSessionStartStatus.STARTED
     var nextEvaluateStatus: LiveSessionStartStatus = LiveSessionStartStatus.STARTED
@@ -658,6 +659,10 @@ internal class FakeMainLiveUpdatePort : MainLiveUpdatePort {
 
     override suspend fun syncActiveSessionsNow() {
         syncActiveSessionsCount += 1
+    }
+
+    override suspend fun syncActiveSessionsSilent() {
+        syncActiveSessionsSilentCount += 1
     }
 
     override suspend fun syncQuickAddNotificationNow(): QuickAddSyncOutcome {

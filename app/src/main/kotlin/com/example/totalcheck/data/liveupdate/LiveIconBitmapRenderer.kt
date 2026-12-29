@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
  * 純離線即時動態雙色面圖示繪製器 (0 網路依賴, 0 Compose 依賴, 0 ui.* 依賴):
  * 依 [LiveIconSpec] 繪製 `sizePx x sizePx ARGB_8888` 透明底 Bitmap:
  * - [LiveIconSpec.DefaultBell]: 回傳 null, 沿用既有預設鈴鐺靜態資源路徑.
- * - [LiveIconSpec.LibraryIcon]: 載入實心純白 VectorDrawable, 留 10% 內距防裁切, 依深淺面著純白或深灰 (#1C1C1E).
+ * - [LiveIconSpec.LibraryIcon]: 載入實心純白 VectorDrawable, 留 4% 內距防裁切, 依深淺面著純白或深灰 (#1C1C1E).
  * - [LiveIconSpec.CustomText]: 繪製 1..2 個字素簇, 1 字較大居中, 2 字自動縮放粗體置中防截斷;
  *   純文字依深淺面著色, 彩色 Emoji 字元不加 ColorFilter 保留原色.
  */
@@ -33,7 +33,7 @@ object LiveIconBitmapRenderer {
 
     private const val MIN_SIZE_PX: Int = 24
     private const val MAX_SIZE_PX: Int = 256
-    private const val VECTOR_INSET_RATIO: Float = 0.10f
+    private const val VECTOR_INSET_RATIO: Float = 0.04f
     private const val SINGLE_TEXT_SIZE_RATIO: Float = 0.66f
     private const val SINGLE_EMOJI_SIZE_RATIO: Float = 0.72f
     private const val DOUBLE_TEXT_SIZE_RATIO: Float = 0.44f

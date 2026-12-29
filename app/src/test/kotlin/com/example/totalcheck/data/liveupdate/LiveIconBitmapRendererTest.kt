@@ -115,7 +115,7 @@ class LiveIconBitmapRendererTest {
             assertEquals(96, darkBitmap!!.width)
             assertEquals(96, darkBitmap.height)
             assertEquals(Bitmap.Config.ARGB_8888, darkBitmap.config)
-            assertEquals(Color.TRANSPARENT, darkBitmap.getPixel(0, 0))
+            assertOuterBorderTransparent(darkBitmap, "dark icon:${entry.key}")
             assertTrue("Dark bitmap has no visible pixels for ${entry.key}", countVisiblePixels(darkBitmap) > 0)
 
             val lightBitmap = LiveIconBitmapRenderer.renderToBitmap(
@@ -127,8 +127,17 @@ class LiveIconBitmapRendererTest {
             assertNotNull("Light bitmap failed for ${entry.key}", lightBitmap)
             assertEquals(96, lightBitmap!!.width)
             assertEquals(96, lightBitmap.height)
+            assertOuterBorderTransparent(lightBitmap, "light icon:${entry.key}")
             assertTrue("Light bitmap has no visible pixels for ${entry.key}", countVisiblePixels(lightBitmap) > 0)
         }
+    }
+
+    @Test
+    fun computeVectorInsetPx_usesFourPercentInsetWithMinimumOnePixel() {
+        assertEquals(4, LiveIconBitmapRenderer.computeVectorInsetPx(96))
+        assertEquals(1, LiveIconBitmapRenderer.computeVectorInsetPx(24))
+        assertEquals(1, LiveIconBitmapRenderer.computeVectorInsetPx(10))
+        assertEquals(10, LiveIconBitmapRenderer.computeVectorInsetPx(256))
     }
 
     @Test
@@ -160,6 +169,7 @@ class LiveIconBitmapRendererTest {
 
     @Test
     fun renderToBitmap_customTextOneTwoCharsAndEmojiRenderWithoutCrashing() {
+        val strictBorderTextSamples = setOf("A", "A1", "藥", "帶傘")
         val samples = listOf("藥", "帶傘", "A", "A1", "WW", "💊", "🇹🇼", "👨‍👩‍👧‍👦")
         for (sample in samples) {
             val darkBitmap = LiveIconBitmapRenderer.renderToBitmap(
@@ -182,6 +192,14 @@ class LiveIconBitmapRendererTest {
             assertNotNull("Light custom text bitmap failed for $sample", lightBitmap)
             assertEquals(72, lightBitmap!!.width)
             assertEquals(72, lightBitmap.height)
+
+            if (sample in strictBorderTextSamples) {
+                assertOuterBorderTransparent(darkBitmap, "dark text:$sample")
+                assertOuterBorderTransparent(lightBitmap, "light text:$sample")
+            } else {
+                assertEquals(Color.TRANSPARENT, darkBitmap.getPixel(0, 0))
+                assertEquals(Color.TRANSPARENT, lightBitmap.getPixel(0, 0))
+            }
         }
 
         // Blank custom text returns null
@@ -192,6 +210,25 @@ class LiveIconBitmapRendererTest {
                 isDarkSurface = true,
             )
         )
+    }
+
+    private fun assertOuterBorderTransparent(bitmap: Bitmap, label: String) {
+        for (x in 0 until bitmap.width) {
+            assertEquals("Top border clipped for $label at x=$x", Color.TRANSPARENT, bitmap.getPixel(x, 0))
+            assertEquals(
+                "Bottom border clipped for $label at x=$x",
+                Color.TRANSPARENT,
+                bitmap.getPixel(x, bitmap.height - 1),
+            )
+        }
+        for (y in 0 until bitmap.height) {
+            assertEquals("Left border clipped for $label at y=$y", Color.TRANSPARENT, bitmap.getPixel(0, y))
+            assertEquals(
+                "Right border clipped for $label at y=$y",
+                Color.TRANSPARENT,
+                bitmap.getPixel(bitmap.width - 1, y),
+            )
+        }
     }
 
     private fun countVisiblePixels(bitmap: Bitmap): Int {

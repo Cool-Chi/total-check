@@ -668,6 +668,7 @@ class MainViewModelAndStateTest {
                 assertEquals(LiveUpdateChannelMode.ANDROID_NATIVE, vm.liveUpdateState.value.channelMode)
                 assertEquals(1, livePort.syncQuickAddCount)
                 assertEquals(1, livePort.syncActiveSessionsCount)
+                assertEquals(0, livePort.syncActiveSessionsSilentCount)
             }
         } finally {
             Dispatchers.resetMain()
