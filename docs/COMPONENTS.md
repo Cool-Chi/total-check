@@ -94,7 +94,7 @@
 | UI-49 | 計數條桌面小工具 | `app/src/main/kotlin/com/example/totalcheck/data/widget/TotalCheckCounterWidgetReceiver.kt` | 單列計數與進度條小工具, 支援清單切換, 色盤同步與寬版重置 | ADR-002, Guard 4 |
 | UI-50 | 通知延後刻度浮層 | `app/src/main/kotlin/com/example/totalcheck/ui/main/SnoozeOverlayActivity.kt` | 獨立透明延後滑桿浮層, 排程成功才清原通知, 取消保留原通知 | ADR-013 |
 | UI-51 | 通知列常駐快速新增設定卡 | `app/src/main/kotlin/com/example/totalcheck/ui/main/settings/global/QuickAddNotificationSettingsCard.kt` | 軌道 B 常駐快速新增總開關與目標清單卡, 無副標 | ADR-008, ADR-017 |
-| UI-52 | 即時動態診斷面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/LiveUpdateDiagnosticsModal.kt` | 長按頂欄設定鈕開啟, 提供環境狀態, 通道切換, 雙通道/超級島實驗 C~G PoC 與活躍清單/單項目工作階段摘要 (正式超級島展開態採原生 RemoteViews DIY 焦點卡片, 等寬中性深灰膠囊與清單下半部 7 格滑動視窗純定位條) | ADR-016 |
+| UI-52 | 即時動態診斷面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/LiveUpdateDiagnosticsModal.kt` | 長按頂欄設定鈕開啟, 提供環境狀態, 通道切換, 雙通道/超級島實驗 C~G PoC 與活躍清單/單項目工作階段摘要 (正式超級島展開態採原生 RemoteViews DIY 焦點卡片: 單項目去握把 84dp 垂直置中, 清單保留握把, 42dp 主圖示含 4% 向量內距, 68dp x 42dp 毛玻璃膠囊鈕, 16sp Bold 標題 / 13sp 60% 白副標, 清單底部 34dp 一體式低對比膠囊導覽條含 22dp 箭頭, 540x40 路線 A 加寬 7 格定位條與 8dp 底部握把避讓間距) | ADR-016 |
 
 ## 8. UI 原語
 
