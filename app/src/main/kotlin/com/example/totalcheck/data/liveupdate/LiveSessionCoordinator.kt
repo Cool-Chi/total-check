@@ -1,15 +1,18 @@
 package com.example.totalcheck.data.liveupdate
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.totalcheck.data.common.runSuspendCatching
 import com.example.totalcheck.data.local.AppDatabase
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.UserPreferencesRepository
+import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.reminder.ReminderScheduler
 import com.example.totalcheck.data.repository.ChecklistRepository
 import com.example.totalcheck.data.repository.NoOpLiveUpdateSyncPort
@@ -142,6 +145,7 @@ interface LiveSessionDataSource {
     suspend fun getItemState(itemId: Long): LiveItemState? = null
     suspend fun setItemChecked(itemId: Long, isChecked: Boolean): Boolean = false
     suspend fun getEnabledAlwaysOnLiveSchedules(): List<ReminderEntity> = emptyList()
+    suspend fun disableAlwaysOnLiveSchedule(checklistId: Long, itemId: Long? = null): Boolean = false
 }
 
 interface LiveSessionStateStore {
@@ -797,6 +801,7 @@ class LiveSessionCoordinatorEngine(
         checklistId: Long,
         expectedEndAtMillis: Long? = null,
         itemId: Long? = null,
+        disableAlwaysOnSchedule: Boolean = false,
     ): Boolean {
         val validItemId = itemId?.takeIf { it > 0L }
         if (validItemId == null && checklistId <= 0L) return false
@@ -826,6 +831,12 @@ class LiveSessionCoordinatorEngine(
                 return@withLock false
             }
 
+            if (disableAlwaysOnSchedule) {
+                dataSource.disableAlwaysOnLiveSchedule(
+                    checklistId = checklistId,
+                    itemId = validItemId,
+                )
+            }
             if (existing != null) {
                 stateStore.writeSessions(current.filterNot { it.sessionKey == targetKey })
             }
@@ -931,7 +942,7 @@ class LiveSessionCoordinatorEngine(
     ): Boolean {
         if (checklistId <= 0L) return false
         val targetKey = ActiveLiveSessionRecord.sessionKeyFor(checklistId = checklistId, itemId = null)
-        val sanitizedEmoji = EmojiIconRenderer.sanitizeSingleEmoji(iconEmoji)
+        val sanitizedEmoji = normalizeLiveIconSpec(iconEmoji)
         return mutex.withLock {
             val now = clock()
             val current = stateStore.readSessions()
@@ -994,7 +1005,7 @@ class LiveSessionCoordinatorEngine(
             }
             val resolvedEndAtMillis = if (isAlwaysOn) 0L else endAtMillis
 
-            val sanitizedEmoji = EmojiIconRenderer.sanitizeSingleEmoji(iconEmoji)
+            val sanitizedEmoji = normalizeLiveIconSpec(iconEmoji)
 
             if (validItemId != null) {
                 val itemState = dataSource.getItemState(validItemId)
@@ -1186,7 +1197,7 @@ class LiveSessionCoordinatorEngine(
                 source = LiveSessionSource.SCHEDULED,
                 dismissed = false,
                 itemId = null,
-                iconEmoji = EmojiIconRenderer.sanitizeSingleEmoji(alwaysOnChecklistSchedule.liveIconEmoji),
+                iconEmoji = normalizeLiveIconSpec(alwaysOnChecklistSchedule.liveIconEmoji),
                 pendingCloseAtMillis = null,
                 previewItemId = progress.resolvedUncheckedItems.firstOrNull()?.id,
                 isAlwaysOn = true,
@@ -1318,9 +1329,9 @@ class LiveSessionCoordinatorEngine(
 
                 handledKeys.add(record.sessionKey)
                 val syncedEmoji = if (record.isAlwaysOn && matchingAlwaysOn != null) {
-                    EmojiIconRenderer.sanitizeSingleEmoji(matchingAlwaysOn.liveIconEmoji)
+                    normalizeLiveIconSpec(matchingAlwaysOn.liveIconEmoji)
                 } else {
-                    record.iconEmoji
+                    normalizeLiveIconSpec(record.iconEmoji)
                 }
                 var workingRecord = if (syncedEmoji != record.iconEmoji) {
                     stateChanged = true
@@ -1448,9 +1459,9 @@ class LiveSessionCoordinatorEngine(
 
             handledKeys.add(record.sessionKey)
             val syncedEmoji = if (record.isAlwaysOn && matchingAlwaysOn != null) {
-                EmojiIconRenderer.sanitizeSingleEmoji(matchingAlwaysOn.liveIconEmoji)
+                normalizeLiveIconSpec(matchingAlwaysOn.liveIconEmoji)
             } else {
-                record.iconEmoji
+                normalizeLiveIconSpec(record.iconEmoji)
             }
             val resolvedPreview = resolvePreviewItem(progress.resolvedUncheckedItems, record.previewItemId)
             val currentUncheckedCount = resolveUncheckedCount(progress)
@@ -1512,7 +1523,7 @@ class LiveSessionCoordinatorEngine(
         // (e.g. item unchecked or auto-restored after 4s close, checklist reset, or boot restore).
         for ((key, schedule) in alwaysOnByKey) {
             if (key in handledKeys) continue
-            val sanitizedEmoji = EmojiIconRenderer.sanitizeSingleEmoji(schedule.liveIconEmoji)
+            val sanitizedEmoji = normalizeLiveIconSpec(schedule.liveIconEmoji)
             val scheduleItemId = schedule.itemId?.takeIf { it > 0L }
             if (scheduleItemId != null) {
                 val itemState = dataSource.getItemState(scheduleItemId)
@@ -1591,6 +1602,10 @@ class LiveSessionCoordinatorEngine(
         }
     }
 
+    private fun normalizeLiveIconSpec(raw: String?): String? {
+        return LiveIconSpec.decode(raw).encode()
+    }
+
     private fun resolveUncheckedCount(progress: LiveChecklistProgress): Int {
         return if (progress.resolvedUncheckedItems.isNotEmpty()) {
             progress.resolvedUncheckedItems.size
@@ -1632,7 +1647,7 @@ class LiveSessionCoordinatorEngine(
             remainingMinutes = remainingMinutes,
             accentArgb = accentArgb,
             itemId = null,
-            iconEmoji = record.iconEmoji,
+            iconEmoji = normalizeLiveIconSpec(record.iconEmoji),
             isPendingCloseUndo = false,
             subtitle = null,
             nextUncheckedItemId = resolvedPreview?.itemId ?: progress.nextUncheckedItemId,
@@ -1680,7 +1695,7 @@ class LiveSessionCoordinatorEngine(
             remainingMinutes = remainingMinutes,
             accentArgb = accentArgb,
             itemId = itemState.itemId,
-            iconEmoji = record.iconEmoji,
+            iconEmoji = normalizeLiveIconSpec(record.iconEmoji),
             isPendingCloseUndo = isPendingCloseUndo,
             subtitle = itemState.checklistTitle.takeIf { it.isNotBlank() },
             isExpiringSoon = isExpiringSoon,
@@ -1704,7 +1719,9 @@ class LiveSessionCoordinatorEngine(
  */
 object LiveSessionCoordinator {
 
+    const val DURATION_1_HOUR_MINUTES = 60L
     const val DEFAULT_MANUAL_DURATION_MINUTES = 120L
+    const val DURATION_4_HOURS_MINUTES = 240L
     const val SYNC_DEBOUNCE_MS = 45L
     const val UNDO_CLOSE_DELAY_MS = LiveSessionCoordinatorEngine.UNDO_CLOSE_DELAY_MS
     const val UNDO_FALLBACK_ALARM_DELAY_MS = LiveSessionCoordinatorEngine.UNDO_FALLBACK_ALARM_DELAY_MS
@@ -1834,11 +1851,13 @@ object LiveSessionCoordinator {
         checklistId: Long,
         expectedEndAtMillis: Long? = null,
         itemId: Long? = null,
+        disableAlwaysOnSchedule: Boolean = false,
     ): Boolean {
         return createEngine(context).stopSession(
             checklistId = checklistId,
             expectedEndAtMillis = expectedEndAtMillis,
             itemId = itemId,
+            disableAlwaysOnSchedule = disableAlwaysOnSchedule,
         )
     }
 
@@ -1990,6 +2009,35 @@ private class AndroidLiveSessionDataSource(
         val reminderDao = AppDatabase.getInstance(appContext).reminderDao()
         return reminderDao.getEnabledReminders()
             .filter { LiveSessionWindowMath.isAlwaysOnLiveReminder(it) }
+    }
+
+    override suspend fun disableAlwaysOnLiveSchedule(
+        checklistId: Long,
+        itemId: Long?,
+    ): Boolean {
+        val validItemId = itemId?.takeIf { it > 0L }
+        if (validItemId == null && checklistId <= 0L) return false
+        val db = AppDatabase.getInstance(appContext)
+        val reminderDao = db.reminderDao()
+        val removed = db.withTransaction {
+            val existing = if (validItemId == null) {
+                reminderDao.getChecklistLevelSchedule(checklistId, ReminderEntity.KIND_LIVE_UPDATE)
+            } else {
+                reminderDao.getItemLevelReminder(validItemId, ReminderEntity.KIND_LIVE_UPDATE)
+            }
+            if (existing != null && LiveSessionWindowMath.isAlwaysOnLiveReminder(existing)) {
+                reminderDao.deleteReminderById(existing.id)
+                existing
+            } else {
+                null
+            }
+        }
+        if (removed != null) {
+            ReminderScheduler.cancelReminder(appContext, removed.id)
+            NotificationHelper.cancelNotificationForReminder(appContext, removed.id)
+            return true
+        }
+        return false
     }
 }
 

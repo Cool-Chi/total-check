@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
@@ -12,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.example.totalcheck.MainActivity
 import com.example.totalcheck.R
 import com.example.totalcheck.data.common.PendingIntentRequestCodes
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.ThemeConfig
@@ -80,6 +82,9 @@ data class LiveSessionRenderSnapshot(
 ) {
     val isItemSession: Boolean
         get() = itemId != null && itemId > 0L
+
+    val resolvedIconSpec: LiveIconSpec
+        get() = LiveIconSpec.decode(iconEmoji)
 
     val notificationId: Int
         get() = liveSessionNotificationId(checklistId = checklistId, itemId = itemId)
@@ -322,6 +327,13 @@ object LiveAccentColorResolver {
  * 軌道 A 通知共用之安全 PendingIntent 與在地化文案建構工具。
  */
 internal object LiveSessionSurfaceHelper {
+
+    fun isSystemNightMode(context: Context): Boolean {
+        return runCatching {
+            val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            nightMask == Configuration.UI_MODE_NIGHT_YES
+        }.getOrDefault(false)
+    }
 
     fun buildOpenChecklistPendingIntent(
         context: Context,

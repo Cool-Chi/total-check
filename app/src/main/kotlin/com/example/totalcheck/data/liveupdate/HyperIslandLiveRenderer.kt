@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.totalcheck.R
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.reminder.NotificationHelper
 import com.example.totalcheck.data.theme.ThemeColorMath
@@ -191,9 +192,19 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         )
 
         val islandProgressPercent = resolveIslandProgressPercent(snapshot)
-        val emojiBitmap = EmojiIconRenderer.renderToBitmap(snapshot.iconEmoji)
-        val appPicture = if (emojiBitmap != null) {
-            HyperPicture(HYPER_ISLAND_PIC_KEY, emojiBitmap)
+        val iconSpec = LiveIconSpec.decode(snapshot.iconEmoji)
+        val darkIconBitmap = LiveIconBitmapRenderer.renderToBitmap(
+            context = appContext,
+            spec = iconSpec,
+            isDarkSurface = true,
+        )
+        val lightIconBitmap = LiveIconBitmapRenderer.renderToBitmap(
+            context = appContext,
+            spec = iconSpec,
+            isDarkSurface = false,
+        )
+        val appPicture = if (darkIconBitmap != null) {
+            HyperPicture(HYPER_ISLAND_PIC_KEY, darkIconBitmap)
         } else {
             HyperPicture(
                 HYPER_ISLAND_PIC_KEY,
@@ -207,7 +218,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             layoutResId = R.layout.live_island_card_light,
             isDarkSurface = false,
             cardState = cardState,
-            emojiBitmap = emojiBitmap,
+            iconBitmap = lightIconBitmap,
             primaryPendingIntent = primaryPendingIntent,
             extendPendingIntent = extend30mPendingIntent,
             prevPendingIntent = prevPendingIntent,
@@ -218,7 +229,7 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             layoutResId = R.layout.live_island_card_dark,
             isDarkSurface = true,
             cardState = cardState,
-            emojiBitmap = emojiBitmap,
+            iconBitmap = darkIconBitmap,
             primaryPendingIntent = primaryPendingIntent,
             extendPendingIntent = extend30mPendingIntent,
             prevPendingIntent = prevPendingIntent,
@@ -310,8 +321,13 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         if (snapshot.isSilentUpdate) {
             notifBuilder.setSilent(true)
         }
-        if (emojiBitmap != null) {
-            notifBuilder.setLargeIcon(emojiBitmap)
+        val systemLargeIcon = if (LiveSessionSurfaceHelper.isSystemNightMode(context)) {
+            darkIconBitmap
+        } else {
+            lightIconBitmap
+        }
+        if (systemLargeIcon != null) {
+            notifBuilder.setLargeIcon(systemLargeIcon)
         }
         if (cardState.showPrimaryButton && primaryPendingIntent != null && cardState.primaryButtonLabel != null) {
             notifBuilder.addAction(0, cardState.primaryButtonLabel, primaryPendingIntent)
@@ -330,15 +346,15 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         layoutResId: Int,
         isDarkSurface: Boolean,
         cardState: HyperIslandCardUiState,
-        emojiBitmap: Bitmap?,
+        iconBitmap: Bitmap?,
         primaryPendingIntent: PendingIntent?,
         extendPendingIntent: PendingIntent?,
         prevPendingIntent: PendingIntent?,
         nextPendingIntent: PendingIntent?,
     ): RemoteViews {
         return RemoteViews(packageName, layoutResId).apply {
-            if (emojiBitmap != null) {
-                setImageViewBitmap(R.id.live_island_icon, emojiBitmap)
+            if (iconBitmap != null) {
+                setImageViewBitmap(R.id.live_island_icon, iconBitmap)
             } else {
                 setImageViewResource(
                     R.id.live_island_icon,

@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.totalcheck.data.common.PendingIntentRequestCodes
 import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
+import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
 import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveSessionSource
@@ -97,6 +98,7 @@ class LiveSessionCoordinatorTest {
         }
 
         val alwaysOnSchedules = ArrayList<ReminderEntity>()
+        val disabledAlwaysOnTargets = ArrayList<Pair<Long, Long?>>()
 
         override suspend fun getAllChecklistsWithProgress(): List<LiveChecklistProgress> =
             checklists.values.toList()
@@ -108,6 +110,16 @@ class LiveSessionCoordinatorTest {
                     it.scheduleKind == "LIVE_UPDATE" &&
                     it.windowEndMinuteOfDay == null
             }
+
+        override suspend fun disableAlwaysOnLiveSchedule(checklistId: Long, itemId: Long?): Boolean {
+            disabledAlwaysOnTargets.add(checklistId to itemId)
+            return alwaysOnSchedules.removeAll {
+                it.checklistId == checklistId &&
+                    it.itemId == itemId &&
+                    it.scheduleKind == "LIVE_UPDATE" &&
+                    it.windowEndMinuteOfDay == null
+            }
+        }
     }
 
     private class FakeSessionStore(
@@ -746,11 +758,11 @@ class LiveSessionCoordinatorTest {
         assertEquals(LiveSessionStartStatus.STARTED, engine.startScheduledSession(10L, endAt))
         assertEquals(
             LiveSessionStartStatus.STARTED,
-            engine.startScheduledSession(10L, endAt, itemId = 1L, iconEmoji = "💊"),
+            engine.startScheduledSession(10L, endAt, itemId = 1L, iconEmoji = "icon:medical"),
         )
         assertEquals(
             LiveSessionStartStatus.STARTED,
-            engine.startScheduledSession(10L, endAt, itemId = 2L, iconEmoji = "🔑"),
+            engine.startScheduledSession(10L, endAt, itemId = 2L, iconEmoji = "icon:key"),
         )
 
         assertEquals(3, store.sessions.size)
@@ -761,13 +773,13 @@ class LiveSessionCoordinatorTest {
         assertEquals(0x22000001, itemOneSnapshot.notificationId)
         assertEquals("Take Meds", itemOneSnapshot.title)
         assertEquals("Daily", itemOneSnapshot.subtitle)
-        assertEquals("💊", itemOneSnapshot.iconEmoji)
+        assertEquals("icon:medical", itemOneSnapshot.iconEmoji)
         assertEquals(0, itemOneSnapshot.progressPercent)
         assertFalse(itemOneSnapshot.isPendingCloseUndo)
 
         val itemTwoSnapshot = renderPort.rendered.first { it.first.itemId == 2L }.first
         assertEquals(0x22000002, itemTwoSnapshot.notificationId)
-        assertEquals("🔑", itemTwoSnapshot.iconEmoji)
+        assertEquals("icon:key", itemTwoSnapshot.iconEmoji)
     }
 
     @Test
@@ -793,7 +805,7 @@ class LiveSessionCoordinatorTest {
         val originalEndAt = now + 60 * 60_000L
         assertEquals(
             LiveSessionStartStatus.STARTED,
-            engine.startScheduledSession(10L, originalEndAt, itemId = 1L, iconEmoji = "💊"),
+            engine.startScheduledSession(10L, originalEndAt, itemId = 1L, iconEmoji = "icon:medical"),
         )
 
         // Tap Done from live surface -> DB checked=true, 4s undo timer + 5s fallback alarm, 100% undo state
@@ -922,7 +934,7 @@ class LiveSessionCoordinatorTest {
             scheduleKind = "REMINDER",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = 600,
-            liveIconEmoji = "🛂",
+            liveIconEmoji = "text:護照",
         )
         assertEquals(
             LiveSessionStartStatus.STARTED,
@@ -931,7 +943,7 @@ class LiveSessionCoordinatorTest {
         val restarted = store.sessions.single()
         assertFalse(restarted.dismissed)
         assertEquals(expectedEnd, restarted.endAtMillis)
-        assertEquals("🛂", restarted.iconEmoji)
+        assertEquals("text:護照", restarted.iconEmoji)
 
         // Outside window returns INVALID_WINDOW
         val outOfWindow = activeReminder.copy(hour = 14, minute = 0, windowEndMinuteOfDay = 960)
@@ -1919,7 +1931,7 @@ class LiveSessionCoordinatorTest {
             scheduleKind = "LIVE_UPDATE",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = null,
-            liveIconEmoji = "💊",
+            liveIconEmoji = "icon:medical",
         )
         dataSource.alwaysOnSchedules.add(alwaysOnSchedule)
 
@@ -1944,7 +1956,7 @@ class LiveSessionCoordinatorTest {
         val started = store.sessions.single()
         assertTrue(started.isAlwaysOn)
         assertEquals(0L, started.endAtMillis)
-        assertEquals("💊", started.iconEmoji)
+        assertEquals("icon:medical", started.iconEmoji)
         assertTrue(alarmPort.itemScheduled.isEmpty())
         assertTrue(alarmPort.itemWarnScheduled.isEmpty())
         val initialSnap = renderPort.rendered.last().first
@@ -2033,7 +2045,7 @@ class LiveSessionCoordinatorTest {
             scheduleKind = "LIVE_UPDATE",
             liveUpdateEnabled = true,
             windowEndMinuteOfDay = null,
-            liveIconEmoji = "🎒",
+            liveIconEmoji = "icon:luggage",
         )
         dataSource.alwaysOnSchedules.add(alwaysOnChecklist)
 
@@ -2056,7 +2068,7 @@ class LiveSessionCoordinatorTest {
         assertEquals(1, store.sessions.size)
         assertTrue(store.sessions.single().isAlwaysOn)
         assertEquals(0L, store.sessions.single().endAtMillis)
-        assertEquals("🎒", store.sessions.single().iconEmoji)
+        assertEquals("icon:luggage", store.sessions.single().iconEmoji)
         assertTrue(alarmPort.scheduled.isEmpty())
         assertTrue(alarmPort.warnScheduled.isEmpty())
         assertFalse(engine.extendSession30m(checklistId = 10L))
@@ -2114,5 +2126,277 @@ class LiveSessionCoordinatorTest {
         engine.syncAllActiveSessionsNow()
         assertTrue(store.sessions.isEmpty())
         assertTrue(renderPort.cancelled.contains(10L))
+    }
+
+    @Test
+    fun liveIconSpecNormalization_legacyRawEmojiFallsBackToNullAndValidSpecsPreserved() = runBlocking {
+        val taipei = ZoneId.of("Asia/Taipei")
+        val now = LocalDateTime.of(2026, 11, 20, 8, 30).atZone(taipei).toInstant().toEpochMilli()
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "隨身包", checkedCount = 0, totalCount = 3)
+            checklists[20L] = LiveChecklistProgress(20L, "出差包", checkedCount = 0, totalCount = 2)
+            items[1L] = LiveItemState(1L, 10L, "吃維他命", "隨身包", isChecked = false)
+            items[2L] = LiveItemState(2L, 10L, "護照", "隨身包", isChecked = false)
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        val endAt = now + 3_600_000L
+
+        // 1. Legacy bare emoji in manual/scheduled/evaluate/alwaysOn falls back to null (DefaultBell)
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startManualSession(checklistId = 10L, durationMinutes = 60L, iconEmoji = "🎒"),
+        )
+        assertNull(store.sessions.first { it.sessionKey == "checklist:10" }.iconEmoji)
+        assertNull(renderPort.rendered.last().first.iconEmoji)
+        assertEquals(LiveIconSpec.DefaultBell, renderPort.rendered.last().first.resolvedIconSpec)
+
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startScheduledSession(10L, endAt, itemId = 1L, iconEmoji = "💊"),
+        )
+        assertNull(store.sessions.first { it.sessionKey == "item:1" }.iconEmoji)
+        assertNull(renderPort.rendered.last().first.iconEmoji)
+        assertEquals(LiveIconSpec.DefaultBell, renderPort.rendered.last().first.resolvedIconSpec)
+
+        val legacyReminder = ReminderEntity(
+            id = 700L,
+            checklistId = 10L,
+            itemId = 2L,
+            hour = 8,
+            minute = 0,
+            repeatDaysBitmask = 0x1F,
+            isEnabled = true,
+            scheduleKind = "REMINDER",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = 600,
+            liveIconEmoji = "🛂",
+        )
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.evaluateAndStartIfInWindow(legacyReminder, nowMillis = now, zone = taipei),
+        )
+        assertNull(store.sessions.first { it.sessionKey == "item:2" }.iconEmoji)
+        assertNull(renderPort.rendered.last().first.iconEmoji)
+
+        // 2. Valid icon:<key> and text:<1..2> specs are preserved across update and alwaysOn paths
+        assertTrue(engine.updateChecklistLiveIconEmoji(checklistId = 10L, iconEmoji = "icon:luggage"))
+        assertEquals("icon:luggage", store.sessions.first { it.sessionKey == "checklist:10" }.iconEmoji)
+        assertEquals("icon:luggage", renderPort.rendered.last().first.iconEmoji)
+        assertEquals(
+            LiveIconSpec.LibraryIcon("luggage"),
+            renderPort.rendered.last().first.resolvedIconSpec,
+        )
+
+        // Invalid icon key and raw emoji on updateChecklistLiveIconEmoji fall back to null
+        assertTrue(engine.updateChecklistLiveIconEmoji(checklistId = 10L, iconEmoji = "icon:nonexistent"))
+        assertNull(store.sessions.first { it.sessionKey == "checklist:10" }.iconEmoji)
+        assertEquals(LiveIconSpec.DefaultBell, renderPort.rendered.last().first.resolvedIconSpec)
+
+        assertTrue(engine.updateChecklistLiveIconEmoji(checklistId = 10L, iconEmoji = "text:開會"))
+        assertEquals("text:開會", store.sessions.first { it.sessionKey == "checklist:10" }.iconEmoji)
+        assertEquals(
+            LiveIconSpec.CustomText("開會"),
+            renderPort.rendered.last().first.resolvedIconSpec,
+        )
+
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startAlwaysOnSession(checklistId = 20L, itemId = null, iconEmoji = "text:藥"),
+        )
+        assertEquals("text:藥", store.sessions.first { it.sessionKey == "checklist:20" }.iconEmoji)
+        assertEquals(
+            LiveIconSpec.CustomText("藥"),
+            renderPort.rendered.last().first.resolvedIconSpec,
+        )
+
+        // 3. Legacy persisted ActiveLiveSessionRecord with raw emoji is normalized during sync & boot restore
+        store.sessions = listOf(
+            ActiveLiveSessionRecord(
+                checklistId = 10L,
+                startAtMillis = now - 60_000L,
+                endAtMillis = endAt,
+                source = LiveSessionSource.MANUAL,
+                iconEmoji = "🎒",
+            ),
+            ActiveLiveSessionRecord(
+                checklistId = 10L,
+                startAtMillis = now - 60_000L,
+                endAtMillis = endAt,
+                source = LiveSessionSource.SCHEDULED,
+                itemId = 1L,
+                iconEmoji = "💊",
+            ),
+        )
+        renderPort.rendered.clear()
+        engine.syncAllActiveSessionsNow()
+        assertNull(store.sessions.first { it.sessionKey == "checklist:10" }.iconEmoji)
+        assertNull(store.sessions.first { it.sessionKey == "item:1" }.iconEmoji)
+        assertTrue(renderPort.rendered.all { it.first.iconEmoji == null })
+
+        store.sessions = store.sessions.map { it.copy(iconEmoji = "🛂") }
+        renderPort.rendered.clear()
+        engine.restoreAfterBoot()
+        assertTrue(store.sessions.all { it.iconEmoji == null })
+        assertTrue(renderPort.rendered.all { it.first.iconEmoji == null })
+    }
+
+    @Test
+    fun startManualSession_supports60And240MinuteDurationsAndRejectsNonPositive() = runBlocking {
+        assertEquals(60L, LiveSessionCoordinator.DURATION_1_HOUR_MINUTES)
+        assertEquals(120L, LiveSessionCoordinator.DEFAULT_MANUAL_DURATION_MINUTES)
+        assertEquals(240L, LiveSessionCoordinator.DURATION_4_HOURS_MINUTES)
+
+        val now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "隨身包", checkedCount = 0, totalCount = 3)
+            checklists[20L] = LiveChecklistProgress(20L, "長途行李", checkedCount = 0, totalCount = 5)
+            checklists[30L] = LiveChecklistProgress(30L, "無效時長", checkedCount = 0, totalCount = 2)
+        }
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        // 1hr (60 minutes): end = now + 3_600_000L, warn = now + 1_800_000L
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startManualSession(checklistId = 10L, durationMinutes = 60L, iconEmoji = "icon:luggage"),
+        )
+        val oneHourRecord = store.sessions.first { it.sessionKey == "checklist:10" }
+        assertFalse(oneHourRecord.isAlwaysOn)
+        assertEquals(now + 3_600_000L, oneHourRecord.endAtMillis)
+        assertEquals("icon:luggage", oneHourRecord.iconEmoji)
+        assertEquals(10L to (now + 3_600_000L), alarmPort.scheduled.last())
+        assertEquals(Triple(10L, now + 1_800_000L, now + 3_600_000L), alarmPort.warnScheduled.last())
+        val oneHourSnap = renderPort.rendered.last().first
+        assertFalse(oneHourSnap.isAlwaysOn)
+        assertEquals(60L, oneHourSnap.remainingMinutes)
+
+        // 4hr (240 minutes): end = now + 14_400_000L, warn = now + 12_600_000L
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.startManualSession(checklistId = 20L, durationMinutes = 240L, iconEmoji = "text:出發"),
+        )
+        val fourHourRecord = store.sessions.first { it.sessionKey == "checklist:20" }
+        assertFalse(fourHourRecord.isAlwaysOn)
+        assertEquals(now + 14_400_000L, fourHourRecord.endAtMillis)
+        assertEquals("text:出發", fourHourRecord.iconEmoji)
+        assertEquals(20L to (now + 14_400_000L), alarmPort.scheduled.last())
+        assertEquals(Triple(20L, now + 12_600_000L, now + 14_400_000L), alarmPort.warnScheduled.last())
+        val fourHourSnap = renderPort.rendered.last().first
+        assertFalse(fourHourSnap.isAlwaysOn)
+        assertEquals(240L, fourHourSnap.remainingMinutes)
+
+        // Non-positive durations (0L and -15L) are rejected with INVALID_WINDOW without side effects
+        val alarmCountBefore = alarmPort.scheduled.size
+        assertEquals(
+            LiveSessionStartStatus.INVALID_WINDOW,
+            engine.startManualSession(checklistId = 30L, durationMinutes = 0L),
+        )
+        assertEquals(
+            LiveSessionStartStatus.INVALID_WINDOW,
+            engine.startManualSession(checklistId = 30L, durationMinutes = -15L),
+        )
+        assertFalse(store.sessions.any { it.checklistId == 30L })
+        assertEquals(alarmCountBefore, alarmPort.scheduled.size)
+    }
+
+    @Test
+    fun stopSession_timedAndAlwaysOnDisable_cancelsAlarmsAndPreventsResurrection() = runBlocking {
+        var now = 1_760_000_000_000L
+        val dataSource = FakeDataSource().apply {
+            checklists[10L] = LiveChecklistProgress(10L, "1hr清單", checkedCount = 0, totalCount = 3)
+            checklists[20L] = LiveChecklistProgress(20L, "4hr清單", checkedCount = 0, totalCount = 3)
+            checklists[30L] = LiveChecklistProgress(30L, "常駐清單", checkedCount = 0, totalCount = 3)
+        }
+        val alwaysOnChecklist = ReminderEntity(
+            id = 800L,
+            checklistId = 30L,
+            itemId = null,
+            hour = 0,
+            minute = 0,
+            isEnabled = true,
+            scheduleKind = "LIVE_UPDATE",
+            liveUpdateEnabled = true,
+            windowEndMinuteOfDay = null,
+            liveIconEmoji = "icon:star",
+        )
+        dataSource.alwaysOnSchedules.add(alwaysOnChecklist)
+
+        val store = FakeSessionStore()
+        val alarmPort = FakeAlarmPort()
+        val renderPort = FakeRenderPort()
+        val engine = LiveSessionCoordinatorEngine(
+            dataSource = dataSource,
+            stateStore = store,
+            alarmPort = alarmPort,
+            renderPort = renderPort,
+            clock = { now },
+        )
+
+        // Start 1hr, 4hr, and 24hr always-on sessions
+        assertEquals(LiveSessionStartStatus.STARTED, engine.startManualSession(10L, durationMinutes = 60L))
+        assertEquals(LiveSessionStartStatus.STARTED, engine.startManualSession(20L, durationMinutes = 240L))
+        assertEquals(
+            LiveSessionStartStatus.STARTED,
+            engine.evaluateAndStartIfInWindow(alwaysOnChecklist, nowMillis = now, zone = ZoneId.of("Asia/Taipei")),
+        )
+        assertEquals(3, store.sessions.size)
+
+        // Stopping timed 1hr and 4hr sessions cancels end + warn alarms and notifications
+        assertTrue(engine.stopSession(checklistId = 10L))
+        assertTrue(alarmPort.cancelled.contains(10L))
+        assertTrue(alarmPort.warnCancelled.contains(10L))
+        assertTrue(renderPort.cancelled.contains(10L))
+        assertFalse(store.sessions.any { it.checklistId == 10L })
+
+        assertTrue(engine.stopSession(checklistId = 20L))
+        assertTrue(alarmPort.cancelled.contains(20L))
+        assertTrue(alarmPort.warnCancelled.contains(20L))
+        assertTrue(renderPort.cancelled.contains(20L))
+        assertFalse(store.sessions.any { it.checklistId == 20L })
+
+        // Stale finite end-alarm firing must NOT kill active 24hr always-on session
+        assertFalse(
+            engine.stopSession(
+                checklistId = 30L,
+                expectedEndAtMillis = now + 3_600_000L,
+                disableAlwaysOnSchedule = true,
+            ),
+        )
+        assertEquals(1, store.sessions.size)
+        assertEquals(1, dataSource.alwaysOnSchedules.size)
+        assertTrue(dataSource.disabledAlwaysOnTargets.isEmpty())
+
+        // Explicit single-call stop with disableAlwaysOnSchedule = true clears session AND DB always-on schedule
+        assertTrue(engine.stopSession(checklistId = 30L, disableAlwaysOnSchedule = true))
+        assertTrue(store.sessions.isEmpty())
+        assertTrue(dataSource.alwaysOnSchedules.isEmpty())
+        assertEquals(listOf(30L to null), dataSource.disabledAlwaysOnTargets)
+        assertTrue(renderPort.cancelled.contains(30L))
+
+        // Subsequent sync and boot restore must NOT resurrect the stopped always-on checklist
+        now += 60_000L
+        engine.syncAllActiveSessionsNow()
+        assertTrue(store.sessions.isEmpty())
+        now += 3_600_000L
+        engine.restoreAfterBoot()
+        assertTrue(store.sessions.isEmpty())
     }
 }
