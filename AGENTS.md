@@ -122,5 +122,7 @@
 ### 6.2 雙遠端, 分支, 提交與版號同步
 - **雙遠端邊界**: `origin` 可寫, `aistudio` 唯讀.
 - **分級分支預設**: `vX.Y.0` 凍結保留 / 大規模 Patch 合併後刪除 / 小 Patch 與文件直接線性提交.
-- **版號四處同步**: `VERSION_FILE_1` / `PROJECT_STATE.md` / `CHANGELOG.md` `## [vX.Y.Z]` / Git Tag; 標頭禁版號, CL `[Unreleased]` 小修可單行. 顯式原子提交與兩段式推送見 `docs/PLAYBOOKS.md` SOP 4 / 5 (優先 `RELEASE_SCRIPT`).
+- **實作與發版提交分離**: 實作變更與發版準備提交嚴格分離; 單次發版僅允許 1 筆 `chore(release): prepare release vX.Y.Z` (僅異動 `VERSION_FILE_1`, `PROJECT_STATE.md`, `CHANGELOG.md`, 禁夾帶程式碼或無關文件), Annotated Tag `vX.Y.Z` 必須指向該筆發版提交.
+- **版號四處同步與全版次 Draft 發版**: `VERSION_FILE_1` / `PROJECT_STATE.md` / `CHANGELOG.md` `## [vX.Y.Z]` / Git Tag 四處同步 (其他文件標頭禁版號); 所有 `vX.Y.Z` (`v*.*.*`, 含 Patch) 一律走正式發版流程, CI 須設 `concurrency` (`cancel-in-progress: false`) 並以 `gh release create --draft` 建立 Draft Release 待人工核對後發布.
+- **`CHANGELOG.md` 撰寫風格**: 面向使用者與維護者精煉撰寫 (台灣繁體, 半形標點, 保留 `>` 前言, 階層子條列與底部 Compare 連結; `[Unreleased]` 小修可單行), 不摻入實際代碼, 內部類別/函式/常數名, XML 檔名, 色碼或像素數值; 詳見 `docs/PLAYBOOKS.md` SOP 4 / 5 (優先 `RELEASE_SCRIPT`).
 - **敏感字掃描**: 樣式僅定義於 `SENSITIVE_SCAN_SCRIPT` (搭配白名單檔), 全域 Skill 樣式不適用.

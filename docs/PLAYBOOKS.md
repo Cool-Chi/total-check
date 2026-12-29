@@ -44,6 +44,7 @@
   - 大規模 Patch / 重構 (`>= 3` 筆提交或觸及核心): 切 `fix/vX.Y-<topic>` 或 `refactor/vX.Y-<topic>`, `--no-ff` 併回 `main` 後刪本地分支.
   - 一般小 Patch (`1~2` 筆) 與文件/CI 更新: 直接於 `main` 線性提交.
 - [ ] **提交與版號規範**: Commit 採英文 Conventional Commits 1.0.0; 版號採 SemVer 2.0.0 (禁前導零); Tag 採英文 Annotated Tag (`git tag -a vX.Y.Z -m "..."`).
+- [ ] **實作與發版提交分離**: 實作變更與發版準備 commit 嚴格分離; 單次發版僅允許 1 筆 `chore(release): prepare release vX.Y.Z` (僅異動 `app/build.gradle.kts`, `PROJECT_STATE.md`, `CHANGELOG.md`, 嚴禁夾帶程式碼或無關文件), Annotated Tag `vX.Y.Z` 必須指向該筆發版提交.
 - [ ] **原子提交與敏感字掃描**: 確認工作區無 `.kotlin/`/`.bridge_tmp/` 等未追蹤檔, 一律顯式路徑 `git add -- <路徑>` (**禁止 `git add .`**), 提交前跑 `SENSITIVE_SCAN_SCRIPT`, **嚴禁於派工單寫死 commit 訊息**.
 - [ ] **版號同步清單**: `app/build.gradle.kts`, `PROJECT_STATE.md`, `CHANGELOG.md` (`## [vX.Y.Z] - YYYY-MM-DD`), Git Tag (嚴禁於其他 `docs/*.md` 複製版號標頭).
 - [ ] **盤點引用驗證**: 盤點報告回流後跑 `AUDIT_REF_SCRIPT` (`-Path <報告路徑>`) 驗證 `file:line`/`ADR-NNN`/`Guard`, 失敗須為 `0` (獨立工具, 不併入 `GUARD_CMD`).
@@ -51,12 +52,12 @@
 ## SOP 5: 發版與分發
 
 - [ ] **自動化優先 (本機維護者專用)**: 四處版號同步與 `CHANGELOG.md` 定版後, 本機維護者可優先執行 `RELEASE_SCRIPT` (`scripts/release.ps1`, local-only, gitignored; 外部貢獻者略過, 改走 `.github/workflows/release.yml`). 預設 DryRun; 確認無誤加 `-Execute`, 推送前互動輸入 `YES`, 支援 `-SkipPush`/`-SkipDrive`, 絕不自動 `git push`.
-- [ ] **四處版號同步與發版說明 (Guard 8)**: 更新 `app/build.gradle.kts` (`versionCode` 嚴格遞增, `versionName`), `PROJECT_STATE.md` 與 `CHANGELOG.md` (`[Unreleased]` 定版為繁中條列; **區段標題一律採 `## [vX.Y.Z] - YYYY-MM-DD`, 嚴禁省略 `v`**), 建 Annotated Tag `vX.Y.Z`; 發版說明取自當前 tag 區段, 歷史缺口不回補.
-- [ ] **收尾總驗證與打標**: 發版前強制重跑 `scripts/verify-guards.ps1` 與 `.\gradlew cleanTestDebugUnitTest testDebugUnitTest`, 跑 `SENSITIVE_SCAN_SCRIPT`, 依 SOP 4 提交, 合併與打標.
+- [ ] **四處版號同步與發版說明 (Guard 8)**: 更新 `app/build.gradle.kts` (`versionCode` 嚴格遞增, `versionName`), `PROJECT_STATE.md` 與 `CHANGELOG.md` (`[Unreleased]` 定版為繁中條列; **區段標題一律採 `## [vX.Y.Z] - YYYY-MM-DD`, 嚴禁省略 `v`**), 建 Annotated Tag `vX.Y.Z`; 發版說明取自當前 tag 區段, 歷史缺口不回補. `CHANGELOG.md` 撰寫須面向使用者與維護者精煉敘述 (保留 `>` 版本前言, 階層式子條列, 半形標點與底部 Compare 連結), 不摻入實際代碼, 內部類別/方法/常數名, XML 檔名, 色碼或像素數值.
+- [ ] **收尾總驗證與發版提交分離**: 發版前強制重跑 `scripts/verify-guards.ps1` 與 `.\gradlew cleanTestDebugUnitTest testDebugUnitTest`, 跑 `SENSITIVE_SCAN_SCRIPT`. 實作變更須先獨立提交, 發版準備僅允許 1 筆 `chore(release): prepare release vX.Y.Z` (僅含 `app/build.gradle.kts`, `PROJECT_STATE.md`, `CHANGELOG.md`), 依 SOP 4 合併並讓 Annotated Tag `vX.Y.Z` 指向該筆發版提交.
 - [ ] **兩段式推送**: 開發期預設不主動 `git push`; 僅於使用者明確指示發版時, 依「先推 `main`, 再單獨推 `vX.Y.Z` tag」兩段式推送至 `origin` (**嚴禁推送至 `aistudio`**).
-- [ ] **簽章建置, GitHub Release 與 Drive 分發**:
+- [ ] **簽章建置, GitHub Draft Release 與 Drive 分發**:
   - Release 簽名僅讀未追蹤 `keystore.properties` (依 `keystore.properties.example`), **嚴禁修改 `debug.keystore` 或提交金鑰與明文密碼**; `.\gradlew :app:assembleRelease` 後驗 `apksigner verify`, `aapt2 dump badging`, 簽章 SHA-256 指紋與本機 MD5.
-  - 推 `vX.Y.0` tag 觸發 `.github/workflows/release.yml` 自動驗守門, 單測, 擷取 `CHANGELOG.md` 繁中說明並發佈附 `TotalCheck-vX.Y.0.apk` 之 GitHub Release.
+  - 所有 `vX.Y.Z` (含 Patch 版, 即 `v*.*.*`) 一律走正式發版流程; 推送 tag 觸發 `.github/workflows/release.yml` (workflow 須設定 `concurrency` 且 `cancel-in-progress: false` 序列化防競態) 自動驗守門, 單測, 擷取 `CHANGELOG.md` 繁中說明並以 `gh release create --draft` 建立附 `TotalCheck-vX.Y.Z.apk` 之 GitHub Draft Release, 經人工核對後再發布.
   - 本機將 APK 更名 `TotalCheck-v<versionName>-<MMDD-HHmm>.apk`, 經 `gdrive` 上傳至 `Google Drive 根目錄/文件/` (優先讀 `.aistudio-relay.json` 之 `gdriveApkFolderId`; 403 退避 `20/60/120` 秒), 下載校驗 MD5 通過後輪替**僅保留最新 3 份**, 較舊者移垃圾桶.
 
 ## SOP 6: 應用程式圖標替換與 README 頂部圖示更新
