@@ -22,11 +22,13 @@
 - **20 組 (4 組 x 5 欄) 成對 XML 向量圖示庫**: 由 `data/model/AppIconCatalog.kt#AppIconCatalog` 定義 4 語意分組 (`MARK` 標記 / `CARRY` 隨身 / `LIFE` 生活 / `WORK` 事務) x 5 欄共 20 組標準鍵 (相容映射舊標籤鍵 `bolt`->`star`, `flight`->`luggage`, `build`->`folder`, 未知鍵回退 `offer`), 經 `data/common/AppIconDrawableRegistry.kt#AppIconDrawableRegistry` 對應至 40 支純白 2D XML VectorDrawable (`ic_app_*_solid` 與 `ic_app_*_outlined`), 全域標籤與即時動態採實心 (`outlined = false`), 清單標籤採空心 (`outlined = true`), 嚴禁混用 (ADR-010)
 - **深淺通知表面自動著色與 1..2 字素簇繪製**: 由 `data/liveupdate/LiveIconBitmapRenderer.kt#LiveIconBitmapRenderer` 依通知背景深淺自動套色: 深色表面 (超級島小島/未展開大島/展開態, 夜間焦點卡片與系統夜間模式大圖示) 著純白 (`DARK_SURFACE_TINT_ARGB`), 淺色表面 (日間焦點卡片與系統日間模式大圖示) 著深灰 (`LIGHT_SURFACE_TINT_ARGB`); 向量圖示留 4% 內距防裁切; 自訂 1..2 字素簇文字依字數自動縮放粗體居中並隨表面著色, 彩色 Emoji 不套用 `ColorFilter` 以保留原色 (ADR-016)
 
-### 1.2 超級島展開態 DIY `RemoteViews` 視覺規格
+### 1.2 超級島未展開態, 展開態 DIY `RemoteViews` 與降級路徑規格
 
-- **根容器與握把分流**: `live_island_card_dark.xml` / `live_island_card_light.xml` 根容器採 `minHeight="84dp"`, `gravity="center_vertical"`, 內距水平 `16dp` / 垂直 `12dp`, 全版面零 `<View>` 標籤 (`HyperIslandLiveRenderer`). 單項目態省略 `Notification.contentIntent` 消除系統底部握把 (高度貼齊原生手電筒卡片並於根容器綁定點擊開啟 App), 清單態維持 `contentIntent` 保留系統握把 (ADR-016)
-- **上半部主資訊與毛玻璃膠囊按鈕**: 左側主圖示 `42dp` (向量內距 `4%`); 標題 `16sp` Bold, 副標 `13sp` (深色面 60% 白 `#99FFFFFF` / 淺色面 `#FF636366`); 右側動作鈕採 `68dp x 42dp` 毛玻璃半透明膠囊 (`#2BFFFFFF` 深色 / `#FF3E3E40` 淺色), 臨期按需顯示 `+30 分` 與主動作鈕 (`已備` / `復原`)
-- **清單底部一體式膠囊導覽條**: 僅於清單未勾選項目 `>= 2` 項時顯示 `34dp` 高一體式低對比膠囊導覽條 (`#14FFFFFF` 深色 / `#121C1C1E` 淺色, `layout_marginTop="12dp"`, `layout_marginBottom="8dp"` 與系統握把保留留白), 內含左右 `48dp x 34dp` 透明背景箭頭鈕 (內距水平 `13dp` / 垂直 `6dp`, 呈現 `22dp` 向量箭頭, 淺色面採深灰箭頭) 與 `LiveLocatorBarRenderer` 繪製之 `540x40` 路線 A 加寬 7 格滑動視窗純定位條 (ADR-016)
+- **未展開小島與大島 (零圓環 + 防挖孔遮擋)**: 全面移除小島與大島進度圓環 (`setSmallIslandCircularProgress` / `setBigIslandProgressCircle`); 小島統一採純 2D 圖示 `setSmallIsland`; 大島左側全狀態僅放純 2D 圖示避讓中央挖孔, 右側依狀態分流: 定時進行中走 `setBigIslandCountdown` 顯示原生即時倒數, 24hr 常駐清單走 `setBigIslandInfo` 顯示 `checked/total`, 24hr 常駐單項目顯示精簡常駐標記 (`常駐` / `ON`), 反悔寬限態顯示復原標記 (`復原` / `Undo`) (ADR-016)
+- **展開態根容器與握把分流**: `live_island_card_dark.xml` / `live_island_card_light.xml` 根容器採 `minHeight="84dp"`, `gravity="center_vertical"`, 內距水平 `16dp` / 垂直 `12dp`, 全版面零 `<View>` 標籤 (`HyperIslandLiveRenderer`). 單項目態省略 `Notification.contentIntent` 消除系統底部握把 (高度貼齊原生手電筒卡片並於根容器綁定點擊開啟 App), 清單態維持 `contentIntent` 保留系統握把 (ADR-016)
+- **展開態上半部主資訊與毛玻璃膠囊按鈕**: 左側主圖示 `42dp` (向量內距 `4%`); 標題 `16sp` Bold, 副標 `13sp` (深色面 60% 白 `#99FFFFFF` / 淺色面 `#FF636366`); 右側動作鈕採 `68dp x 42dp` 毛玻璃半透明膠囊 (`#2BFFFFFF` 深色 / `#FF3E3E40` 淺色), 臨期按需顯示 `+30 分` 與主動作鈕 (`已備` / `復原`)
+- **展開態清單底部一體式膠囊導覽條**: 僅於清單未勾選項目 `>= 2` 項時顯示 `34dp` 高一體式低對比膠囊導覽條 (`#14FFFFFF` 深色 / `#121C1C1E` 淺色, `layout_marginTop="12dp"`, `layout_marginBottom="8dp"` 與系統握把保留留白), 內含左右 `48dp x 34dp` 透明背景箭頭鈕 (內距水平 `13dp` / 垂直 `6dp`, 呈現 `22dp` 向量箭頭, 淺色面採深灰箭頭) 與 `LiveLocatorBarRenderer` 繪製之 `540x40` 路線 A 加寬 7 格滑動視窗純定位條 (ADR-016)
+- **Android 16 與 Legacy 降級路徑對齊**: `Android16LiveUpdateRenderer` 與 `LegacyOngoingLiveRenderer` 清單態 `+30 分` 動作鈕閘控與 DIY 卡片一致 (`!isAlwaysOn && isExpiringSoon && !isPendingCloseUndo`), 且 24hr 常駐態一律關閉 `showWhen` / `usesChronometer` 並顯示常駐文案 (ADR-016)
 
 ## 2. 字體與動效紀律
 

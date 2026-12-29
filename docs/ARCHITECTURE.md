@@ -29,7 +29,8 @@
 - `data/widget` 嚴禁引入 `androidx.glance.*`; `setColorStateList` 僅限 `DirectWidgetRenderer.kt` API 31+ 閘控 (ADR-002, Guard 4)
 - `ui/main/*` 禁止繞過 `AppDatabase.getInstance` 或 `MainViewModel` 操作 Room DAO; `tactile` 維持零業務 UI 依賴 (ADR-003)
 - `ui/main/list` 捲動或排版每幀禁止寫入 Composition 狀態; `colorpicker` 除 `ThemeColorPickerModal.kt` 外禁 `Color(0x...)` (ADR-006, ADR-019, Guard 3)
-- 全 App 統一圖示庫單向分層: 純 Kotlin 目錄與免遷移協定下沉 `data/model/` (`AppIconCatalog`, `LiveIconSpec`), 實心/空心純白 2D VectorDrawable 映射置於 `data/common/AppIconDrawableRegistry.kt`, 深淺面著色與 1..2 字素簇離線 Bitmap 繪製置於 `data/liveupdate/LiveIconBitmapRenderer.kt` (`EmojiIconRenderer.kt` 僅保留 `UI-52` PoC 工具方法); `ui/main/modal/TagIconCatalog.kt` 僅保留資源與三語系名稱門面, 並以共用原語 `AppIconPickerRow` / `AppIconLibraryPopup` 統一供應標籤與即時動態選取 (ADR-003, ADR-010, ADR-016, Guard 6)
+- 全 App 統一圖示庫單向分層: 純 Kotlin 目錄與免遷移協定下沉 `data/model/` (`AppIconCatalog`, `LiveIconSpec`), 實心/空心純白 2D VectorDrawable 映射置於 `data/common/AppIconDrawableRegistry.kt`, 深淺面著色與 1..2 字素簇離線 Bitmap 繪製全面收斂至 `data/liveupdate/LiveIconBitmapRenderer.kt`; `ui/main/modal/TagIconCatalog.kt` 僅保留資源與三語系名稱門面, 並以共用原語 `AppIconPickerRow` / `AppIconLibraryPopup` 統一供應標籤與即時動態選取 (ADR-003, ADR-010, ADR-016, Guard 6)
+- `checklistLiveProgressStyles` 僅保留於 DataStore/備份與非超級島降級通知文字條相容層 (`BackupPreferencesStore`, `UserPreferencesRepository`, `LiveSessionCoordinator`), UI 與 ViewModel 層 (`MainViewModelPorts.kt`, `LiveUpdateViewModelCoordinator.kt`, `MainViewModel.kt`) 已無死接線 (ADR-017)
 
 | 常數 (路徑#符號) | 影響面 |
 | :--- | :--- |
@@ -96,7 +97,7 @@
 - `KIND_REMINDER` 與延後優先採 `setAlarmClock` 免疫 Doze; `KIND_AUTO_RESTORE` 與軌道 A 結束／臨期預警鬧鐘採 `setExactAndAllowWhileIdle`, 撤權平滑降級 (ADR-012, ADR-016)
 - 背景 Receiver 採 `withBroadcastWakeLock` 喚醒鎖與開機補發恢復雙軌通知, 並以 `runSuspendCatching` 嚴禁吞掉 `CancellationException` (ADR-012, ADR-018)
 - `LiveSessionCoordinator` 以單例 `Mutex` 搭配防抖序列化推播, 支援清單級 (`0x20000000`) 與單項目 (`0x22000000`) 並存; HyperOS 超級島展開態與焦點卡片採原生 `RemoteViews` DIY 日/夜間共用版面 (`setCustomRemoteView` / `setCustomNightRemoteView` / `setCustomIslandExpandRemoteView`), 根容器 `minHeight="84dp"` 垂直置中且單項目態省略 `contentIntent` 去握把 (改由根容器直開 App) 而清單態保留握把, 上半部為 `42dp` 主圖示 (向量內距 `4%`), `16sp` Bold 標題 / `13sp` 低對比副標與 `68dp x 42dp` 毛玻璃半透明純文字膠囊 (`已備` / `復原`, 臨期 <= 30 分鐘且非反悔態時左側按需顯示 `+30 分`), 下半部僅於清單剩餘 >= 2 項時顯示 `34dp` 高一體式低對比膠囊導覽條 (`8dp` 底部握把避讓間距, 內含左右 `22dp` 向量箭頭與 `540x40` 路線 A 加寬 7 格滑動視窗純定位條 Bitmap), 支援 `previewItemId` 循環預覽 (依 `ORDER BY sortOrder ASC, id DESC`), 精準勾選自動推進與 4 秒反悔寬限 (附 5 秒保底鬧鐘); 上下切換, 延長, 臨期預警重繪與反悔態一律強制靜默防浮動 (`setEnableFloat(false)` / `setIslandFirstFloat(false)` / `setReopen(false)`), 到期或全完自動收島且手動滑掉後視窗內不再重彈 (ADR-001, ADR-016, ADR-017)
-- 即時動態圖示統一經 `LiveIconSpec.decode()` 與 `LiveIconBitmapRenderer.renderToBitmap()` 離線繪製: `HyperIslandLiveRenderer` 分別生成深/淺雙色面 Bitmap 供應小島/夜間卡片與日間卡片, `Android16LiveUpdateRenderer` 與 `LegacyOngoingLiveRenderer` 依系統深淺色生成 `LargeIcon`, `DefaultBell` 回傳 `null` 沿用靜態鈴鐺資源; `EmojiIconRenderer.kt` 僅保留 `UI-52` 診斷實驗用 `renderCheckIconBitmap` 與 `createProgressForwardDotBitmap` 工具方法 (ADR-003, ADR-016)
+- 即時動態圖示統一經 `LiveIconSpec.decode()` 與 `LiveIconBitmapRenderer.renderToBitmap()` 離線繪製: `HyperIslandLiveRenderer` 分別生成深/淺雙色面 Bitmap 供應小島/夜間卡片與日間卡片, `Android16LiveUpdateRenderer` 與 `LegacyOngoingLiveRenderer` 依系統深淺色生成 `LargeIcon`, `DefaultBell` 回傳 `null` 沿用靜態鈴鐺資源 (ADR-003, ADR-016)
 - 軌道 B 收到快速新增回覆後無論筆數皆於 `finally` 重發單例通知結束 `RemoteInput` 轉圈, 有新增時同步小工具與活躍工作階段 (ADR-017)
 - `UI-50` 強制由 `PendingIntent.getActivity` 直啟並隔離任務棧; 僅排程成功才清原通知, 任何取消一律保留原通知 (ADR-013)
 - 小工具刷新遇零實例直接跳過並防抖合併; 勾選走記憶體熱路徑並延遲呈現水波紋, 同時補寫異動日誌與同步雙軌進度 (ADR-002, ADR-016)

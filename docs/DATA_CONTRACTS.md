@@ -31,7 +31,7 @@
 
 - 離線語音本機鍵 `voice_input_mode` 與 `voice_preferred_service` 排除跨機備份覆寫 (ADR-004)
 - 常駐快增本機鍵 `quick_add_notif_enabled` 與 `quick_add_checklist_id` 排除跨機備份覆寫; 目標失效回退首張, 零清單自動關閉 (ADR-017)
-- 即時動態本機鍵 `live_update_channel_mode`, `active_live_sessions_json` (含清單可選 `previewItemId` 預覽游標, 向下相容舊紀錄) 與 `checklist_live_progress_styles_json` (供非超級島降級路徑相容讀取, `UI-22d` 已移除樣式切換介面, 預設 `CONTINUOUS`, 容錯忽略孤兒鍵) 排除跨機備份覆寫 (ADR-017)
+- 即時動態本機鍵 `live_update_channel_mode`, `active_live_sessions_json` (含清單可選 `previewItemId` 預覽游標, 向下相容舊紀錄) 與 `checklist_live_progress_styles_json` (僅保留於 DataStore/備份與非超級島降級路徑相容讀取, UI 與 ViewModel 層已無接線, 預設 `CONTINUOUS`, 容錯忽略孤兒鍵) 排除跨機備份覆寫 (ADR-017)
 - `totalcheck_language_sync` 同步快取 `app_language` 供冷啟動與小工具零延遲讀取, 變更語系須以 `.commit()` 寫入 (ADR-015)
 
 ## 3. 備份與還原
@@ -53,7 +53,7 @@
 | `app/src/main/AndroidManifest.xml#POST_PROMOTED_NOTIFICATIONS` | 8 項離線權限, 4 queries, 8 元件 | `Guard 1, ADR-004` |
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/NotificationHelper.kt#CHANNEL_ID` | 定時提醒頻道與 3 鍵動作 | `ADR-012, ADR-013` |
 | `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveSurfaceModels.kt#LIVE_SESSION_CHANNEL_ID` | 雙軌頻道與高位 ID 隔離 (清單 0x20 / 單項 0x22) | `ADR-016, ADR-017` |
-| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveUpdatePocTester.kt#CHANNEL_ID` | PoC 隔離頻道與雙軌/實驗 C~G 測試 ID (0x200000F1..F2, 0x21000003..07) | `ADR-016` |
+| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveUpdatePocTester.kt#CHANNEL_ID` | PoC 隔離頻道與測試 A/B 冒煙通知 ID (0x200000F1..F2) | `ADR-016` |
 | `app/src/main/kotlin/com/example/totalcheck/data/common/PendingIntentRequestCodes.kt#encode` | 高 8 位 kind / 低 24 位 id 編碼 | `ADR-017` |
 | `app/src/main/kotlin/com/example/totalcheck/data/widget/TotalCheckWidgetReceiver.kt#ACTION_WIDGET_COMMAND` | 小工具 0x01~0x09 命令熱路徑 | `ADR-002` |
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/ReminderBroadcastReceiver.kt#onReceive` | 提醒延後 0x10~0x12/0x20~0x24 | `ADR-012, ADR-013` |
@@ -61,7 +61,7 @@
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/ReminderBootReceiver.kt#ReminderBootReceiver` | 系統廣播重掛排程與雙軌恢復 | `ADR-012, ADR-017` |
 
 - `AndroidManifest.xml` 僅允許 8 項純離線權限與 4 項離線語音 queries, 嚴禁宣告 `INTERNET` (Guard 1, ADR-004)
-- 4 組通知頻道與通知 ID 採高位命名空間隔離 (一般 / 軌道 A 清單 `0x20000000` / 軌道 A 單項目 `0x22000000` / 軌道 B `0x30000001` / PoC `0x200000F1..F2` 與 `0x21000003..07` 互不重疊), 杜絕跨子系統覆蓋 (ADR-016, ADR-017)
+- 4 組通知頻道與通知 ID 採高位命名空間隔離 (一般 / 軌道 A 清單 `0x20000000` / 軌道 A 單項目 `0x22000000` / 軌道 B `0x30000001` / PoC 測試 A/B `0x200000F1..F2` 互不重疊), 杜絕跨子系統覆蓋 (ADR-016, ADR-017)
 - `PendingIntentRequestCodes` 以高 8 位 `kind` 與低 24 位 `id` 位元位移編碼, 杜絕跨子系統請求碼碰撞 (ADR-017)
 - 提醒通知 `0x20~0x24` 全採 `FLAG_IMMUTABLE`; 調時間強制 `PendingIntent.getActivity` 遵守 Trampoline 禁令, 排程成功才清原通知 (ADR-013)
 - `0x25` 為通知唯一允許 `FLAG_MUTABLE` (須顯式 `exported="false"` Receiver + Action + URI); `0x26~0x32` 一律 `FLAG_IMMUTABLE` (ADR-017)
