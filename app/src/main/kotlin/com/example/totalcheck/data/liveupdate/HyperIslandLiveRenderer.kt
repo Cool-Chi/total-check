@@ -14,24 +14,12 @@ import com.example.totalcheck.R
 import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.preferences.AppLanguageManager
 import com.example.totalcheck.data.reminder.NotificationHelper
-import com.example.totalcheck.data.theme.ThemeColorMath
 import io.github.d4viddf.hyperisland_kit.HyperIslandNotification
 import io.github.d4viddf.hyperisland_kit.HyperPicture
-
-internal data class HyperIslandActionColors(
-    val bgColor: String,
-    val bgColorDark: String,
-    val titleColor: String,
-    val titleColorDark: String,
-)
-
-internal data class HyperIslandCircleActionStyle(
-    val actionBgColorHex: String,
-    val circleFillArgb: Int,
-    val circleFillHex: String,
-    val circleBorderArgb: Int,
-    val iconStrokeArgb: Int,
-)
+import io.github.d4viddf.hyperisland_kit.models.ImageTextInfoLeft
+import io.github.d4viddf.hyperisland_kit.models.ImageTextInfoRight
+import io.github.d4viddf.hyperisland_kit.models.PicInfo
+import io.github.d4viddf.hyperisland_kit.models.TextInfo
 
 internal data class HyperIslandFloatConfig(
     val enableFloat: Boolean,
@@ -57,7 +45,7 @@ internal data class HyperIslandCardUiState(
  * 第一優先層 (小米 / HyperOS): 採經 H4 實機驗證成功之原生 RemoteViews DIY 展開態架構 (ADR-016):
  * - 單項目與清單 100% 共用同一組日/夜間焦點卡片版面 (live_island_card_light / live_island_card_dark),
  *   透過 setCustomRemoteView(light), setCustomNightRemoteView(dark), setCustomIslandExpandRemoteView(dark)
- *   搭配 buildCustomExtras() 合併寫入通知 extras, 同時完整保留小島/未展開大島進度環與資源表.
+ *   搭配 buildCustomExtras() 合併寫入通知 extras, 同時於未展開小島與大島採左側純圖示搭配右側倒數或精簡狀態.
  * - 上半部統一為左側主圖示 + 中間雙行 (主標 + 對齊精簡副標, 全狀態不隨臨期變色) + 右側毛玻璃半透明膠囊
  *   (最右側固定「已備 / 復原」, 臨期 <= 30 分鐘且非反悔態時於左側按需顯示「+30 分」).
  * - 下半部僅於清單態且剩餘待辦 >= 2 項時顯示一體式低對比膠囊導覽條
@@ -120,13 +108,6 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             isPendingCloseUndo = snapshot.isPendingCloseUndo,
             isAlwaysOn = snapshot.isAlwaysOn,
         )
-        val effectiveAccentHex = ThemeColorMath.formatHex(effectiveAccentArgb)
-
-        val bigIslandTitle = if (snapshot.isItemSession) {
-            ""
-        } else {
-            LiveSessionSurfaceHelper.formatPrimaryBadgeText(localizedContext, snapshot)
-        }
 
         val openIntent = LiveSessionSurfaceHelper.buildOpenChecklistPendingIntent(
             context = appContext,
@@ -259,26 +240,57 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 content = cardState.subtitleCombined,
                 pictureKey = HYPER_ISLAND_PIC_KEY,
             )
-            .setBigIslandProgressCircle(
-                pictureKey = HYPER_ISLAND_PIC_KEY,
-                title = bigIslandTitle,
-                progress = islandProgressPercent,
-                color = effectiveAccentHex,
-            )
+            .setSmallIsland(HYPER_ISLAND_PIC_KEY)
             .setCustomRemoteView(lightRemoteViews)
             .setCustomNightRemoteView(darkRemoteViews)
             .setCustomIslandExpandRemoteView(darkRemoteViews)
             .addPicture(appPicture)
 
-        if (shouldUseSmallIslandCircularProgress(snapshot)) {
-            hyperIslandBuilder.setSmallIslandCircularProgress(
-                pictureKey = HYPER_ISLAND_PIC_KEY,
-                progress = islandProgressPercent,
-                color = effectiveAccentHex,
-                isCCW = false,
-            )
-        } else {
-            hyperIslandBuilder.setSmallIsland(HYPER_ISLAND_PIC_KEY)
+        when {
+            snapshot.isPendingCloseUndo -> {
+                val undoBadgeText = localizedContext.getString(R.string.action_undo)
+                hyperIslandBuilder.setBigIslandInfo(
+                    left = ImageTextInfoLeft(
+                        type = 1,
+                        picInfo = PicInfo(type = 1, pic = HYPER_ISLAND_PIC_KEY),
+                    ),
+                    right = ImageTextInfoRight(
+                        type = 2,
+                        textInfo = TextInfo(
+                            title = undoBadgeText,
+                            narrowFont = true,
+                        ),
+                    ),
+                )
+            }
+
+            snapshot.isAlwaysOn -> {
+                val alwaysOnRightText = if (snapshot.isItemSession) {
+                    localizedContext.getString(R.string.live_island_always_on_short)
+                } else {
+                    LiveSessionSurfaceHelper.formatPrimaryBadgeText(localizedContext, snapshot)
+                }
+                hyperIslandBuilder.setBigIslandInfo(
+                    left = ImageTextInfoLeft(
+                        type = 1,
+                        picInfo = PicInfo(type = 1, pic = HYPER_ISLAND_PIC_KEY),
+                    ),
+                    right = ImageTextInfoRight(
+                        type = 2,
+                        textInfo = TextInfo(
+                            title = alwaysOnRightText,
+                            narrowFont = true,
+                        ),
+                    ),
+                )
+            }
+
+            else -> {
+                hyperIslandBuilder.setBigIslandCountdown(
+                    countdownTime = snapshot.endAtMillis,
+                    pictureKey = HYPER_ISLAND_PIC_KEY,
+                )
+            }
         }
 
         val resourceBundle = hyperIslandBuilder.buildResourceBundle()
@@ -439,34 +451,9 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
         private const val EXTRA_MIUI_FOCUS_PARAM = "miui.focus.param"
         private const val EXTRA_MIUI_FOCUS_PICS = "miui.focus.pics"
 
-        private const val CONTRAST_LIGHT_TEXT_ARGB: Int = 0xFFFFFFFF.toInt()
-        private const val CONTRAST_DARK_TEXT_ARGB: Int = 0xFF111111.toInt()
-        private const val CONTRAST_LIGHT_TEXT_HEX = "#FFFFFF"
-        private const val CONTRAST_DARK_TEXT_HEX = "#111111"
-
-        internal const val TRANSPARENT_ACTION_BG_HEX = "#00000000"
-        internal const val GLASS_CIRCLE_BORDER_ARGB: Int = 0x59FFFFFF
-        internal const val GLASS_ICON_STROKE_ARGB: Int = 0xFFF2F4F7.toInt()
-        internal const val GLASS_ICON_STROKE_HEX = "#F2F4F7"
-        internal const val CIRCLE_ACTION_NEUTRAL_BG_ARGB: Int = 0xFF3E3E40.toInt()
-        internal const val NEUTRAL_CAPSULE_BG_HEX = "#3E3E40"
-        internal const val UNDO_GLASS_BG_ARGB: Int = 0xFF4B5563.toInt()
-        internal const val UNDO_GLASS_BG_HEX = "#4B5563"
         internal const val EXPIRING_AMBER_ACCENT_ARGB: Int = 0xFFF59E0B.toInt()
-        internal const val EXPIRING_AMBER_BUTTON_SEED_ARGB: Int = 0xFFD97706.toInt()
         internal const val EXPIRING_WINDOW_MINUTES: Long = 30L
         internal const val EXPIRING_PROGRESS_MIN_PERCENT: Int = 15
-
-        private const val MIN_GLASS_STROKE_CONTRAST = 4.5
-        private const val MIN_GLASS_BG_LUMINANCE = 0.055
-        private const val GLASS_MAX_SATURATION = 0.78f
-        private const val GLASS_ACHROMATIC_EPSILON = 0.01f
-        private const val GLASS_INIT_LIGHTNESS_MIN = 0.30f
-        private const val GLASS_INIT_LIGHTNESS_MAX = 0.44f
-        private const val GLASS_LIGHTNESS_FLOOR = 0.18f
-        private const val GLASS_LIGHTNESS_CEILING = 0.56f
-        private const val GLASS_LIGHTNESS_STEP = 0.02f
-        private const val GLASS_MAX_ADJUST_STEPS = 20
 
         internal fun resolveCardUiState(
             snapshot: LiveSessionRenderSnapshot,
@@ -569,11 +556,6 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             }
         }
 
-        internal fun shouldUseSmallIslandCircularProgress(snapshot: LiveSessionRenderSnapshot): Boolean {
-            if (!snapshot.isItemSession) return true
-            return snapshot.isPendingCloseUndo || (!snapshot.isAlwaysOn && snapshot.isExpiringSoon)
-        }
-
         internal fun resolveEffectiveAccentArgb(
             accentArgb: Int,
             isExpiringSoon: Boolean,
@@ -587,93 +569,6 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
             }
         }
 
-        internal fun resolveEffectiveButtonSeedArgb(
-            accentArgb: Int,
-            isExpiringSoon: Boolean,
-            isPendingCloseUndo: Boolean,
-            isAlwaysOn: Boolean = false,
-        ): Int {
-            return if (!isAlwaysOn && isExpiringSoon && !isPendingCloseUndo) {
-                EXPIRING_AMBER_BUTTON_SEED_ARGB
-            } else {
-                accentArgb
-            }
-        }
-
-        internal fun resolveContrastTextArgb(backgroundArgb: Int): Int {
-            val opaqueBg = ThemeColorMath.normalizeOpaqueArgb(backgroundArgb)
-            val whiteContrast = ThemeColorMath.contrastRatio(CONTRAST_LIGHT_TEXT_ARGB, opaqueBg)
-            val darkContrast = ThemeColorMath.contrastRatio(CONTRAST_DARK_TEXT_ARGB, opaqueBg)
-            return if (whiteContrast >= darkContrast) {
-                CONTRAST_LIGHT_TEXT_ARGB
-            } else {
-                CONTRAST_DARK_TEXT_ARGB
-            }
-        }
-
-        internal fun resolveContrastTextHex(backgroundArgb: Int): String {
-            return if (resolveContrastTextArgb(backgroundArgb) == CONTRAST_LIGHT_TEXT_ARGB) {
-                CONTRAST_LIGHT_TEXT_HEX
-            } else {
-                CONTRAST_DARK_TEXT_HEX
-            }
-        }
-
-        /**
-         * 純 Kotlin 深色毛玻璃色盤正規化 (供既有 PoC 探針共用):
-         * 將任意主題強調色正規化為適合深色半透明毛玻璃背景之中明度/中飽和度按鈕底色,
-         * 同時確保與偏白符號 (#F2F4F7) 具備 WCAG >= 4.5 對比度, 且相對亮度 >= 0.055 不融入黑色底板.
-         */
-        internal fun normalizeDarkGlassButtonBgArgb(accentArgb: Int): Int {
-            val opaque = ThemeColorMath.normalizeOpaqueArgb(accentArgb)
-            val hsl = ThemeColorMath.argbToHsl(opaque)
-            val hue = hsl[0]
-            val rawSat = hsl[1].coerceIn(0f, 1f)
-            val sat = if (rawSat < GLASS_ACHROMATIC_EPSILON) {
-                0f
-            } else {
-                rawSat.coerceAtMost(GLASS_MAX_SATURATION)
-            }
-            var lightness = hsl[2].coerceIn(GLASS_INIT_LIGHTNESS_MIN, GLASS_INIT_LIGHTNESS_MAX)
-            var candidate = ThemeColorMath.hslToArgb(hue, sat, lightness)
-
-            var steps = 0
-            while (
-                ThemeColorMath.contrastRatio(GLASS_ICON_STROKE_ARGB, candidate) < MIN_GLASS_STROKE_CONTRAST &&
-                lightness > GLASS_LIGHTNESS_FLOOR &&
-                steps < GLASS_MAX_ADJUST_STEPS
-            ) {
-                lightness = (lightness - GLASS_LIGHTNESS_STEP).coerceAtLeast(GLASS_LIGHTNESS_FLOOR)
-                candidate = ThemeColorMath.hslToArgb(hue, sat, lightness)
-                steps++
-            }
-
-            steps = 0
-            while (
-                ThemeColorMath.relativeLuminance(candidate) < MIN_GLASS_BG_LUMINANCE &&
-                lightness < GLASS_LIGHTNESS_CEILING &&
-                steps < GLASS_MAX_ADJUST_STEPS
-            ) {
-                val nextLightness = (lightness + GLASS_LIGHTNESS_STEP).coerceAtMost(GLASS_LIGHTNESS_CEILING)
-                val nextCandidate = ThemeColorMath.hslToArgb(hue, sat, nextLightness)
-                if (ThemeColorMath.contrastRatio(GLASS_ICON_STROKE_ARGB, nextCandidate) < MIN_GLASS_STROKE_CONTRAST) {
-                    break
-                }
-                lightness = nextLightness
-                candidate = nextCandidate
-                steps++
-            }
-
-            val hasSafeContrast =
-                ThemeColorMath.contrastRatio(GLASS_ICON_STROKE_ARGB, candidate) >= MIN_GLASS_STROKE_CONTRAST
-            val hasSafeLuminance = ThemeColorMath.relativeLuminance(candidate) >= MIN_GLASS_BG_LUMINANCE
-            return if (hasSafeContrast && hasSafeLuminance) {
-                candidate
-            } else {
-                UNDO_GLASS_BG_ARGB
-            }
-        }
-
         internal fun resolveFloatConfig(
             isPendingCloseUndo: Boolean,
             isUpdateRedraw: Boolean,
@@ -684,42 +579,6 @@ class HyperIslandLiveRenderer : LiveSurfaceRenderer {
                 enableFloat = !suppressFloat,
                 islandFirstFloat = !suppressFloat,
                 reopen = false,
-            )
-        }
-
-        @Suppress("UNUSED_PARAMETER")
-        internal fun resolveItemCircleActionStyle(
-            accentArgb: Int,
-            isPendingCloseUndo: Boolean,
-            isExpiringSoon: Boolean = false,
-        ): HyperIslandCircleActionStyle {
-            return HyperIslandCircleActionStyle(
-                actionBgColorHex = TRANSPARENT_ACTION_BG_HEX,
-                circleFillArgb = CIRCLE_ACTION_NEUTRAL_BG_ARGB,
-                circleFillHex = NEUTRAL_CAPSULE_BG_HEX,
-                circleBorderArgb = GLASS_CIRCLE_BORDER_ARGB,
-                iconStrokeArgb = GLASS_ICON_STROKE_ARGB,
-            )
-        }
-
-        internal fun resolveItemActionColors(
-            accentArgb: Int,
-            isPendingCloseUndo: Boolean,
-        ): HyperIslandActionColors {
-            if (isPendingCloseUndo) {
-                return HyperIslandActionColors(
-                    bgColor = UNDO_GLASS_BG_HEX,
-                    bgColorDark = UNDO_GLASS_BG_HEX,
-                    titleColor = GLASS_ICON_STROKE_HEX,
-                    titleColorDark = GLASS_ICON_STROKE_HEX,
-                )
-            }
-            val normalizedBgHex = ThemeColorMath.formatHex(normalizeDarkGlassButtonBgArgb(accentArgb))
-            return HyperIslandActionColors(
-                bgColor = normalizedBgHex,
-                bgColorDark = normalizedBgHex,
-                titleColor = GLASS_ICON_STROKE_HEX,
-                titleColorDark = GLASS_ICON_STROKE_HEX,
             )
         }
     }

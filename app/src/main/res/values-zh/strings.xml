@@ -487,21 +487,6 @@
     <string name="live_diag_action_test_a_progress">測試 A: 原生 Live Update (%1$d/%2$d)</string>
     <string name="live_diag_action_test_b">測試 B: HyperIsland Kit 超級島</string>
     <string name="live_diag_action_test_b_progress">測試 B: HyperIsland Kit (%1$d/%2$d)</string>
-    <string name="live_diag_action_test_hint_info">實驗 C: 超級島 HintInfo 提示條</string>
-    <string name="live_diag_action_test_custom_expand">實驗 D: 超級島自訂展開卡片</string>
-    <string name="live_diag_action_test_top_action">實驗 E: 超級島頂層 addAction 按鈕</string>
-    <string name="live_diag_action_test_progress_3btn">實驗 F: 連續進度條 + 3 顆膠囊鈕</string>
-    <string name="live_diag_action_test_step_timer">實驗 G: 分段進度條 + 原生倒數</string>
-    <string name="live_diag_poc_exp_checklist_tag">出門清點</string>
-    <string name="live_diag_poc_f_title">帶鑰匙</string>
-    <string name="live_diag_poc_f_content">2/5 · 尚餘 3 項</string>
-    <string name="live_diag_poc_f_btn_prev">上一項</string>
-    <string name="live_diag_poc_f_btn_extend">+30 分</string>
-    <string name="live_diag_poc_f_btn_next">下一項</string>
-    <string name="live_diag_poc_g_title">帶行動電源</string>
-    <string name="live_diag_poc_g_content">第 2/4 項未備</string>
-    <string name="live_diag_poc_g_timer_front">剩餘時間</string>
-    <string name="live_diag_poc_g_timer_main">即將結束</string>
     <string name="live_diag_action_clear">清除測試通知</string>
     <string name="live_diag_result_idle">就緒，請點擊任一測試通道進行實機驗證。</string>
     <string name="live_diag_result_cleared">已清除 PoC 測試通知。</string>
@@ -515,8 +500,6 @@
     <string name="live_diag_result_test_a_err">測試 A 失敗 (%1$s): %2$s</string>
     <string name="live_diag_result_test_b_ok">測試 B 已發送 (%1$s, isSupported=%2$s)</string>
     <string name="live_diag_result_test_b_err">測試 B 失敗 (%1$s, isSupported=%2$s): %3$s</string>
-    <string name="live_diag_result_exp_ok">%1$s 已發送 (isSupported=%2$s)</string>
-    <string name="live_diag_result_exp_err">%1$s 失敗 (isSupported=%2$s): %3$s</string>
     <string name="live_diag_error_permission_missing">需要系統通知權限才能發送測試通知。</string>
     <string name="live_diag_notif_native_title">即時動態測試 (%1$s)</string>
     <string name="live_diag_notif_native_body">隨身清點板進度驗證：第 %1$d / 共 %2$d 步</string>
@@ -548,7 +531,7 @@
     <string name="live_session_until_short">進行至 %1$s</string>
     <string name="live_session_until_compact">至 %1$s</string>
     <string name="live_session_always_on">常駐中</string>
-    <string name="live_session_next_item_hint">下一項：%1$s</string>
+    <string name="live_island_always_on_short">常駐</string>
     <string name="live_action_prev_item">上一項</string>
     <string name="live_action_next_item">下一項</string>
     <string name="live_action_extend_30m">+30 分</string>
@@ -562,32 +545,17 @@
     <string name="item_modal_tab_live_update">即時動態</string>
     <string name="action_save_live_update">儲存即時動態</string>
     <string name="action_delete_live_update">關閉即時動態</string>
-    <string name="reminder_live_update_title">啟用即時動態</string>
-    <string name="reminder_live_update_subtitle">於時段視窗內在狀態列顯示即時進度</string>
     <string name="reminder_live_always_on_title">24hr 不間斷常駐</string>
     <string name="reminder_live_always_on_subtitle">持續常駐顯示即時動態, 直到手動關閉</string>
-    <string name="reminder_live_window_end_time_label">結束時間</string>
     <string name="reminder_live_start_follows_reminder">開始時間: %1$s (跟隨清點提醒)</string>
     <string name="reminder_live_window_next_day_badge">隔日 %1$s</string>
     <string name="reminder_live_window_same_time_error">結束時間不可與開始時間相同</string>
     <string name="cd_reminder_end_hour_wheel">結束時間小時滾輪</string>
     <string name="cd_reminder_end_minute_wheel">結束時間分鐘滾輪</string>
     <string name="reminder_live_icon_title">即時動態圖示</string>
-    <string name="reminder_live_icon_default">預設</string>
-    <string name="reminder_live_icon_custom_placeholder">自訂 Emoji</string>
     <string name="cd_reminder_live_icon_default">使用預設圖示</string>
-    <string name="cd_reminder_live_icon_preset">選擇圖示 %1$s</string>
     <string name="cd_reminder_live_icon_clear">清除自訂圖示</string>
-    <string name="settings_live_update_title">即時動態</string>
     <string name="settings_live_update_active_status">進行至 %1$s · 剩餘 %2$d 分</string>
-    <string name="settings_live_update_always_on_active_status">24hr 常駐中</string>
-    <string name="settings_live_update_always_on_armed_status">24hr 常駐待命</string>
-    <string name="settings_live_update_always_on_title">24hr 常駐</string>
-    <string name="settings_live_update_icon_label">圖示 / Emoji</string>
-    <string name="cd_checklist_live_more_emojis">更多即時動態圖示</string>
-    <string name="action_start_live_session_2h">啟動即時動態 (2 小時)</string>
-    <string name="action_stop_live_session">結束即時動態</string>
-    <string name="snackbar_live_session_started">已啟動即時動態 (2 小時)</string>
     <string name="snackbar_live_session_empty_checklist">清單尚無項目，無法啟動即時動態</string>
     <string name="snackbar_live_session_all_completed">清單已全數清點完成，無需啟動即時動態</string>
     <string name="snackbar_live_session_start_failed">目前無法啟動即時動態</string>

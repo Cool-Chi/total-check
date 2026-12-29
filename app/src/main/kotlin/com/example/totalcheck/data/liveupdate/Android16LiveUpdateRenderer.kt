@@ -174,7 +174,7 @@ class Android16LiveUpdateRenderer : LiveSurfaceRenderer {
             if (checklistMarkPendingIntent != null && checklistMarkActionLabel != null) {
                 builder.addAction(0, checklistMarkActionLabel, checklistMarkPendingIntent)
             }
-            if (!snapshot.isAlwaysOn && extend30mPendingIntent != null) {
+            if (!snapshot.isAlwaysOn && snapshot.isExpiringSoon && !snapshot.isPendingCloseUndo && extend30mPendingIntent != null) {
                 builder.addAction(0, extend30mLabel, extend30mPendingIntent)
             }
             if (nextPreviewPendingIntent != null) {

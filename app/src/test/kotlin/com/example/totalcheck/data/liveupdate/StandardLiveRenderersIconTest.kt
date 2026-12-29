@@ -8,7 +8,10 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import androidx.test.core.app.ApplicationProvider
 import com.example.totalcheck.R
+import com.example.totalcheck.data.preferences.AppLanguage
+import com.example.totalcheck.data.preferences.AppLanguageManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -129,6 +132,120 @@ class StandardLiveRenderersIconTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun android16AndLegacyRenderers_checklistExtendAction_appearsOnlyWhenTimedExpiringAndNotUndo() {
+        try {
+            AppLanguageManager.writeCachedLanguage(baseContext, AppLanguage.EN)
+            val baseChecklist = createSnapshot(iconEmoji = "icon:luggage")
+            val nonExpiring = baseChecklist.copy(
+                isAlwaysOn = false,
+                isExpiringSoon = false,
+                isPendingCloseUndo = false,
+            )
+            val expiring = baseChecklist.copy(
+                isAlwaysOn = false,
+                isExpiringSoon = true,
+                isPendingCloseUndo = false,
+            )
+            val undoGrace = baseChecklist.copy(
+                isAlwaysOn = false,
+                isExpiringSoon = true,
+                isPendingCloseUndo = true,
+            )
+            val alwaysOn = baseChecklist.copy(
+                isAlwaysOn = true,
+                isExpiringSoon = true,
+                isPendingCloseUndo = false,
+                endAtMillis = 0L,
+                remainingMinutes = 0L,
+            )
+
+            for (buildFn in buildNotificationFunctions()) {
+                assertFalse(extractActionTitles(buildFn(baseContext, nonExpiring)).contains("+30m"))
+                assertTrue(extractActionTitles(buildFn(baseContext, expiring)).contains("+30m"))
+                assertFalse(extractActionTitles(buildFn(baseContext, undoGrace)).contains("+30m"))
+                assertFalse(extractActionTitles(buildFn(baseContext, alwaysOn)).contains("+30m"))
+            }
+        } finally {
+            AppLanguageManager.writeCachedLanguage(baseContext, AppLanguage.SYSTEM)
+        }
+    }
+
+    @Test
+    fun android16AndLegacyRenderers_alwaysOn_disablesChronometerAndShowsAlwaysOnText() {
+        val alwaysOnChecklist = createSnapshot(iconEmoji = "icon:luggage").copy(
+            isAlwaysOn = true,
+            isExpiringSoon = true,
+            endAtMillis = 0L,
+            remainingMinutes = 0L,
+        )
+        val alwaysOnItem = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = 42L,
+            title = "Passport",
+            subtitle = "Carry-On",
+            checkedCount = 0,
+            totalCount = 1,
+            startAtMillis = 1_760_000_000_000L,
+            endAtMillis = 0L,
+            remainingMinutes = 0L,
+            iconEmoji = "icon:luggage",
+            isAlwaysOn = true,
+            isExpiringSoon = true,
+            isPendingCloseUndo = false,
+        )
+        val timedChecklist = createSnapshot(iconEmoji = "icon:luggage")
+
+        val localeExpectations = listOf(
+            Triple(AppLanguage.EN, "Always on", "+30m"),
+            Triple(AppLanguage.ZH_HANT, "常駐中", "+30 分"),
+        )
+
+        try {
+            for ((language, expectedAlwaysOnText, extendLabel) in localeExpectations) {
+                AppLanguageManager.writeCachedLanguage(baseContext, language)
+
+                for (buildFn in buildNotificationFunctions()) {
+                    val checklistNotif = buildFn(baseContext, alwaysOnChecklist)
+                    assertFalse(checklistNotif.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+                    assertFalse(checklistNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+                    assertFalse(extractActionTitles(checklistNotif).contains(extendLabel))
+                    assertTrue(
+                        checklistNotif.extras.getCharSequence(Notification.EXTRA_TEXT)
+                            ?.toString()
+                            .orEmpty()
+                            .contains(expectedAlwaysOnText),
+                    )
+
+                    val itemNotif = buildFn(baseContext, alwaysOnItem)
+                    assertFalse(itemNotif.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+                    assertFalse(itemNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+                    assertFalse(extractActionTitles(itemNotif).contains(extendLabel))
+                    assertEquals(
+                        expectedAlwaysOnText,
+                        itemNotif.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+                    )
+                    assertTrue(
+                        itemNotif.extras.getCharSequence(Notification.EXTRA_TEXT)
+                            ?.toString()
+                            .orEmpty()
+                            .contains(expectedAlwaysOnText),
+                    )
+
+                    val timedNotif = buildFn(baseContext, timedChecklist)
+                    assertTrue(timedNotif.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+                    assertTrue(timedNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+                }
+            }
+        } finally {
+            AppLanguageManager.writeCachedLanguage(baseContext, AppLanguage.SYSTEM)
+        }
+    }
+
+    private fun extractActionTitles(notification: Notification): List<String> {
+        return notification.actions?.mapNotNull { it.title?.toString() }.orEmpty()
     }
 
     private fun buildNotificationFunctions(): List<(Context, LiveSessionRenderSnapshot) -> Notification> {

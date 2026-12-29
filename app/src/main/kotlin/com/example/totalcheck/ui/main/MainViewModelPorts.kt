@@ -19,7 +19,6 @@ import com.example.totalcheck.data.preferences.AppLanguage
 import com.example.totalcheck.data.preferences.AppPreferencesSnapshot
 import com.example.totalcheck.data.preferences.ChecklistDisplayConfig
 import com.example.totalcheck.data.preferences.HapticSettings
-import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import com.example.totalcheck.data.preferences.QuickAddNotificationSettings
 import com.example.totalcheck.data.preferences.SoundSettings
@@ -70,7 +69,6 @@ data class MainLiveUpdateState(
     val activeSessions: List<ActiveLiveSessionRecord> = emptyList(),
     val quickAddSettings: QuickAddNotificationSettings = QuickAddNotificationSettings(),
     val channelMode: LiveUpdateChannelMode = LiveUpdateChannelMode.AUTO,
-    val checklistLiveProgressStyles: Map<Long, LiveProgressBarStyle> = emptyMap(),
     val checklistLiveIconEmojis: Map<Long, String> = emptyMap(),
 )
 
@@ -194,8 +192,6 @@ interface MainPreferencesPort {
     val activeLiveSessions: Flow<List<ActiveLiveSessionRecord>>
     val quickAddNotificationSettings: Flow<QuickAddNotificationSettings>
     val liveUpdateChannelMode: Flow<LiveUpdateChannelMode>
-    val checklistLiveProgressStyles: Flow<Map<Long, LiveProgressBarStyle>>
-        get() = flowOf(emptyMap())
     val checklistLiveIconEmojis: Flow<Map<Long, String>>
         get() = flowOf(emptyMap())
 
@@ -219,7 +215,6 @@ interface MainPreferencesPort {
     suspend fun setVoicePreferredService(componentFlattened: String?)
     suspend fun setQuickAddNotificationSettings(enabled: Boolean, checklistId: Long)
     suspend fun setLiveUpdateChannelMode(mode: LiveUpdateChannelMode)
-    suspend fun setChecklistLiveProgressStyle(checklistId: Long, style: LiveProgressBarStyle) = Unit
     suspend fun setChecklistLiveIconEmoji(checklistId: Long, emoji: String?) = Unit
 
     suspend fun removeChecklistPreferencesAndReturn(
@@ -469,7 +464,6 @@ internal class AndroidMainPreferencesPort(
     override val activeLiveSessions get() = delegate.activeLiveSessions
     override val quickAddNotificationSettings get() = delegate.quickAddNotificationSettings
     override val liveUpdateChannelMode get() = delegate.liveUpdateChannelMode
-    override val checklistLiveProgressStyles get() = delegate.checklistLiveProgressStyles
     override val checklistLiveIconEmojis get() = delegate.checklistLiveIconEmojis
 
     override suspend fun setDarkMode(enabled: Boolean) = delegate.setDarkMode(enabled)
@@ -495,8 +489,6 @@ internal class AndroidMainPreferencesPort(
         delegate.setQuickAddNotificationSettings(enabled, checklistId)
     override suspend fun setLiveUpdateChannelMode(mode: LiveUpdateChannelMode) =
         delegate.setLiveUpdateChannelMode(mode)
-    override suspend fun setChecklistLiveProgressStyle(checklistId: Long, style: LiveProgressBarStyle) =
-        delegate.setChecklistLiveProgressStyle(checklistId, style)
     override suspend fun setChecklistLiveIconEmoji(checklistId: Long, emoji: String?) =
         delegate.setChecklistLiveIconEmoji(checklistId, emoji)
     override suspend fun removeChecklistPreferencesAndReturn(checklistId: Long) =

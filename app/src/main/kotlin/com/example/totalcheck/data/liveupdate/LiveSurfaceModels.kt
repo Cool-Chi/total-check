@@ -814,12 +814,6 @@ internal object LiveSessionSurfaceHelper {
         return localizedContext.getString(R.string.status_checked)
     }
 
-    fun formatPrevItemActionLabel(
-        localizedContext: Context,
-    ): String {
-        return localizedContext.getString(R.string.live_action_prev_item)
-    }
-
     fun formatNextItemActionLabel(
         localizedContext: Context,
     ): String {
@@ -831,33 +825,4 @@ internal object LiveSessionSurfaceHelper {
     ): String {
         return localizedContext.getString(R.string.live_action_extend_30m)
     }
-
-    internal fun formatStandardChecklistNextActionLabel(
-        actionLabel: String,
-        nextItemTitle: String?,
-        maxTitleChars: Int = STANDARD_NEXT_ACTION_MAX_TITLE_CHARS,
-    ): String? {
-        val cleanAction = actionLabel.trim().takeIf { it.isNotEmpty() } ?: return null
-        val cleanTitle = nextItemTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val boundedTitle = if (cleanTitle.length > maxTitleChars && maxTitleChars > 1) {
-            cleanTitle.take(maxTitleChars - 1) + "…"
-        } else {
-            cleanTitle
-        }
-        return "$cleanAction · $boundedTitle"
-    }
-
-    fun formatStandardChecklistNextActionLabel(
-        localizedContext: Context,
-        snapshot: LiveSessionRenderSnapshot,
-    ): String? {
-        if (snapshot.isItemSession) return null
-        if (snapshot.resolvedPreviewItemId == null) return null
-        return formatStandardChecklistNextActionLabel(
-            actionLabel = formatChecklistNextActionLabel(localizedContext),
-            nextItemTitle = snapshot.resolvedPreviewItemTitle,
-        )
-    }
-
-    private const val STANDARD_NEXT_ACTION_MAX_TITLE_CHARS = 16
 }

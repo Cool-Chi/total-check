@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,16 +69,11 @@ import com.example.totalcheck.ui.main.tactile.TactileTextButton
 private enum class LiveUpdateTestChannel {
     ANDROID_16_NATIVE,
     HYPER_ISLAND_KIT,
-    HYPER_ISLAND_HINT_INFO,
-    HYPER_ISLAND_CUSTOM_EXPAND,
-    HYPER_ISLAND_TOP_ACTION,
-    HYPER_ISLAND_PROGRESS_3BTN,
-    HYPER_ISLAND_STEP_TIMER,
 }
 
 /**
  * 隱藏工程診斷彈窗（UI-52）：長按 UI-05 頂欄設定鈕（500ms）觸發，
- * 保留 Phase 0 雙通道 PoC 測試，並提供超級島進階實驗通道、渲染通道覆寫切換與目前活躍即時動態摘要。
+ * 保留 Phase 0 雙通道 PoC 測試，並提供渲染通道覆寫切換與目前活躍即時動態摘要。
  */
 @Composable
 internal fun LiveUpdateDiagnosticsModalBody(
@@ -142,51 +136,6 @@ internal fun LiveUpdateDiagnosticsModalBody(
                 hyperIslandStep = nextStep
                 val outcome = LiveUpdatePocTester.postHyperIslandKitTest(context, nextStep)
                 statusSummary = formatHyperIslandOutcome(resources, outcome)
-                statusIsError = !outcome.isSuccess
-            }
-            LiveUpdateTestChannel.HYPER_ISLAND_HINT_INFO -> {
-                val outcome = LiveUpdatePocTester.postHintInfoExperiment(context)
-                statusSummary = formatHyperIslandExperimentOutcome(
-                    resources = resources,
-                    label = "HintInfo",
-                    outcome = outcome,
-                )
-                statusIsError = !outcome.isSuccess
-            }
-            LiveUpdateTestChannel.HYPER_ISLAND_CUSTOM_EXPAND -> {
-                val outcome = LiveUpdatePocTester.postCustomExpandRemoteViewExperiment(context)
-                statusSummary = formatHyperIslandExperimentOutcome(
-                    resources = resources,
-                    label = "CustomExpand",
-                    outcome = outcome,
-                )
-                statusIsError = !outcome.isSuccess
-            }
-            LiveUpdateTestChannel.HYPER_ISLAND_TOP_ACTION -> {
-                val outcome = LiveUpdatePocTester.postTopLevelActionExperiment(context)
-                statusSummary = formatHyperIslandExperimentOutcome(
-                    resources = resources,
-                    label = "TopAction",
-                    outcome = outcome,
-                )
-                statusIsError = !outcome.isSuccess
-            }
-            LiveUpdateTestChannel.HYPER_ISLAND_PROGRESS_3BTN -> {
-                val outcome = LiveUpdatePocTester.postProgressBarThreeButtonsExperiment(context)
-                statusSummary = formatHyperIslandExperimentOutcome(
-                    resources = resources,
-                    label = "Exp F",
-                    outcome = outcome,
-                )
-                statusIsError = !outcome.isSuccess
-            }
-            LiveUpdateTestChannel.HYPER_ISLAND_STEP_TIMER -> {
-                val outcome = LiveUpdatePocTester.postStepProgressTimerExperiment(context)
-                statusSummary = formatHyperIslandExperimentOutcome(
-                    resources = resources,
-                    label = "Exp G",
-                    outcome = outcome,
-                )
                 statusIsError = !outcome.isSuccess
             }
         }
@@ -508,101 +457,6 @@ internal fun LiveUpdateDiagnosticsModalBody(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        TactileButton(
-            onClick = {
-                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_HINT_INFO)
-            },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = colorScheme.secondaryContainer,
-            contentColor = colorScheme.onSecondaryContainer,
-            clickHaptic = TactileClickFeedback.ToggleConfirm,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("live_diag_test_hint_info_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.live_diag_action_test_hint_info),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        TactileButton(
-            onClick = {
-                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_CUSTOM_EXPAND)
-            },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = colorScheme.secondaryContainer,
-            contentColor = colorScheme.onSecondaryContainer,
-            clickHaptic = TactileClickFeedback.ToggleConfirm,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("live_diag_test_custom_expand_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.live_diag_action_test_custom_expand),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        TactileButton(
-            onClick = {
-                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_TOP_ACTION)
-            },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = colorScheme.secondaryContainer,
-            contentColor = colorScheme.onSecondaryContainer,
-            clickHaptic = TactileClickFeedback.ToggleConfirm,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("live_diag_test_top_action_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.NotificationsActive,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.live_diag_action_test_top_action),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        HyperIslandAdvancedExperimentsButtons(
-            onRunProgressThreeButtons = {
-                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_PROGRESS_3BTN)
-            },
-            onRunStepProgressTimer = {
-                if (isOpen) launchChannelWithPermissionCheck(LiveUpdateTestChannel.HYPER_ISLAND_STEP_TIMER)
-            },
-        )
-
         Spacer(modifier = Modifier.height(10.dp))
 
         // 底部單行執行結果回顯文字（可水平滑動檢視完整例外訊息）
@@ -733,24 +587,6 @@ private fun formatHyperIslandOutcome(
         resources.getString(
             R.string.live_diag_result_test_b_err,
             stepLabel,
-            supportedStr,
-            outcome.errorDetail.orEmpty()
-        )
-    }
-}
-
-private fun formatHyperIslandExperimentOutcome(
-    resources: Resources,
-    label: String,
-    outcome: LiveUpdatePocOutcome,
-): String {
-    val supportedStr = (outcome.hyperIslandSupported == true).toString()
-    return if (outcome.isSuccess) {
-        resources.getString(R.string.live_diag_result_exp_ok, label, supportedStr)
-    } else {
-        resources.getString(
-            R.string.live_diag_result_exp_err,
-            label,
             supportedStr,
             outcome.errorDetail.orEmpty()
         )

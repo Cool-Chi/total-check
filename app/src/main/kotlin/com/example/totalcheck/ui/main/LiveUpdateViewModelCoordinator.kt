@@ -9,7 +9,6 @@ import com.example.totalcheck.data.local.CheckItemEntity
 import com.example.totalcheck.data.local.ReminderEntity
 import com.example.totalcheck.data.model.LiveIconSpec
 import com.example.totalcheck.data.preferences.ActiveLiveSessionRecord
-import com.example.totalcheck.data.preferences.LiveProgressBarStyle
 import com.example.totalcheck.data.preferences.LiveSessionSource
 import com.example.totalcheck.data.preferences.LiveUpdateChannelMode
 import kotlinx.coroutines.CoroutineScope
@@ -36,9 +35,8 @@ internal class LiveUpdateViewModelCoordinator(
         preferences.activeLiveSessions,
         preferences.quickAddNotificationSettings,
         preferences.liveUpdateChannelMode,
-        preferences.checklistLiveProgressStyles,
         preferences.checklistLiveIconEmojis,
-    ) { sessions, quickAddSettings, channelMode, progressStyles, iconEmojis ->
+    ) { sessions, quickAddSettings, channelMode, iconEmojis ->
         val visibleSessions = sessions.filterNot { it.dismissed }
         MainLiveUpdateState(
             activeSessionsByChecklistId = visibleSessions
@@ -48,7 +46,6 @@ internal class LiveUpdateViewModelCoordinator(
             activeSessions = visibleSessions,
             quickAddSettings = quickAddSettings,
             channelMode = channelMode,
-            checklistLiveProgressStyles = progressStyles,
             checklistLiveIconEmojis = iconEmojis,
         )
     }.stateIn(
@@ -261,32 +258,6 @@ internal class LiveUpdateViewModelCoordinator(
             runSuspendCatching {
                 preferences.setLiveUpdateChannelMode(mode)
                 liveUpdatePort.syncActiveSessionsNow()
-            }
-            onUpdated()
-        }
-    }
-
-    fun setChecklistLiveProgressStyle(
-        checklistId: Long,
-        style: LiveProgressBarStyle,
-        onUpdated: () -> Unit = {},
-    ) {
-        if (checklistId <= 0L) {
-            onUpdated()
-            return
-        }
-        scope.launch {
-            runSuspendCatching {
-                preferences.setChecklistLiveProgressStyle(checklistId, style)
-                val sessions = preferences.activeLiveSessions.first()
-                val hasActiveChecklistSession = sessions.any { record ->
-                    !record.dismissed &&
-                        !record.isItemSession &&
-                        record.checklistId == checklistId
-                }
-                if (hasActiveChecklistSession) {
-                    liveUpdatePort.syncActiveSessionsSilent()
-                }
             }
             onUpdated()
         }

@@ -19,6 +19,9 @@ import android.widget.TextView
 import androidx.core.os.BundleCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.totalcheck.R
+import com.example.totalcheck.data.preferences.AppLanguage
+import com.example.totalcheck.data.preferences.AppLanguageManager
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -558,6 +561,138 @@ class HyperIslandCustomCardExtrasTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun buildNotification_collapsedIsland_removesCircularRingAndUsesCountdownOrRightStatus() {
+        val targetEndMillis = 1_760_003_600_000L
+        val timedChecklist = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = null,
+            title = "Carry-On",
+            checkedCount = 2,
+            totalCount = 7,
+            startAtMillis = 1_760_000_000_000L,
+            endAtMillis = targetEndMillis,
+            remainingMinutes = 60L,
+            iconEmoji = "icon:luggage",
+            currentPreviewItemId = 201L,
+            currentPreviewItemTitle = "Passport",
+            previewIndex = 0,
+            uncheckedCount = 5,
+            isExpiringSoon = false,
+            isPendingCloseUndo = false,
+            isAlwaysOn = false,
+        )
+        val timedExpiringItem = LiveSessionRenderSnapshot(
+            checklistId = 10L,
+            itemId = 42L,
+            title = "Take Meds",
+            subtitle = "Daily",
+            checkedCount = 0,
+            totalCount = 1,
+            startAtMillis = 1_760_000_000_000L,
+            endAtMillis = targetEndMillis,
+            remainingMinutes = 15L,
+            iconEmoji = "icon:pill",
+            isExpiringSoon = true,
+            isPendingCloseUndo = false,
+            isAlwaysOn = false,
+        )
+        val undoItem = timedExpiringItem.copy(isPendingCloseUndo = true)
+        val alwaysOnChecklist = timedChecklist.copy(
+            checkedCount = 0,
+            totalCount = 7,
+            endAtMillis = 0L,
+            remainingMinutes = 0L,
+            isAlwaysOn = true,
+        )
+        val alwaysOnItem = timedExpiringItem.copy(
+            endAtMillis = 0L,
+            remainingMinutes = 0L,
+            isExpiringSoon = false,
+            isAlwaysOn = true,
+        )
+
+        try {
+            AppLanguageManager.writeCachedLanguage(context, AppLanguage.EN)
+
+            // 1. Timed active checklist & single-item: icon-only small island + big island native countdown, zero ring
+            for (snapshot in listOf(timedChecklist, timedExpiringItem)) {
+                val (smallIsland, bigIsland) = extractIslandAreas(
+                    renderer.buildNotification(context = context, snapshot = snapshot),
+                )
+                assertTrue(smallIsland.toString().contains("pic.totalcheck.live_session"))
+                assertFalse(smallIsland.toString().contains("progressInfo"))
+                assertFalse(bigIsland.toString().contains("progressInfo"))
+                assertTrue(bigIsland.toString().contains("pic.totalcheck.live_session"))
+                assertTrue(bigIsland.toString().contains("1760003600000"))
+                bigIsland.optJSONObject("imageTextInfoLeft")?.let { left ->
+                    assertNull(left.optJSONObject("textInfo"))
+                    assertNull(left.optJSONObject("progressInfo"))
+                }
+            }
+
+            // 2. Undo grace (EN): left icon only + right "Undo"
+            assertBigIslandLeftIconAndRightText(
+                snapshot = undoItem,
+                expectedRightTitle = "Undo",
+            )
+
+            // 3. 24hr always-on checklist: left icon only + right "0/7"
+            assertBigIslandLeftIconAndRightText(
+                snapshot = alwaysOnChecklist,
+                expectedRightTitle = "0/7",
+            )
+
+            // 4. 24hr always-on single-item (EN): left icon only + right "ON"
+            assertBigIslandLeftIconAndRightText(
+                snapshot = alwaysOnItem,
+                expectedRightTitle = "ON",
+            )
+
+            // 5. Traditional Chinese localization checks for Undo ("復原") and single-item Always-On ("常駐")
+            AppLanguageManager.writeCachedLanguage(context, AppLanguage.ZH_HANT)
+            assertBigIslandLeftIconAndRightText(
+                snapshot = undoItem,
+                expectedRightTitle = "復原",
+            )
+            assertBigIslandLeftIconAndRightText(
+                snapshot = alwaysOnItem,
+                expectedRightTitle = "常駐",
+            )
+        } finally {
+            AppLanguageManager.writeCachedLanguage(context, AppLanguage.SYSTEM)
+        }
+    }
+
+    private fun extractIslandAreas(notification: android.app.Notification): Pair<JSONObject, JSONObject> {
+        val extras = requireNotNull(notification.extras)
+        val focusParam = requireNotNull(extras.getString("miui.focus.param"))
+        val root = JSONObject(focusParam)
+        val paramIsland = root.getJSONObject("param_v2").getJSONObject("param_island")
+        return paramIsland.getJSONObject("smallIslandArea") to paramIsland.getJSONObject("bigIslandArea")
+    }
+
+    private fun assertBigIslandLeftIconAndRightText(
+        snapshot: LiveSessionRenderSnapshot,
+        expectedRightTitle: String,
+    ) {
+        val (smallIsland, bigIsland) = extractIslandAreas(
+            renderer.buildNotification(context = context, snapshot = snapshot),
+        )
+        assertTrue(smallIsland.toString().contains("pic.totalcheck.live_session"))
+        assertFalse(smallIsland.toString().contains("progressInfo"))
+        assertFalse(bigIsland.toString().contains("progressInfo"))
+
+        val left = requireNotNull(bigIsland.optJSONObject("imageTextInfoLeft"))
+        assertEquals("miui.focus.pic_pic.totalcheck.live_session", left.getJSONObject("picInfo").getString("pic"))
+        assertNull(left.optJSONObject("textInfo"))
+        assertNull(left.optJSONObject("progressInfo"))
+
+        val rightText = requireNotNull(bigIsland.optJSONObject("imageTextInfoRight")?.optJSONObject("textInfo"))
+        assertEquals(expectedRightTitle, rightText.getString("title"))
+        assertTrue(rightText.getBoolean("narrowFont"))
     }
 
     private fun createModeContext(nightMode: Boolean): Context {

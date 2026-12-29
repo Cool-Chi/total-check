@@ -14,7 +14,6 @@ import com.example.totalcheck.data.reminder.AlarmGateway
 import com.example.totalcheck.data.reminder.AlarmTarget
 import com.example.totalcheck.data.reminder.ReminderScheduleEngine
 import com.example.totalcheck.data.theme.CorePaletteArgb
-import com.example.totalcheck.data.theme.ThemeColorMath
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
@@ -716,23 +715,13 @@ class LiveSessionCoordinatorTest {
         assertEquals("totalcheck_live_poc_channel", LiveUpdatePocTester.CHANNEL_ID)
         assertEquals(0x200000F1, LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16)
         assertEquals(0x200000F2, LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND)
-        assertEquals(0x21000003, LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP)
-        assertEquals(0x21000004, LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP)
-        assertEquals(0x21000005, LiveUpdatePocTester.NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP)
-        assertEquals(0x21000006, LiveUpdatePocTester.NOTIFICATION_ID_PROGRESS_BAR_3BTN_EXP)
-        assertEquals(0x21000007, LiveUpdatePocTester.NOTIFICATION_ID_STEP_PROGRESS_TIMER_EXP)
         val pocAndProdIds = setOf(
             LiveUpdatePocTester.NOTIFICATION_ID_ANDROID_16,
             LiveUpdatePocTester.NOTIFICATION_ID_HYPER_ISLAND,
-            LiveUpdatePocTester.NOTIFICATION_ID_HINT_INFO_EXP,
-            LiveUpdatePocTester.NOTIFICATION_ID_CUSTOM_EXPAND_EXP,
-            LiveUpdatePocTester.NOTIFICATION_ID_TOP_LEVEL_ACTION_EXP,
-            LiveUpdatePocTester.NOTIFICATION_ID_PROGRESS_BAR_3BTN_EXP,
-            LiveUpdatePocTester.NOTIFICATION_ID_STEP_PROGRESS_TIMER_EXP,
             liveSessionNotificationId(1L),
             liveItemSessionNotificationId(1L),
         )
-        assertEquals(9, pocAndProdIds.size)
+        assertEquals(4, pocAndProdIds.size)
     }
 
     @Test
@@ -961,12 +950,6 @@ class LiveSessionCoordinatorTest {
     }
 
     @Test
-    fun emojiIconRenderer_preservesBitmapSizeSpecConstants() {
-        assertEquals(96, EmojiIconRenderer.DEFAULT_SIZE_PX)
-        assertEquals(48, EmojiIconRenderer.FORWARD_DOT_SIZE_PX)
-    }
-
-    @Test
     fun formatItemBodyText_omitsPendingPrefixWithoutSubtitleAndPreservesSubtitleAndUndo() {
         assertEquals(
             "進行至 09:30",
@@ -1016,95 +999,7 @@ class LiveSessionCoordinatorTest {
     }
 
     @Test
-    fun hyperIslandActionColors_normalizesDarkGlassPaletteAndPreservesOffWhiteStrokeContrast() {
-        assertEquals("#FFFFFF", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF000000.toInt()))
-        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFFFFFFFF.toInt()))
-        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF38BDF8.toInt()))
-        assertEquals("#FFFFFF", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF2563EB.toInt()))
-        assertEquals("#FFFFFF", HyperIslandLiveRenderer.resolveContrastTextHex(0xFF6366F1.toInt()))
-        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0xFFF59E0B.toInt()))
-        // Non-opaque alpha is normalized to opaque before luminance calculation
-        assertEquals("#111111", HyperIslandLiveRenderer.resolveContrastTextHex(0x0038BDF8))
-
-        val offWhiteStrokeArgb = 0xFFF2F4F7.toInt()
-        val extremeAndPresetAccents = listOf(
-            0xFFFFFFFF.toInt(), // pure white (extreme bright)
-            0xFFFFFF00.toInt(), // neon yellow (extreme bright chromatic)
-            0xFFFBCFE8.toInt(), // pastel pink (bright low-sat)
-            0xFF38BDF8.toInt(), // default electric cyan
-            0xFFF59E0B.toInt(), // amber
-            0xFF2563EB.toInt(), // cobalt blue
-            0xFF0000FF.toInt(), // pure blue (low perceived luminance)
-            0xFF000033.toInt(), // deep navy (extreme dark chromatic)
-            0xFF0A0A0A.toInt(), // near black
-            0xFF000000.toInt(), // pure black (extreme dark)
-        ) + ThemeColorMath.PRIMARY_PRESETS + ThemeColorMath.TERTIARY_PRESETS
-
-        for (accent in extremeAndPresetAccents) {
-            val normalizedBg = HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(accent)
-            assertEquals(0xFF, (normalizedBg ushr 24) and 0xFF)
-            val contrast = ThemeColorMath.contrastRatio(offWhiteStrokeArgb, normalizedBg)
-            val luminance = ThemeColorMath.relativeLuminance(normalizedBg)
-            assertTrue("Expected contrast >= 4.5 for ${ThemeColorMath.formatHex(accent)}, got $contrast", contrast >= 4.5)
-            assertTrue("Expected luminance >= 0.055 for ${ThemeColorMath.formatHex(accent)}, got $luminance", luminance >= 0.055)
-
-            val circleStyle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
-                accentArgb = accent,
-                isPendingCloseUndo = false,
-            )
-            assertEquals("#00000000", circleStyle.actionBgColorHex)
-            assertEquals(0xFF3E3E40.toInt(), circleStyle.circleFillArgb)
-            assertEquals("#3E3E40", circleStyle.circleFillHex)
-            assertEquals(0x59FFFFFF, circleStyle.circleBorderArgb)
-            assertEquals(0xFFF2F4F7.toInt(), circleStyle.iconStrokeArgb)
-
-            val actionColors = HyperIslandLiveRenderer.resolveItemActionColors(
-                accentArgb = accent,
-                isPendingCloseUndo = false,
-            )
-            assertEquals(ThemeColorMath.formatHex(normalizedBg), actionColors.bgColor)
-            assertEquals(ThemeColorMath.formatHex(normalizedBg), actionColors.bgColorDark)
-            assertEquals("#F2F4F7", actionColors.titleColor)
-            assertEquals("#F2F4F7", actionColors.titleColorDark)
-        }
-
-        // Non-opaque alpha accent produces identical normalized background as opaque accent
-        assertEquals(
-            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0xFF38BDF8.toInt()),
-            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0x0038BDF8),
-        )
-        assertEquals(
-            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0xFFFFFFFF.toInt()),
-            HyperIslandLiveRenderer.normalizeDarkGlassButtonBgArgb(0x40FFFFFF),
-        )
-
-        // Undo state uses dark neutral gray #4B5563 paired with #F2F4F7 stroke
-        val undoColors = HyperIslandLiveRenderer.resolveItemActionColors(
-            accentArgb = 0xFF38BDF8.toInt(),
-            isPendingCloseUndo = true,
-        )
-        assertEquals("#4B5563", undoColors.bgColor)
-        assertEquals("#4B5563", undoColors.bgColorDark)
-        assertEquals("#F2F4F7", undoColors.titleColor)
-        assertEquals("#F2F4F7", undoColors.titleColorDark)
-
-        val undoCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
-            accentArgb = 0xFF38BDF8.toInt(),
-            isPendingCloseUndo = true,
-        )
-        assertEquals("#00000000", undoCircle.actionBgColorHex)
-        assertEquals(0xFF3E3E40.toInt(), undoCircle.circleFillArgb)
-        assertEquals("#3E3E40", undoCircle.circleFillHex)
-        assertEquals(0x59FFFFFF, undoCircle.circleBorderArgb)
-        assertEquals(0xFFF2F4F7.toInt(), undoCircle.iconStrokeArgb)
-        assertTrue(
-            ThemeColorMath.contrastRatio(
-                undoCircle.iconStrokeArgb,
-                undoCircle.circleFillArgb,
-            ) >= 4.5,
-        )
-
-        // Silent redraw float config suppresses floating pop-ups during undo grace state or update redraws
+    fun hyperIslandFloatConfig_suppressesFloatOnUndoRedrawAndSilentUpdate() {
         val initialPost = HyperIslandLiveRenderer.resolveFloatConfig(
             isPendingCloseUndo = false,
             isUpdateRedraw = false,
@@ -1273,27 +1168,6 @@ class LiveSessionCoordinatorTest {
         assertFalse(dataSource.items[201L]!!.isChecked)
         assertFalse(engine.markChecklistItemDoneFromLiveSurface(checklistId = 0L, itemId = 102L))
         assertFalse(engine.markChecklistItemDoneFromLiveSurface(checklistId = 10L, itemId = 0L))
-    }
-
-    @Test
-    fun formatStandardChecklistNextActionLabel_formatsAndEllipsizesLongTitles() {
-        assertEquals(
-            "已備 · 鑰匙",
-            LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", " 鑰匙 "),
-        )
-        assertEquals(
-            "Ready · Keys",
-            LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("Ready", "Keys"),
-        )
-        assertEquals(
-            "已備 · 這是一個非常長的隨身清點項目名…",
-            LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel(
-                actionLabel = "已備",
-                nextItemTitle = "這是一個非常長的隨身清點項目名稱範例",
-            ),
-        )
-        assertNull(LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", "   "))
-        assertNull(LiveSessionSurfaceHelper.formatStandardChecklistNextActionLabel("已備", null))
     }
 
     @Test
@@ -1735,14 +1609,6 @@ class LiveSessionCoordinatorTest {
             ),
         )
         assertEquals(
-            0xFFD97706.toInt(),
-            HyperIslandLiveRenderer.resolveEffectiveButtonSeedArgb(
-                accentArgb = 0xFF38BDF8.toInt(),
-                isExpiringSoon = true,
-                isPendingCloseUndo = false,
-            ),
-        )
-        assertEquals(
             0xFF38BDF8.toInt(),
             HyperIslandLiveRenderer.resolveEffectiveAccentArgb(
                 accentArgb = 0xFF38BDF8.toInt(),
@@ -1778,7 +1644,7 @@ class LiveSessionCoordinatorTest {
     }
 
     @Test
-    fun singleItemExpiringProgressAndActionStyle_followPhase45Contract() {
+    fun singleItemExpiringProgress_followsFallbackProgressContract() {
         // Expiring remaining progress clamps to [15, 100] over a 30-minute window
         assertEquals(15, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(-5L))
         assertEquals(15, HyperIslandLiveRenderer.resolveItemExpiringProgressPercent(0L))
@@ -1805,35 +1671,30 @@ class LiveSessionCoordinatorTest {
             isExpiringSoon = false,
         )
 
-        // Single-item normal state: pure Emoji small island, 0% big island progress
+        // Single-item normal state: 0% fallback progress
         assertEquals(0, baseItemSnapshot.progressPercent)
         assertEquals(0, HyperIslandLiveRenderer.resolveIslandProgressPercent(baseItemSnapshot))
-        assertFalse(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(baseItemSnapshot))
 
-        // Single-item expiring state: circular progress on both small and big islands, >= 15% floor
+        // Single-item expiring state: >= 15% floor
         val expiringZeroMin = baseItemSnapshot.copy(remainingMinutes = 0L, isExpiringSoon = true)
         assertEquals(0, expiringZeroMin.progressPercent)
         assertEquals(15, HyperIslandLiveRenderer.resolveIslandProgressPercent(expiringZeroMin))
-        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(expiringZeroMin))
 
         val expiringHalfway = baseItemSnapshot.copy(remainingMinutes = 15L, isExpiringSoon = true)
         assertEquals(50, HyperIslandLiveRenderer.resolveIslandProgressPercent(expiringHalfway))
-        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(expiringHalfway))
 
         val expiringFullWindow = baseItemSnapshot.copy(remainingMinutes = 30L, isExpiringSoon = true)
         assertEquals(100, HyperIslandLiveRenderer.resolveIslandProgressPercent(expiringFullWindow))
-        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(expiringFullWindow))
 
-        // Single-item 4s undo grace state: 100% progress ring even if isExpiringSoon was true
+        // Single-item 4s undo grace state: 100% fallback progress even if isExpiringSoon was true
         val undoGrace = baseItemSnapshot.copy(
             remainingMinutes = 10L,
             isExpiringSoon = true,
             isPendingCloseUndo = true,
         )
         assertEquals(100, HyperIslandLiveRenderer.resolveIslandProgressPercent(undoGrace))
-        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(undoGrace))
 
-        // Checklist session keeps existing progress calculation and circular small island
+        // Checklist session keeps existing progress calculation
         val checklistSnapshot = LiveSessionRenderSnapshot(
             checklistId = 10L,
             title = "Carry-On",
@@ -1847,34 +1708,6 @@ class LiveSessionCoordinatorTest {
             isExpiringSoon = true,
         )
         assertEquals(40, HyperIslandLiveRenderer.resolveIslandProgressPercent(checklistSnapshot))
-        assertTrue(HyperIslandLiveRenderer.shouldUseSmallIslandCircularProgress(checklistSnapshot))
-
-        // Single-item normal and expiring primary done circle actions share unified neutral dark gray fill with WCAG >= 4.5
-        val normalCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
-            accentArgb = 0xFF38BDF8.toInt(),
-            isPendingCloseUndo = false,
-            isExpiringSoon = false,
-        )
-        val expiringCircle = HyperIslandLiveRenderer.resolveItemCircleActionStyle(
-            accentArgb = 0xFF38BDF8.toInt(),
-            isPendingCloseUndo = false,
-            isExpiringSoon = true,
-        )
-        assertEquals("#00000000", normalCircle.actionBgColorHex)
-        assertEquals(0xFF3E3E40.toInt(), normalCircle.circleFillArgb)
-        assertEquals("#3E3E40", normalCircle.circleFillHex)
-        assertEquals("#00000000", expiringCircle.actionBgColorHex)
-        assertEquals(0xFF3E3E40.toInt(), expiringCircle.circleFillArgb)
-        assertEquals("#3E3E40", expiringCircle.circleFillHex)
-        assertEquals(normalCircle, expiringCircle)
-        assertEquals(0x59FFFFFF, expiringCircle.circleBorderArgb)
-        assertEquals(0xFFF2F4F7.toInt(), expiringCircle.iconStrokeArgb)
-        assertTrue(
-            ThemeColorMath.contrastRatio(
-                0xFFF2F4F7.toInt(),
-                expiringCircle.circleFillArgb,
-            ) >= 4.5,
-        )
     }
 
     @Test
