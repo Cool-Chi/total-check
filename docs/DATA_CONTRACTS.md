@@ -10,12 +10,14 @@
 | `app/src/main/kotlin/com/example/totalcheck/data/local/AppDatabase.kt#AppDatabase` | Singleton, Room `v7` 無損遷移鏈 (含 `MIGRATION_6_7`) | `Guard 5` |
 | `app/src/main/kotlin/com/example/totalcheck/data/local/ChecklistEntity.kt#ChecklistEntity` | checklists 主表 (id/sortOrder) | `ADR-001` |
 | `app/src/main/kotlin/com/example/totalcheck/data/local/CheckItemEntity.kt#CheckItemEntity` | check_items 子表 (FK CASCADE) | `ADR-001` |
-| `app/src/main/kotlin/com/example/totalcheck/data/local/ReminderEntity.kt#ReminderEntity` | reminders 排程表 (FK CASCADE, 含 `liveIconEmoji`) | `ADR-011, ADR-016` |
+| `app/src/main/kotlin/com/example/totalcheck/data/local/ReminderEntity.kt#ReminderEntity` | reminders 排程表 (FK CASCADE, 含 `KIND_LIVE_UPDATE` 與 `liveIconEmoji` Token 欄位) | `ADR-011, ADR-016` |
 | `app/src/main/kotlin/com/example/totalcheck/data/local/ItemStatusLogEntity.kt#ItemStatusLogEntity` | item_status_logs 異動紀錄表 | `Guard 5` |
+| `app/src/main/kotlin/com/example/totalcheck/data/model/LiveIconSpec.kt#LiveIconSpec` | `liveIconEmoji` 免遷移 Token 協定 (`null` / `icon:` / `text:`) 與舊版回退 | `ADR-016, Guard 5` |
 | `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveSessionWindowMath.kt#LiveSessionWindowMath` | 清單與單項目提醒跨午夜視窗規則 | `ADR-016` |
 
 - `AppDatabase` 採 DCL 單例 (`version = 7`, 經 `MIGRATION_1_2` 至 `MIGRATION_6_7` 補齊 `reminders.liveIconEmoji`), 嚴禁使用 `fallbackToDestructiveMigration()` (Guard 5)
-- 清單級 (`itemId == null`) 與單項目 (`itemId != null`) 之 `KIND_REMINDER` 皆可啟用 `liveUpdateEnabled`, `windowEndMinuteOfDay` 與可選 `liveIconEmoji`; `KIND_AUTO_RESTORE` 強制排除 (ADR-011, ADR-016)
+- 清單級 (`itemId == null`) 與單項目 (`itemId != null`) 之 `KIND_REMINDER` 與獨立即時動態 `KIND_LIVE_UPDATE` 皆可設定 `liveUpdateEnabled`, `windowEndMinuteOfDay` 與可選 `liveIconEmoji`; `KIND_AUTO_RESTORE` 強制排除 (ADR-011, ADR-016)
+- `ReminderEntity.liveIconEmoji` 維持 Room `v7` 零遷移重用, 透過 `LiveIconSpec` 前綴協定區分三種語意: `null` 或空白對應預設鈴鐺 (`DefaultBell`); `"icon:<key>"` 經 `AppIconCatalog.findByKey()` 驗證 20 組主庫鍵後解析為 `LibraryIcon` (無效鍵回退 `DefaultBell`); `"text:<1..2字>"` 經 `LiveIconSpec.sanitizeCustomText()` 去控制字元並依 UAX #29 擴充規則擷取 1..2 個完整字素簇 (含複合 Emoji/旗幟/膚色修飾符) 解析為 `CustomText` (清洗後為空回退 `DefaultBell`); 舊版不具前綴之裸 Emoji 字串 (如 `"💊"`) 於讀取與匯入時一律自動回退預設鈴鐺 (ADR-016, Guard 5)
 - 即時動態有效視窗須滿足起訖皆在 `0..1439` 且 `end != start`; `end < start` 視為跨午夜至隔日 (`plusDays(1)`) (ADR-016)
 
 ## 2. 偏好與鍵值
@@ -40,8 +42,8 @@
 | `app/src/main/kotlin/com/example/totalcheck/data/parser/ChecklistTransferCodec.kt#ChecklistTransferCodec` | 單清單 JSON/Markdown 傳輸 | `ADR-010` |
 | `app/src/main/kotlin/com/example/totalcheck/data/io/DocumentUriReader.kt#MAX_IMPORT_BYTES` | SAF UTF-8 2MB 雙上限讀取 | `ADR-018` |
 
-- 全量備份忽略已移除 `haptics.intensity`, 舊版缺失 `sounds`, 即時動態欄位與 `liveIconEmoji` 自動補齊預設值 (`null`), 並排除語音與雙軌本機鍵覆寫 (ADR-004, ADR-014, ADR-017)
-- 單清單匯入自動辨識 JSON 或 Markdown 並補齊缺欄 (含單一字素簇清洗之 `liveIconEmoji`); 若誤送入全量還原須回傳 `SingleChecklistFormatDetected` 導引 (ADR-010)
+- 全量備份忽略已移除 `haptics.intensity`, 舊版缺失 `sounds`, 即時動態欄位與 `liveIconEmoji` 自動補齊預設值 (`null`), 匯出入統一經 `LiveIconSpec.decode().encode()` 驗證 `icon:`/`text:` 協定並使舊版裸 Emoji 回退預設鈴鐺, 並排除語音與雙軌本機鍵覆寫 (ADR-004, ADR-014, ADR-016, ADR-017)
+- 單清單匯入自動辨識 JSON 或 Markdown 並補齊缺欄 (`liveIconEmoji` 統一委派 `LiveIconSpec.decode().encode()` 驗證 `icon:<key>` 與 `text:<1..2字素簇>`, 舊版裸 Emoji 自動回退 `null`); 若誤送入全量還原須回傳 `SingleChecklistFormatDetected` 導引 (ADR-010, ADR-016)
 - `DocumentUriReader` 強制實施 `MAX_IMPORT_BYTES` (2 MB) 位元組與字元雙上限防 OOM, 並統一解析顯示檔名 (ADR-018)
 
 ## 4. 權限與跨程序介面

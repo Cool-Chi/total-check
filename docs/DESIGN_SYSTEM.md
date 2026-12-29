@@ -17,6 +17,11 @@
 
 三軌: Dynamic Color (API 31+) -> 自訂 (關 useDynamicColor, 保留高對比 surface 基底, WCAG >= 4.2, ADR-009) -> Curated. 存自訂色或切主題必須同步 WidgetSyncManager 更新 UI-48/UI-49; UI-50 與 LiveAccentColorResolver 同軌.
 
+### 1.1 統一圖示系統與深淺通知表面著色
+
+- **20 組 (4 組 x 5 欄) 成對 XML 向量圖示庫**: 由 `data/model/AppIconCatalog.kt#AppIconCatalog` 定義 4 語意分組 (`MARK` 標記 / `CARRY` 隨身 / `LIFE` 生活 / `WORK` 事務) x 5 欄共 20 組標準鍵 (相容映射舊標籤鍵 `bolt`->`star`, `flight`->`luggage`, `build`->`folder`, 未知鍵回退 `offer`), 經 `data/common/AppIconDrawableRegistry.kt#AppIconDrawableRegistry` 對應至 40 支純白 2D XML VectorDrawable (`ic_app_*_solid` 與 `ic_app_*_outlined`), 全域標籤與即時動態採實心 (`outlined = false`), 清單標籤採空心 (`outlined = true`), 嚴禁混用 (ADR-010)
+- **深淺通知表面自動著色與 1..2 字素簇繪製**: 由 `data/liveupdate/LiveIconBitmapRenderer.kt#LiveIconBitmapRenderer` 依通知背景深淺自動套色: 深色表面 (超級島小島/未展開大島/展開態, 夜間焦點卡片與系統夜間模式大圖示) 著純白 (`DARK_SURFACE_TINT_ARGB`), 淺色表面 (日間焦點卡片與系統日間模式大圖示) 著深灰 (`LIGHT_SURFACE_TINT_ARGB`); 向量圖示留 10% 內距防裁切; 自訂 1..2 字素簇文字依字數自動縮放粗體居中並隨表面著色, 彩色 Emoji 不套用 `ColorFilter` 以保留原色 (ADR-016)
+
 ## 2. 字體與動效紀律
 
 - 統一採用 Material 3 字體階層 (`ui/theme/Type.kt`), 時間讀數, 進度計數, 快捷定點時間與延後浮層目標時間必須啟用等寬數字 (`tnum`) (ADR-019)
@@ -35,7 +40,8 @@
 | `SlideOutCancelModifier` + `Tactile*` | `tactile/SlideOutCancelModifier.kt`, `TactileButtons.kt` | 按壓下沉與滑出取消; 自訂 `.drawBehind`/`.background` 時必須置於繪製層之前 (`ADR-009`) |
 | `LiquidTabBar` | `modal/LiquidTabBar.kt` | 非對稱雙彈簧液態分段指示器 (`UI-38`), 用於 2~4 段切換 |
 | `ScopedModalHost` / `ModalPanelContainer` | `modal/ScopedModalOverlay.kt`, `ModalPanelContainer.kt` | 局部彈窗宿主 (`UI-37`), 記憶鍵盤高度首幀定錨並凍結背景 IME |
-| `LiquidFixedTagIconRow` / `TagPoolEditorSection` | `modal/LiquidFixedTagIconRow.kt`, `TagPoolEditorSection.kt` | 固定 6 格圖示列, 氣泡浮窗與標籤池原地編輯原語 |
+| `AppIconPickerRow` / `AppIconLibraryPopup` | `modal/AppIconPickerRow.kt`, `modal/AppIconLibraryPopup.kt` | 全 App 共用固定 6 格非滑動雙彈簧液態圖示軌 (`PURE_ICONS` 常用 5 鍵 / `WITH_DEFAULT_BELL` 預設鈴鐺 + 常用 4 鍵, 第 6 格支援非常用圖示或 1..2 字素簇預覽, 彩色 Emoji 避開反色重疊) 與向下展開優先 4x5 語意分組捲動浮窗 (預設向下展開, 僅視口底部不足時安全位移或改向上展開, 高度上限 `240.dp`, 展開彈簧/收合線性並於 `graphicsLayer` 零重組驅動且遵守 `LocalReducedMotion`, 取代已移除之 `LiquidFixedTagIconRow` / `MoreTagIconsPopup`) |
+| `TagPoolEditorSection` | `modal/TagPoolEditorSection.kt` | 全域實心與清單空心標籤池共用輸入列, 晶片流與原地再編輯原語 (內嵌 `AppIconPickerRow`) |
 | `ProvideTactileSounds` / `ProvideTactileHaptics` | `tactile/TactileSounds.kt`, `TactileHaptics.kt` | Activity 根節點感官引擎注入器 (`MainActivity` 與 `SnoozeOverlayActivity`) |
 
 ### 3.2 靜態守門對照

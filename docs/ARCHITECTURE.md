@@ -29,13 +29,17 @@
 - `data/widget` 嚴禁引入 `androidx.glance.*`; `setColorStateList` 僅限 `DirectWidgetRenderer.kt` API 31+ 閘控 (ADR-002, Guard 4)
 - `ui/main/*` 禁止繞過 `AppDatabase.getInstance` 或 `MainViewModel` 操作 Room DAO; `tactile` 維持零業務 UI 依賴 (ADR-003)
 - `ui/main/list` 捲動或排版每幀禁止寫入 Composition 狀態; `colorpicker` 除 `ThemeColorPickerModal.kt` 外禁 `Color(0x...)` (ADR-006, ADR-019, Guard 3)
-- `TagIconCatalog.kt` 僅保留 `ImageVector` 圖示對應, 標籤模型與編解碼下沉 `data/model/TagCatalog.kt` (ADR-003, ADR-010, Guard 6)
+- 全 App 統一圖示庫單向分層: 純 Kotlin 目錄與免遷移協定下沉 `data/model/` (`AppIconCatalog`, `LiveIconSpec`), 實心/空心純白 2D VectorDrawable 映射置於 `data/common/AppIconDrawableRegistry.kt`, 深淺面著色與 1..2 字素簇離線 Bitmap 繪製置於 `data/liveupdate/LiveIconBitmapRenderer.kt` (`EmojiIconRenderer.kt` 僅保留 `UI-52` PoC 工具方法); `ui/main/modal/TagIconCatalog.kt` 僅保留資源與三語系名稱門面, 並以共用原語 `AppIconPickerRow` / `AppIconLibraryPopup` 統一供應標籤與即時動態選取 (ADR-003, ADR-010, ADR-016, Guard 6)
 
 | 常數 (路徑#符號) | 影響面 |
 | :--- | :--- |
 | `app/src/main/kotlin/com/example/totalcheck/data/local/AppDatabase.kt#AppDatabase` | Room 單例與無損遷移版號 |
 | `app/src/main/kotlin/com/example/totalcheck/data/io/DocumentUriReader.kt#MAX_IMPORT_BYTES` | SAF 匯入上限 |
 | `app/src/main/kotlin/com/example/totalcheck/data/model/TagCatalog.kt#CHECKLIST_TAG_PREFIX` | 清單層標籤前綴 |
+| `app/src/main/kotlin/com/example/totalcheck/data/model/AppIconCatalog.kt#AppIconCatalog` | 全 App 20 組圖示鍵, 4 語意分組與舊標籤鍵相容映射 |
+| `app/src/main/kotlin/com/example/totalcheck/data/model/LiveIconSpec.kt#LiveIconSpec` | 即時動態圖示免遷移 Token 編解碼與 1..2 字素簇清洗 |
+| `app/src/main/kotlin/com/example/totalcheck/data/common/AppIconDrawableRegistry.kt#AppIconDrawableRegistry` | 全 App 實心/空心純白 VectorDrawable 資源映射 |
+| `app/src/main/kotlin/com/example/totalcheck/data/liveupdate/LiveIconBitmapRenderer.kt#LiveIconBitmapRenderer` | 即時動態深淺通知面雙色著色與 1..2 字素簇 Bitmap 繪製 |
 | `app/src/main/kotlin/com/example/totalcheck/data/theme/ThemeColorMath.kt#MIN_ACCENT_CONTRAST` | 自訂色 WCAG 對比 |
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/BroadcastWakeLock.kt#REMINDER_WAKE_LOCK_TIMEOUT_MS` | 廣播喚醒鎖逾時 |
 | `app/src/main/kotlin/com/example/totalcheck/data/reminder/ReminderBootReceiver.kt#OVERDUE_CATCHUP_WINDOW_MS` | 開機過期補發視窗 |
@@ -69,7 +73,7 @@
 | 離線語音與診斷 | `ui/main/speech/OfflineSpeechController.kt` | ADR-004, Guard 1 |
 | 提醒排程與延後浮層 | `ui/main/reminder/ReminderModalContent.kt` | ADR-011, ADR-012, ADR-013 |
 | 自訂應用程式色彩 | `ui/main/colorpicker/ThemeColorPickerModal.kt` | ADR-009, Guard 3 |
-| 局部彈窗與動態診斷 | `ui/main/modal/ScopedModalOverlay.kt` | ADR-010, ADR-016 |
+| 局部彈窗, 共用圖示原語與動態診斷 | `ui/main/modal/ScopedModalOverlay.kt` | ADR-010, ADR-016 |
 | 全域設定與全量備份 | `ui/main/settings/global/GlobalSettingsModal.kt` | ADR-008, ADR-014, ADR-017, ADR-018 |
 | 觸覺與音效原語 | `ui/main/tactile/SlideOutCancelModifier.kt` | ADR-009, ADR-014 |
 | 資料庫與倉儲排程 | `data/repository/ChecklistRepository.kt` | ADR-003, ADR-018, Guard 5, Guard 6 |
@@ -92,6 +96,7 @@
 - `KIND_REMINDER` 與延後優先採 `setAlarmClock` 免疫 Doze; `KIND_AUTO_RESTORE` 與軌道 A 結束／臨期預警鬧鐘採 `setExactAndAllowWhileIdle`, 撤權平滑降級 (ADR-012, ADR-016)
 - 背景 Receiver 採 `withBroadcastWakeLock` 喚醒鎖與開機補發恢復雙軌通知, 並以 `runSuspendCatching` 嚴禁吞掉 `CancellationException` (ADR-012, ADR-018)
 - `LiveSessionCoordinator` 以單例 `Mutex` 搭配防抖序列化推播, 支援清單級 (`0x20000000`) 與單項目 (`0x22000000`) 並存; HyperOS 超級島展開態與焦點卡片採原生 `RemoteViews` DIY 日/夜間共用版面 (`setCustomRemoteView` / `setCustomNightRemoteView` / `setCustomIslandExpandRemoteView`), 上半部為對齊精簡副標與等寬中性深灰純文字膠囊 (`已備` / `復原`, 臨期 <= 30 分鐘且非反悔態時左側按需顯示 `+30 分`), 下半部僅於清單剩餘 >= 2 項時顯示等寬左右箭頭膠囊與 7 格滑動視窗純定位條 Bitmap, 支援 `previewItemId` 循環預覽 (依 `ORDER BY sortOrder ASC, id DESC`), 精準勾選自動推進與 4 秒反悔寬限 (附 5 秒保底鬧鐘); 上下切換, 延長, 臨期預警重繪與反悔態一律強制靜默防浮動 (`setEnableFloat(false)` / `setIslandFirstFloat(false)` / `setReopen(false)`), 到期或全完自動收島且手動滑掉後視窗內不再重彈 (ADR-001, ADR-016, ADR-017)
+- 即時動態圖示統一經 `LiveIconSpec.decode()` 與 `LiveIconBitmapRenderer.renderToBitmap()` 離線繪製: `HyperIslandLiveRenderer` 分別生成深/淺雙色面 Bitmap 供應小島/夜間卡片與日間卡片, `Android16LiveUpdateRenderer` 與 `LegacyOngoingLiveRenderer` 依系統深淺色生成 `LargeIcon`, `DefaultBell` 回傳 `null` 沿用靜態鈴鐺資源; `EmojiIconRenderer.kt` 僅保留 `UI-52` 診斷實驗用 `renderCheckIconBitmap` 與 `createProgressForwardDotBitmap` 工具方法 (ADR-003, ADR-016)
 - 軌道 B 收到快速新增回覆後無論筆數皆於 `finally` 重發單例通知結束 `RemoteInput` 轉圈, 有新增時同步小工具與活躍工作階段 (ADR-017)
 - `UI-50` 強制由 `PendingIntent.getActivity` 直啟並隔離任務棧; 僅排程成功才清原通知, 任何取消一律保留原通知 (ADR-013)
 - 小工具刷新遇零實例直接跳過並防抖合併; 勾選走記憶體熱路徑並延遲呈現水波紋, 同時補寫異動日誌與同步雙軌進度 (ADR-002, ADR-016)

@@ -37,11 +37,11 @@
 | UI-18 | 資訊卡刪除鈕 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ProgressSummaryContent.kt` | 右下最右側垃圾桶圓鈕, 點擊開啟清單刪除彈窗 | 無 |
 | UI-19 | 資訊卡設定面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/InfoCardSettingsPanel.kt` | 5 卡循環聚焦輪播面板, 視覺焦點與 settledPage 解耦且無副標 | ADR-006, ADR-007, ADR-008 |
 | UI-20 | 設定面板頂部標題列 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/LiquidSettingsPageIndicator.kt` | 頂部 5 段三層零重組液態圖示與圓點指示條, 與關閉鈕同軸齊平 | ADR-007 |
-| UI-21 | 設定面板標籤管理區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/TagScopeSettingsCard.kt` | 清單空心標籤管理與原地再編輯, 儲存同步全清單項目與小工具 | ADR-010 |
+| UI-21 | 設定面板標籤管理區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/TagScopeSettingsCard.kt` | 清單空心標籤管理與原地再編輯, 複用共用 6 格液態圖示軌 (`AppIconPickerRow`) 與向下展開 4x5 分組浮窗 (`AppIconLibraryPopup`), 儲存同步全清單項目與小工具 | ADR-010 |
 | UI-22 | 設定面板封存區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ArchivedItemsSettingsCard.kt` | 當前清單封存項目列表, 支援單項還原與永久刪除 | 無 |
 | UI-22b | 設定面板匯入匯出區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ImportExportSettingsCard.kt` | 單清單剪貼簿智慧匯入 (純文字/JSON) 與複製或儲存 JSON | 無 |
 | UI-22c | 設定面板設定區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistGeneralSettingsCard.kt` | 清單語意文案範本與三區即時迷你示意表單, 支援單鍵恢復預設 | ADR-008 |
-| UI-22d | 設定面板即時通知區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistLiveUpdateSection.kt` | 清單即時通知緊湊控制卡: 含手動 2 小時啟停 (附 `tnum` 倒數與 24hr 常駐狀態), 24hr 常駐開關 (含通知權限請求), 以及行內固定 6 格液態 Emoji 圖示列 (預設鈴鐺 + 4 常用 + 更多氣泡 12 預設圖示, 無嵌套彈窗) | ADR-008, ADR-016, ADR-019 |
+| UI-22d | 設定面板即時通知區 | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ChecklistLiveUpdateSection.kt` | 對齊標籤卡雙列骨架 (零容器套容器): 上列左側待機為三段式液態時長選取器 (`1 時`/`4 時`/`常駐`), 進行態平滑切換為 `HH:MM:SS` 等寬即時倒數或常駐進行中, 右側對應啟動/結束鈕 (含通知權限請求); 下列複用共用 6 格液態圖示軌 (`AppIconPickerRow`, 預設鈴鐺 + 清單常用 4 圖示 + 第 6 格向下展開 4x5 分組捲動浮窗 `AppIconLibraryPopup`) | ADR-008, ADR-016, ADR-019 |
 
 ## 4. 項目堆疊列表與項目卡片 (UI-23~UI-34)
 
@@ -76,14 +76,14 @@
 | UI-39 | 新增清單彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/CreateChecklistModalContent.kt` | 建立空白清單或經 SAF/剪貼簿解析匯入清單並即時預覽微調 | ADR-018 |
 | UI-40 | 清單改名彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/ChecklistActionModals.kt` | 短按資訊卡編輯鈕開啟之清單改名對話框 | 無 |
 | UI-41 | 清單刪除彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/ChecklistActionModals.kt` | 點擊資訊卡刪除鈕開啟並顯示項目數之刪除二次確認框 | 無 |
-| UI-42 | 提醒排程彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderModalContent.kt` | 單項目為清點提醒/即時動態/自動復原三分頁垂直對齊排程窗 (即時動態頁採單一結束時間滾輪, 時段模式開始時間與重複週期/日期承接清點提醒, 含 24hr 常駐與 Emoji 圖示), 清單為純清點提醒單頁窗並含可靠度警示 | ADR-011, ADR-012, ADR-016 |
+| UI-42 | 提醒排程彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderModalContent.kt` | 單項目為清點提醒/即時動態/自動復原三分頁垂直對齊排程窗 (即時動態頁採單一結束時間滾輪, 時段模式承接清點提醒開始時間與重複週期/日期, 含 24hr 常駐開關, 共用 6 格液態圖示軌 `AppIconPickerRow` + 向下展開 4x5 分組捲動浮窗 `AppIconLibraryPopup` 及單行 1..2 字素簇文字/Emoji 自訂輸入框與一鍵清除鈕), 清單為純清點提醒單頁窗並含可靠度警示 | ADR-011, ADR-012, ADR-016 |
 | UI-43 | 3D 時間滾輪 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/TactileDrumWheel.kt` | 時/分 3D 圓柱滾輪, 支援點擊切四格直輸與快滑刻度觸覺音效 | ADR-014 |
 | UI-44 | 時間快捷與週期列 | `app/src/main/kotlin/com/example/totalcheck/ui/main/reminder/ReminderConfigContent.kt` | 相對/定點快捷時間晶片 (預設隱藏保留參數擴充), 4 格分頁列 (含膠囊日曆) 與星期循環鈕 | 無 |
 | UI-45 | 項目標籤彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/TagModalsContent.kt` | 短按項目狀態窗標籤面開啟之合併標籤選取窗, 區分實心全域與空心清單 | ADR-010 |
 | UI-46 | 標籤篩選彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/TagModalsContent.kt` | 長按資訊卡篩選鈕開啟之單一標籤篩選彈窗, 含全部項目清除項 | ADR-010 |
 | UI-47 | 獨立封存彈窗(已退役) | `app/src/main/kotlin/com/example/totalcheck/ui/main/infocard/ArchivedItemsSettingsCard.kt` | 已退役, 由 UI-22 設定面板封存區取代 | 無 |
 | UI-47b | 項目遷移彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/modal/ChecklistActionModals.kt` | 跨清單搬移自動剔除不相容清單標籤, 保留提醒排程並支援復原 | ADR-010 |
-| UI-47c | 全域設定面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/settings/global/GlobalSettingsModal.kt` | 頂部保留 62.dp 露設定鈕, 8 卡單頁面板且各卡無右上角副標 | ADR-008, ADR-014, ADR-017 |
+| UI-47c | 全域設定面板 | `app/src/main/kotlin/com/example/totalcheck/ui/main/settings/global/GlobalSettingsModal.kt` | 頂部保留 62.dp 露設定鈕, 8 卡單頁面板且各卡無右上角副標; 全域實心標籤管理複用共用 6 格液態圖示軌 (`AppIconPickerRow`) 與向下展開 4x5 分組浮窗 (`AppIconLibraryPopup`) | ADR-008, ADR-010, ADR-014, ADR-017 |
 | UI-47d | 自訂應用程式色彩彈窗 | `app/src/main/kotlin/com/example/totalcheck/ui/main/colorpicker/ThemeColorPickerModal.kt` | 雙角色色盤預覽與推導, 套用後關動態取色並同步小工具與備份 | ADR-009, Guard 3 |
 
 ## 7. 桌面小工具, 通知浮層與即時動態元件 (UI-48~UI-52)
@@ -98,7 +98,7 @@
 
 ## 8. UI 原語
 
-基礎 UI 原語清單與硬性紅線 (含 `SlideOutCancelModifier` 須置於自訂繪製修飾符之前) 統一維護於 `docs/DESIGN_SYSTEM.md` §3.1, 本檔不重複列舉.
+基礎 UI 原語清單 (含共用圖示選取軌道 `AppIconPickerRow` 與向下展開 4x5 分組捲動浮窗 `AppIconLibraryPopup`, 取代已移除之 `LiquidFixedTagIconRow` 與 `MoreTagIconsPopup`) 與硬性紅線 (含 `SlideOutCancelModifier` 須置於自訂繪製修飾符之前) 統一維護於 `docs/DESIGN_SYSTEM.md` §3.1, 本檔不重複列舉.
 
 ## 編號與退役規則
 
