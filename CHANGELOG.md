@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [v1.2.9] - 2026-12-29
+
+> HyperOS 超級島展開態原生化視覺對齊與一體式導覽條升級: 單項目移除系統底部握把並以 `84dp` 垂直置中貼齊原生手電筒高度, 全面升級展開態主圖示份量, 毛玻璃半透明膠囊按鈕與字級層級, 並於清單底部改採 `34dp` 一體式低對比膠囊導覽條搭配 `22dp` 箭頭, `8dp` 握把避讓留白與 `540x40` 路線 A 加寬 7 格定位條.
+
+### 介面與互動改善
+- **單項目去系統底部握把與 `84dp` 垂直置中對齊**:
+  - `HyperIslandLiveRenderer` 依 `snapshot.isItemSession` 分流 `Notification.contentIntent`: 清單態維持呼叫 `setContentIntent(openIntent)` 保留 HyperOS 系統底部下拉小窗握把; 單項目省略 `setContentIntent` 比照系統手電筒不繪製底部握把, 並於日/夜/展開三組 `RemoteViews` 將 `openIntent` 綁定至根容器 `live_island_card_root`, 確保點擊卡片本體仍可直開對應清單且不影響右側按鈕獨立點擊 (`ADR-016`).
+  - `live_island_card_dark.xml` 與 `live_island_card_light.xml` 根容器統一新增 `minHeight="84dp"` 與 `gravity="center_vertical"` (內距水平 `16dp` / 垂直 `12dp`, 全版面零 `<View>` 標籤), 讓單項目展開卡片垂直軸心貼齊系統原生手電筒高度, 清單態不受影響.
+- **展開態毛玻璃半透明按鈕, 主圖示份量與字級層級升級**:
+  - `dimens.xml` 動作膠囊尺寸升級為 `68dp x 42dp`; 新增深淺色分離膠囊背景 `live_island_capsule_bg_dark.xml` (圓角 `999dp`, `#2BFFFFFF` 毛玻璃半透明白) 與 `live_island_capsule_bg_light.xml` (`#FF3E3E40` 確保淺底白字清晰對比), 並移除已零引用之舊 `live_island_capsule_bg.xml`.
+  - 左側主圖示放大至 `42dp x 42dp`, `LiveIconBitmapRenderer` 將 2D 向量圖示留白內距 (`VECTOR_INSET_RATIO`) 由 `10%` 縮減至 `4%` 提升份量感 (1..2 字文字與 Emoji 維持安全內距防截斷); 主標題升至 `16sp` Bold, 副標升至 `13sp` (深色面改採 `#99FFFFFF` 60% 白拉開主副標層級), 動作鈕文字升至 `14sp` Bold (`paddingStart/End="6dp"`).
+- **清單底部 `34dp` 一體式低對比膠囊導覽條與 `540x40` 加寬定位條**:
+  - 清單待辦 `>= 2` 項時底部改採滿寬 `34dp` 高一體式低對比膠囊導覽條 (`live_island_nav_bar_bg_dark.xml` `#14FFFFFF` / `live_island_nav_bar_bg_light.xml` `#121C1C1E`), 加上 `layout_marginTop="12dp"` 與 `layout_marginBottom="8dp"` 與系統底部握把拉開清晰留白; 剩餘 `<= 1` 項或單項目態維持 `View.GONE` 收合.
+  - 左右導覽箭頭調整為 `48dp x 34dp` 透明背景按鈕 (內距水平 `13dp` / 垂直 `6dp`, `scaleType="centerInside"`), 4 支箭頭向量固有尺寸同步升級至 `22dp x 22dp`, 淺色通知欄改用深灰箭頭 (`ic_live_island_chevron_left_light.xml` / `ic_live_island_chevron_right_light.xml`, `#FF1C1C1E`) 確保高對比辨識度.
+  - `LiveLocatorBarRenderer` 預設畫布由 `360 x 36 px` 擴寬為 `540 x 40 px` (對應版面 `20dp` 高定位槽位), 並調整幾何比例 (`0.28f` / `7.2f` / `3.6f` / `0.03f`), 使 7 格滑動視窗於預設寬畫布舒展填滿 81.3%~84.6% 且全程 `scale = 1.0f` 不縮放, 維持深淺色票與兩端微點翻頁暗示規則不變.
+
+### 文件與工程品質
+- **治理文件同步與測試補強**: 同步更新 `docs/DESIGN_SYSTEM.md`, `docs/COMPONENTS.md` 與 `docs/ARCHITECTURE.md` 反映現行超級島展開態 DIY `RemoteViews` 視覺規格; 擴充 `HyperIslandCustomCardExtrasTest`, `LiveLocatorBarRendererTest` 與 `LiveIconBitmapRendererTest` (全採規格字面值斷言) 驗證單項目 `contentIntent == null` 與根點擊綁定, `84dp` 垂直置中與零 `<View>` 檢查, `34dp` 一體式導覽條與 `22dp` 箭頭向量, `4%` 向量內距防裁切以及 `540x40` 寬畫布像素繪製 (累計 29 suites / 279 tests 全過, `assembleDebugAndroidTest` 與 `:app:lintDebug` 0 Errors, 靜態守門 8/8 全綠).
+
 ## [v1.2.8] - 2026-12-29
 
 > 全 App 統一純白 2D 圖示庫與 `UI-22d` / `UI-42` 體驗升級: 建立 20 組實心/空心成對 XML VectorDrawable 圖示系統與免升 Room `v7` 之 `LiveIconSpec` 編解碼協定, 三層即時動態渲染器全面接入深淺表面自動著色與 1..2 字素簇繪製, 抽出共用 6 格液態圖示軌與向下展開 4x5 分組浮窗, 並重構 `UI-22d` 對齊標籤設定卡雙列骨架與即時倒數互動.
@@ -215,7 +234,8 @@
 ### 修復
 - **Release 混淆規則補強**: 為獨立透明單手延後浮層補齊正式版混淆保留規則, 確保發佈版本通知延後操作穩定運作
 
-[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.8...HEAD
+[Unreleased]: https://github.com/Cool-Chi/total-check/compare/v1.2.9...HEAD
+[v1.2.9]: https://github.com/Cool-Chi/total-check/compare/v1.2.8...v1.2.9
 [v1.2.8]: https://github.com/Cool-Chi/total-check/compare/v1.2.7...v1.2.8
 [v1.2.7]: https://github.com/Cool-Chi/total-check/compare/v1.2.6...v1.2.7
 [v1.2.6]: https://github.com/Cool-Chi/total-check/compare/v1.2.5...v1.2.6
